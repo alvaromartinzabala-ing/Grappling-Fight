@@ -1,6 +1,19 @@
 class_name AiSparring
 extends RefCounted
 
+var difficulty: int = 1
+
+var _think_min: float = 0.32
+var _think_max: float = 0.55
+var _kuzushi_throw_thresh: float = 0.35
+var _bogyo_chance: float = 0.65
+var _kaeshi_chance: float = 0.22
+var _attack_cd_min: float = 1.10
+var _attack_cd_max: float = 1.75
+var _grip_break_kuz: float = 0.52
+var _def_posture_kuz: float = 0.28
+var _punish_low_stamina: bool = false
+
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _think_timer: float = 0.0
 var _phase_timer: float = 0.0
@@ -12,13 +25,63 @@ var _react_action: String = "none"
 
 func _init() -> void:
 	_rng.randomize()
+	set_difficulty(1)
+
+
+func set_difficulty(level: int) -> void:
+	difficulty = clampi(level, 0, 2)
+	if difficulty == 0:
+		_think_min = 0.65
+		_think_max = 1.05
+		_kuzushi_throw_thresh = 0.48
+		_bogyo_chance = 0.35
+		_kaeshi_chance = 0.06
+		_attack_cd_min = 1.65
+		_attack_cd_max = 2.45
+		_grip_break_kuz = 0.65
+		_def_posture_kuz = 0.42
+		_punish_low_stamina = false
+	elif difficulty == 1:
+		_think_min = 0.32
+		_think_max = 0.55
+		_kuzushi_throw_thresh = 0.35
+		_bogyo_chance = 0.65
+		_kaeshi_chance = 0.22
+		_attack_cd_min = 1.10
+		_attack_cd_max = 1.75
+		_grip_break_kuz = 0.52
+		_def_posture_kuz = 0.28
+		_punish_low_stamina = false
+	else:
+		_think_min = 0.16
+		_think_max = 0.30
+		_kuzushi_throw_thresh = 0.32
+		_bogyo_chance = 0.82
+		_kaeshi_chance = 0.38
+		_attack_cd_min = 0.68
+		_attack_cd_max = 1.12
+		_grip_break_kuz = 0.40
+		_def_posture_kuz = 0.24
+		_punish_low_stamina = true
+
+
+func get_kuzushi_threshold() -> float:
+	return _kuzushi_throw_thresh
+
+
+func get_bogyo_chance() -> float:
+	return _bogyo_chance
+
+
+func get_kaeshi_chance() -> float:
+	return _kaeshi_chance
 
 
 func reset() -> void:
-	_think_timer = 0.25
-	_phase_timer = 0.95
+	_think_timer = _think_min * 0.8
+	_phase_timer = 0.95 if difficulty < 2 else 0.65
 	_tactic = "pull"
-	_attack_cooldown = 0.85
+	_attack_cooldown = _attack_cd_min * 0.85
 	_react_rolled = false
 	_react_action = "none"
 
@@ -45,20 +108,18 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float) -> void:
 		self_j.set_input(0.0, 0.0, false, false, false)
 		return
 
-	# Reactive defense or occasional Kaeshi-waza during opponent's Tsukuri window
 	if opp.tsukuri_timer > 0.0:
 		if not _react_rolled:
 			_react_rolled = true
 			var roll: float = _rng.randf()
-			if absf(self_j.kuzushi) < 0.28 and roll < 0.24:
+			if absf(self_j.kuzushi) < 0.28 and roll < _kaeshi_chance:
 				_react_action = "kaeshi"
-			elif roll < 0.72:
+			elif roll < _kaeshi_chance + _bogyo_chance * (1.0 - _kaeshi_chance):
 				_react_action = "bogyo"
 			else:
 				_react_action = "none"
 		if _react_action == "kaeshi":
-			grab = true
-			self_j.set_input(0.0, 0.4, grab, false, false)
+			self_j.set_input(0.0, 0.4, true, false, false)
 			return
 		elif _react_action == "bogyo":
 			self_j.set_input(0.0, 0.85, false, false, false)
@@ -68,8 +129,10 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float) -> void:
 		_react_action = "none"
 
 	if _phase_timer <= 0.0:
-		_phase_timer = _rng.randf_range(0.75, 1.35)
-		_tactic = "pull" if _rng.randf() < 0.55 else "push"
+		var phase_min: float = 0.90 if difficulty == 0 else (0.72 if difficulty == 1 else 0.48)
+		var phase_max: float = 1.55 if difficulty == 0 else (1.30 if difficulty == 1 else 0.92)
+		_phase_timer = _rng.randf_range(phase_min, phase_max)
+		_tactic = "pull" if _rng.randf() < 0.54 else "push"
 
 	if not self_j.is_gripping:
 		if dist > 102.0:
@@ -77,21 +140,21 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float) -> void:
 		elif dist < 64.0:
 			move_x = -dir_to_opp * 0.45
 		elif _think_timer <= 0.0:
-			if opp.is_gripping and absf(self_j.kuzushi) > 0.50 and self_j.grip_break_cooldown <= 0.0:
+			if opp.is_gripping and absf(self_j.kuzushi) > _grip_break_kuz and self_j.grip_break_cooldown <= 0.0:
 				move_x = -dir_to_opp
 				grab = true
-				_think_timer = 0.58
+				_think_timer = _rng.randf_range(_think_min, _think_max)
 			else:
 				grab = true
-				_think_timer = _rng.randf_range(0.32, 0.55)
+				_think_timer = _rng.randf_range(_think_min, _think_max)
 		if near_edge and signf(center_dir) != signf(move_x):
 			move_x = center_dir
 	else:
-		if absf(self_j.kuzushi) > 0.52 and opp.is_gripping and self_j.grip_break_cooldown <= 0.0 and _think_timer <= 0.0:
+		if absf(self_j.kuzushi) > _grip_break_kuz and opp.is_gripping and self_j.grip_break_cooldown <= 0.0 and _think_timer <= 0.0:
 			move_x = -dir_to_opp
 			grab = true
-			_think_timer = 0.58
-		elif absf(self_j.kuzushi) > 0.28:
+			_think_timer = _rng.randf_range(_think_min, _think_max)
+		elif absf(self_j.kuzushi) > _def_posture_kuz:
 			posture_y = 0.85
 			move_x = -dir_to_opp * 0.35
 		elif _tactic == "pull":
@@ -104,12 +167,16 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float) -> void:
 		if near_edge:
 			move_x = center_dir
 
+		var thresh: float = _kuzushi_throw_thresh
+		if _punish_low_stamina and opp.stamina < 25.0:
+			thresh = minf(thresh, 0.26)
+
 		if _attack_cooldown <= 0.0 and self_j.throw_cooldown <= 0.0 and dist <= Judoka.THROW_MAX_DIST - 6.0:
-			if opp.kuzushi >= 0.35 and self_j.stamina >= Judoka.SEOI_COST:
+			if opp.kuzushi >= thresh and self_j.stamina >= Judoka.SEOI_COST:
 				seoi = true
-				_attack_cooldown = _rng.randf_range(1.15, 1.80)
-			elif opp.kuzushi <= -0.35 and self_j.stamina >= Judoka.OSOTO_COST:
+				_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
+			elif opp.kuzushi <= -thresh and self_j.stamina >= Judoka.OSOTO_COST:
 				osoto = true
-				_attack_cooldown = _rng.randf_range(1.10, 1.75)
+				_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
 
 	self_j.set_input(move_x, posture_y, grab, seoi, osoto)

@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://scripts/match_controller.gd" id="1_match"]
 [ext_resource type="Script" path="res://scripts/sound_fx.gd" id="2_sfx"]
@@ -30,12 +30,12 @@ content_margin_right = 12.0
 content_margin_bottom = 8.0
 
 [sub_resource type="StyleBoxFlat" id="SB_center"]
-bg_color = Color(0.14, 0.1, 0.08, 0.78)
+bg_color = Color(0.14, 0.1, 0.08, 0.8)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 2
-border_color = Color(0.71, 0.23, 0.17, 0.85)
+border_color = Color(0.71, 0.23, 0.17, 0.88)
 corner_radius_top_left = 4
 corner_radius_top_right = 4
 corner_radius_bottom_right = 4
@@ -58,13 +58,48 @@ content_margin_top = 4.0
 content_margin_right = 12.0
 content_margin_bottom = 4.0
 
+[sub_resource type="StyleBoxFlat" id="SB_modal"]
+bg_color = Color(0.09, 0.075, 0.06, 0.9)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 3
+border_color = Color(0.84, 0.66, 0.28, 0.88)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+content_margin_left = 28.0
+content_margin_top = 22.0
+content_margin_right = 28.0
+content_margin_bottom = 22.0
+
+[sub_resource type="StyleBoxFlat" id="SB_primary_btn"]
+bg_color = Color(0.68, 0.21, 0.16, 0.95)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 2
+border_color = Color(0.92, 0.75, 0.36, 0.9)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+content_margin_left = 16.0
+content_margin_top = 9.0
+content_margin_right = 16.0
+content_margin_bottom = 9.0
+
 [node name="Main" type="Node2D"]
+process_mode = 3
 script = ExtResource("1_match")
 
 [node name="DojoBackdrop" type="Node2D" parent="."]
+process_mode = 1
 z_index = -10
 
 [node name="TatamiFloor" type="StaticBody2D" parent="."]
+process_mode = 1
 position = Vector2(0, 40)
 collision_layer = 1
 collision_mask = 0
@@ -74,6 +109,7 @@ physics_material_override = SubResource("PM_tatami")
 shape = SubResource("Shape_floor")
 
 [node name="LeftWall" type="StaticBody2D" parent="."]
+process_mode = 1
 position = Vector2(-695, -400)
 collision_layer = 1
 collision_mask = 0
@@ -83,6 +119,7 @@ physics_material_override = SubResource("PM_tatami")
 shape = SubResource("Shape_wall")
 
 [node name="RightWall" type="StaticBody2D" parent="."]
+process_mode = 1
 position = Vector2(695, -400)
 collision_layer = 1
 collision_mask = 0
@@ -92,18 +129,23 @@ physics_material_override = SubResource("PM_tatami")
 shape = SubResource("Shape_wall")
 
 [node name="Joints" type="Node2D" parent="."]
+process_mode = 1
 
 [node name="GripOverlay" type="Node2D" parent="."]
+process_mode = 1
 z_index = 10
 
 [node name="Camera2D" type="Camera2D" parent="."]
+process_mode = 3
 position = Vector2(0, -108)
 zoom = Vector2(1.06, 1.06)
 
 [node name="SoundFx" type="Node" parent="."]
+process_mode = 3
 script = ExtResource("2_sfx")
 
 [node name="HUD" type="CanvasLayer" parent="."]
+process_mode = 3
 
 [node name="TopBar" type="HBoxContainer" parent="HUD"]
 anchors_preset = 10
@@ -218,21 +260,28 @@ size_flags_horizontal = 3
 
 [node name="CenterCard" type="PanelContainer" parent="HUD/TopBar"]
 layout_mode = 2
-custom_minimum_size = Vector2(150, 0)
+custom_minimum_size = Vector2(172, 0)
 size_flags_vertical = 4
 theme_override_styles/panel = SubResource("SB_center")
 
 [node name="CenterPanel" type="VBoxContainer" parent="HUD/TopBar/CenterCard"]
 layout_mode = 2
 alignment = 1
-theme_override_constants/separation = 2
+theme_override_constants/separation = 1
 
 [node name="ModeBadge" type="Label" parent="HUD/TopBar/CenterCard/CenterPanel"]
 layout_mode = 2
 horizontal_alignment = 1
 text = "VS IA"
-theme_override_font_sizes/font_size = 16
-theme_override_colors/font_color = Color(0.96, 0.92, 0.82, 1)
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.92, 0.86, 0.76, 0.92)
+
+[node name="ClockLabel" type="Label" parent="HUD/TopBar/CenterCard/CenterPanel"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "02:00"
+theme_override_font_sizes/font_size = 24
+theme_override_colors/font_color = Color(0.97, 0.94, 0.86, 1)
 
 [node name="RoundInfo" type="Label" parent="HUD/TopBar/CenterCard/CenterPanel"]
 layout_mode = 2
@@ -344,6 +393,7 @@ theme_override_font_sizes/font_size = 10
 theme_override_colors/font_color = Color(0.88, 0.84, 0.74, 0.78)
 
 [node name="BannerLabel" type="Label" parent="HUD"]
+visible = false
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
@@ -364,6 +414,7 @@ theme_override_colors/font_outline_color = Color(0.14, 0.1, 0.07, 1)
 theme_override_constants/outline_size = 8
 
 [node name="SubBannerLabel" type="Label" parent="HUD"]
+visible = false
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
@@ -399,6 +450,279 @@ theme_override_styles/panel = SubResource("SB_footer")
 layout_mode = 2
 horizontal_alignment = 1
 vertical_alignment = 1
-text = "P1 Blanco: A/D Mover · W/S Postura · J Agarre · K Seoi-nage · L Osoto-gari   |   P2 Azul: ←/→ ↑/↓ · U/I/O   |   Tab: VS IA / 2P   ·   R: Reiniciar"
-theme_override_font_sizes/font_size = 13
+text = "P1: A/D Mover · W/S Postura · J Agarre · K Seoi · L Osoto  |  P2: ←/→ ↑/↓ · U/I/O  |  Tab: Modo · M: Sonido · R: Ronda · Esc: Pausa"
+theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.95, 0.91, 0.82, 1)
+
+[node name="TitleOverlay" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="HUD/TitleOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.06, 0.045, 0.035, 0.42)
+
+[node name="Center" type="CenterContainer" parent="HUD/TitleOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="TitleCard" type="PanelContainer" parent="HUD/TitleOverlay/Center"]
+layout_mode = 2
+custom_minimum_size = Vector2(520, 0)
+theme_override_styles/panel = SubResource("SB_modal")
+
+[node name="VBox" type="VBoxContainer" parent="HUD/TitleOverlay/Center/TitleCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TitleLabel" type="Label" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "IPPON DOJO"
+theme_override_font_sizes/font_size = 44
+theme_override_colors/font_color = Color(0.96, 0.92, 0.82, 1)
+
+[node name="SubtitleLabel" type="Label" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "Tachi-waza · Combate de Judo 2D"
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.89, 0.72, 0.34, 0.95)
+
+[node name="ModeLabel" type="Label" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "MODO"
+theme_override_font_sizes/font_size = 11
+theme_override_colors/font_color = Color(0.85, 0.8, 0.7, 0.75)
+
+[node name="ModeRow" type="HBoxContainer" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 10
+
+[node name="ModeVSAI" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox/ModeRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(140, 34)
+text = "VS IA"
+
+[node name="Mode2P" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox/ModeRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(140, 34)
+text = "2P LOCAL"
+
+[node name="DiffSection" type="VBoxContainer" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="DiffLabel" type="Label" parent="HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "DIFICULTAD IA"
+theme_override_font_sizes/font_size = 11
+theme_override_colors/font_color = Color(0.85, 0.8, 0.7, 0.75)
+
+[node name="DiffRow" type="HBoxContainer" parent="HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 8
+
+[node name="Diff0" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection/DiffRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(130, 32)
+text = "PRINCIPIANTE"
+
+[node name="Diff1" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection/DiffRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(130, 32)
+text = "INTERMEDIO"
+
+[node name="Diff2" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection/DiffRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(130, 32)
+text = "MAESTRO"
+
+[node name="FmtLabel" type="Label" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "FORMATO"
+theme_override_font_sizes/font_size = 11
+theme_override_colors/font_color = Color(0.85, 0.8, 0.7, 0.75)
+
+[node name="FmtRow" type="HBoxContainer" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 10
+
+[node name="Fmt3" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox/FmtRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(150, 34)
+text = "A 3 IPPON"
+
+[node name="FmtFree" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox/FmtRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(150, 34)
+text = "COMBATE LIBRE"
+
+[node name="StartBtn" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 44)
+text = "COMENZAR COMBATE"
+theme_override_font_sizes/font_size = 16
+theme_override_styles/normal = SubResource("SB_primary_btn")
+
+[node name="QuitBtn" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 32)
+text = "SALIR"
+
+[node name="KeysHint" type="Label" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "P1: A/D · W/S · J Agarre · K Seoi-nage · L Osoto-gari
+P2: Flechas · U Agarre · I Seoi-nage · O Osoto-gari"
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.9, 0.86, 0.76, 0.8)
+
+[node name="PauseOverlay" type="Control" parent="HUD"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="HUD/PauseOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.04, 0.03, 0.56)
+
+[node name="Center" type="CenterContainer" parent="HUD/PauseOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="PauseCard" type="PanelContainer" parent="HUD/PauseOverlay/Center"]
+layout_mode = 2
+custom_minimum_size = Vector2(360, 0)
+theme_override_styles/panel = SubResource("SB_modal")
+
+[node name="VBox" type="VBoxContainer" parent="HUD/PauseOverlay/Center/PauseCard"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="PauseTitle" type="Label" parent="HUD/PauseOverlay/Center/PauseCard/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "PAUSA"
+theme_override_font_sizes/font_size = 30
+theme_override_colors/font_color = Color(0.96, 0.92, 0.82, 1)
+
+[node name="ResumeBtn" type="Button" parent="HUD/PauseOverlay/Center/PauseCard/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 38)
+text = "CONTINUAR"
+theme_override_styles/normal = SubResource("SB_primary_btn")
+
+[node name="RestartMatchBtn" type="Button" parent="HUD/PauseOverlay/Center/PauseCard/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 36)
+text = "REINICIAR COMBATE"
+
+[node name="MuteBtn" type="Button" parent="HUD/PauseOverlay/Center/PauseCard/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 36)
+text = "SONIDO: ON"
+
+[node name="MenuBtn" type="Button" parent="HUD/PauseOverlay/Center/PauseCard/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 36)
+text = "MENÚ PRINCIPAL"
+
+[node name="MatchOverOverlay" type="Control" parent="HUD"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="HUD/MatchOverOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.04, 0.03, 0.62)
+
+[node name="Center" type="CenterContainer" parent="HUD/MatchOverOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="OverCard" type="PanelContainer" parent="HUD/MatchOverOverlay/Center"]
+layout_mode = 2
+custom_minimum_size = Vector2(460, 0)
+theme_override_styles/panel = SubResource("SB_modal")
+
+[node name="VBox" type="VBoxContainer" parent="HUD/MatchOverOverlay/Center/OverCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="WinnerLabel" type="Label" parent="HUD/MatchOverOverlay/Center/OverCard/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "VICTORIA — BLANCO"
+theme_override_font_sizes/font_size = 30
+theme_override_colors/font_color = Color(0.94, 0.78, 0.36, 1)
+
+[node name="FinalScoreLabel" type="Label" parent="HUD/MatchOverOverlay/Center/OverCard/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "3 — 1"
+theme_override_font_sizes/font_size = 24
+theme_override_colors/font_color = Color(0.96, 0.93, 0.85, 1)
+
+[node name="StatsLabel" type="Label" parent="HUD/MatchOverOverlay/Center/OverCard/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "Ippon: 0 - 0"
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.9, 0.86, 0.78, 0.92)
+
+[node name="RematchBtn" type="Button" parent="HUD/MatchOverOverlay/Center/OverCard/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 40)
+text = "REVANCHA"
+theme_override_styles/normal = SubResource("SB_primary_btn")
+
+[node name="OverMenuBtn" type="Button" parent="HUD/MatchOverOverlay/Center/OverCard/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 34)
+text = "MENÚ PRINCIPAL"

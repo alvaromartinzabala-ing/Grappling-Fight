@@ -6,6 +6,7 @@ const SHIAI_JO_OUT_X: float = 440.0
 const TATAMI_OUTER_X: float = 680.0
 const SPAWN_OFFSET_X: float = 128.0
 const MATE_TIME_LIMIT: float = 1.5
+const MATCH_DURATION_SEC: float = 120.0
 const HITSTOP_SCALE: float = 0.04
 const HITSTOP_REAL_SEC: float = 0.065
 const IPPON_SLOWMO_SCALE: float = 0.25
@@ -24,6 +25,8 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var joints_root: Node2D = $Joints
 @onready var sound_fx: SoundFx = $SoundFx
 
+@onready var top_bar: Control = $HUD/TopBar
+@onready var controls_bar: Control = $HUD/ControlsBar
 @onready var p1_score_label: Label = $HUD/TopBar/P1Card/P1Panel/HBox/ScoreValue
 @onready var p2_score_label: Label = $HUD/TopBar/P2Card/P2Panel/HBox/ScoreValue
 @onready var p1_waza_label: Label = $HUD/TopBar/P1Card/P1Panel/HBox/WazaPips
@@ -33,27 +36,69 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var p1_stamina_bar: ColorRect = $HUD/TopBar/P1Card/P1Panel/StaminaRow/StaminaTrack/Fill
 @onready var p2_stamina_bar: ColorRect = $HUD/TopBar/P2Card/P2Panel/StaminaRow/StaminaTrack/Fill
 @onready var mode_label: Label = $HUD/TopBar/CenterCard/CenterPanel/ModeBadge
+@onready var clock_label: Label = $HUD/TopBar/CenterCard/CenterPanel/ClockLabel
 @onready var round_label: Label = $HUD/TopBar/CenterCard/CenterPanel/RoundInfo
 @onready var banner_label: Label = $HUD/BannerLabel
 @onready var sub_banner_label: Label = $HUD/SubBannerLabel
+
+@onready var title_overlay: Control = $HUD/TitleOverlay
+@onready var btn_mode_ai: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/ModeRow/ModeVSAI
+@onready var btn_mode_2p: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/ModeRow/Mode2P
+@onready var diff_section: Control = $HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection
+@onready var btn_diff_0: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection/DiffRow/Diff0
+@onready var btn_diff_1: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection/DiffRow/Diff1
+@onready var btn_diff_2: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection/DiffRow/Diff2
+@onready var btn_fmt_3: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/FmtRow/Fmt3
+@onready var btn_fmt_free: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/FmtRow/FmtFree
+@onready var btn_start: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/StartBtn
+@onready var btn_quit: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/QuitBtn
+
+@onready var pause_overlay: Control = $HUD/PauseOverlay
+@onready var btn_resume: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/ResumeBtn
+@onready var btn_restart_match: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/RestartMatchBtn
+@onready var btn_mute: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/MuteBtn
+@onready var btn_menu: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/MenuBtn
+
+@onready var over_overlay: Control = $HUD/MatchOverOverlay
+@onready var winner_label: Label = $HUD/MatchOverOverlay/Center/OverCard/VBox/WinnerLabel
+@onready var final_score_label: Label = $HUD/MatchOverOverlay/Center/OverCard/VBox/FinalScoreLabel
+@onready var stats_label: Label = $HUD/MatchOverOverlay/Center/OverCard/VBox/StatsLabel
+@onready var btn_rematch: Button = $HUD/MatchOverOverlay/Center/OverCard/VBox/RematchBtn
+@onready var btn_over_menu: Button = $HUD/MatchOverOverlay/Center/OverCard/VBox/OverMenuBtn
 
 var p1: Judoka
 var p2: Judoka
 var ai: AiSparring = AiSparring.new()
 
+var match_state: String = "title"
 var vs_ai: bool = true
+var ai_difficulty: int = 1
+var free_play: bool = false
+var target_points: int = 3
+var golden_score: bool = false
+var clock_sec: float = MATCH_DURATION_SEC
+var winner_side: int = 0
+
 var p1_points: int = 0
 var p2_points: int = 0
 var p1_waza_ari: int = 0
 var p2_waza_ari: int = 0
 var round_number: int = 1
-var round_active: bool = true
+var round_active: bool = false
+
+var stats: Dictionary = {
+	"p1_ippon": 0, "p2_ippon": 0,
+	"p1_waza": 0, "p2_waza": 0,
+	"p1_bogyo": 0, "p2_bogyo": 0,
+	"p1_kaeshi": 0, "p2_kaeshi": 0,
+}
 
 var _p1_out_timer: float = 0.0
 var _p2_out_timer: float = 0.0
 var _hitstop_remaining: float = 0.0
 var _pending_slowmo_sec: float = 0.0
 var _slowmo_remaining: float = 0.0
+var _saved_time_scale: float = 1.0
 var _reset_remaining: float = 0.0
 var _banner_remaining: float = 0.0
 var _shake_power: float = 0.0
@@ -65,6 +110,8 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 var _vfx_particles: Array[Dictionary] = []
 var _vfx_rings: Array[Dictionary] = []
+var _style_selected: StyleBoxFlat
+var _style_normal: StyleBoxFlat
 
 
 static func evaluate_fall_score(impact_speed: float, back_dot: float) -> String:
@@ -85,20 +132,222 @@ static func _format_technique(tech: String) -> String:
 	return ""
 
 
+static func _format_clock(seconds: float) -> String:
+	var s: int = maxi(0, int(ceilf(seconds)))
+	var mins: int = s / 60
+	var secs: int = s % 60
+	return "%02d:%02d" % [mins, secs]
+
+
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_rng.randomize()
 	_last_usec = Time.get_ticks_usec()
+	_init_button_styles()
+	_wire_ui()
 	backdrop.draw.connect(_draw_dojo)
 	grip_overlay.draw.connect(_draw_overlay)
-	_spawn_judokas()
-	_update_hud()
-	_show_banner("HAJIME!", "Comienza el combate", Color("f4ead4"), 1.05)
-	sound_fx.play_signal("start")
+	ai.set_difficulty(ai_difficulty)
+	return_to_title()
 	backdrop.queue_redraw()
 
 
 func _exit_tree() -> void:
+	get_tree().paused = false
 	Engine.time_scale = 1.0
+
+
+func _init_button_styles() -> void:
+	_style_selected = StyleBoxFlat.new()
+	_style_selected.bg_color = Color(0.28, 0.21, 0.12, 0.96)
+	_style_selected.border_width_left = 2
+	_style_selected.border_width_top = 2
+	_style_selected.border_width_right = 2
+	_style_selected.border_width_bottom = 2
+	_style_selected.border_color = Color(0.92, 0.74, 0.34, 0.95)
+	_style_selected.corner_radius_top_left = 4
+	_style_selected.corner_radius_top_right = 4
+	_style_selected.corner_radius_bottom_right = 4
+	_style_selected.corner_radius_bottom_left = 4
+
+	_style_normal = StyleBoxFlat.new()
+	_style_normal.bg_color = Color(0.14, 0.12, 0.1, 0.85)
+	_style_normal.border_width_left = 1
+	_style_normal.border_width_top = 1
+	_style_normal.border_width_right = 1
+	_style_normal.border_width_bottom = 1
+	_style_normal.border_color = Color(0.42, 0.36, 0.28, 0.65)
+	_style_normal.corner_radius_top_left = 4
+	_style_normal.corner_radius_top_right = 4
+	_style_normal.corner_radius_bottom_right = 4
+	_style_normal.corner_radius_bottom_left = 4
+
+
+func _wire_ui() -> void:
+	btn_mode_ai.pressed.connect(_on_select_mode.bind(true))
+	btn_mode_2p.pressed.connect(_on_select_mode.bind(false))
+	btn_diff_0.pressed.connect(_on_select_diff.bind(0))
+	btn_diff_1.pressed.connect(_on_select_diff.bind(1))
+	btn_diff_2.pressed.connect(_on_select_diff.bind(2))
+	btn_fmt_3.pressed.connect(_on_select_format.bind(false))
+	btn_fmt_free.pressed.connect(_on_select_format.bind(true))
+	btn_start.pressed.connect(_on_start_pressed)
+	btn_quit.pressed.connect(_on_quit_pressed)
+
+	btn_resume.pressed.connect(_on_resume_pressed)
+	btn_restart_match.pressed.connect(_on_start_pressed)
+	btn_mute.pressed.connect(_on_toggle_mute)
+	btn_menu.pressed.connect(return_to_title)
+
+	btn_rematch.pressed.connect(_on_start_pressed)
+	btn_over_menu.pressed.connect(return_to_title)
+
+
+func _on_select_mode(use_ai: bool) -> void:
+	vs_ai = use_ai
+	_refresh_title_buttons()
+
+
+func _on_select_diff(level: int) -> void:
+	ai_difficulty = clampi(level, 0, 2)
+	ai.set_difficulty(ai_difficulty)
+	_refresh_title_buttons()
+
+
+func _on_select_format(is_free: bool) -> void:
+	free_play = is_free
+	_refresh_title_buttons()
+
+
+func _on_start_pressed() -> void:
+	start_match(vs_ai, ai_difficulty, free_play)
+
+
+func _on_resume_pressed() -> void:
+	set_paused(false)
+
+
+func _on_quit_pressed() -> void:
+	get_tree().quit()
+
+
+func _refresh_title_buttons() -> void:
+	btn_mode_ai.add_theme_stylebox_override("normal", _style_selected if vs_ai else _style_normal)
+	btn_mode_2p.add_theme_stylebox_override("normal", _style_selected if not vs_ai else _style_normal)
+	diff_section.visible = vs_ai
+	btn_diff_0.add_theme_stylebox_override("normal", _style_selected if ai_difficulty == 0 else _style_normal)
+	btn_diff_1.add_theme_stylebox_override("normal", _style_selected if ai_difficulty == 1 else _style_normal)
+	btn_diff_2.add_theme_stylebox_override("normal", _style_selected if ai_difficulty == 2 else _style_normal)
+	btn_fmt_3.add_theme_stylebox_override("normal", _style_selected if not free_play else _style_normal)
+	btn_fmt_free.add_theme_stylebox_override("normal", _style_selected if free_play else _style_normal)
+
+
+func _reset_stats() -> void:
+	stats = {
+		"p1_ippon": 0, "p2_ippon": 0,
+		"p1_waza": 0, "p2_waza": 0,
+		"p1_bogyo": 0, "p2_bogyo": 0,
+		"p1_kaeshi": 0, "p2_kaeshi": 0,
+	}
+
+
+func start_match(use_ai: bool, ai_diff: int, free_mode: bool) -> void:
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	_saved_time_scale = 1.0
+	_hitstop_remaining = 0.0
+	_pending_slowmo_sec = 0.0
+	_slowmo_remaining = 0.0
+	_reset_remaining = 0.0
+	_ippon_focus_active = false
+
+	vs_ai = use_ai
+	ai_difficulty = clampi(ai_diff, 0, 2)
+	ai.set_difficulty(ai_difficulty)
+	free_play = free_mode
+	target_points = 0 if free_play else 3
+	golden_score = false
+	winner_side = 0
+	clock_sec = 0.0 if free_play else MATCH_DURATION_SEC
+	p1_points = 0
+	p2_points = 0
+	p1_waza_ari = 0
+	p2_waza_ari = 0
+	round_number = 0
+	_reset_stats()
+
+	match_state = "playing"
+	title_overlay.visible = false
+	pause_overlay.visible = false
+	over_overlay.visible = false
+	top_bar.visible = true
+	controls_bar.visible = true
+	reset_round()
+
+
+func return_to_title() -> void:
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	_saved_time_scale = 1.0
+	_hitstop_remaining = 0.0
+	_pending_slowmo_sec = 0.0
+	_slowmo_remaining = 0.0
+	_reset_remaining = 0.0
+	_banner_remaining = 0.0
+	_ippon_focus_active = false
+	_last_technique_name = ""
+	golden_score = false
+	round_active = false
+	match_state = "title"
+	_vfx_particles.clear()
+	_vfx_rings.clear()
+	_destroy_judokas()
+	round_number = 1
+	_spawn_judokas()
+	p1.set_controls_enabled(false)
+	p2.set_controls_enabled(false)
+
+	title_overlay.visible = true
+	pause_overlay.visible = false
+	over_overlay.visible = false
+	top_bar.visible = false
+	controls_bar.visible = false
+	banner_label.visible = false
+	sub_banner_label.visible = false
+	_refresh_title_buttons()
+	_update_mute_button()
+
+
+func set_paused(paused: bool) -> void:
+	if paused:
+		if match_state != "playing":
+			return
+		_saved_time_scale = Engine.time_scale
+		Engine.time_scale = 1.0
+		get_tree().paused = true
+		match_state = "paused"
+		pause_overlay.visible = true
+		_update_mute_button()
+	else:
+		if match_state != "paused":
+			return
+		get_tree().paused = false
+		if _hitstop_remaining > 0.0 or _slowmo_remaining > 0.0:
+			Engine.time_scale = _saved_time_scale
+		else:
+			Engine.time_scale = 1.0
+		_saved_time_scale = 1.0
+		match_state = "playing"
+		pause_overlay.visible = false
+
+
+func _on_toggle_mute() -> void:
+	sound_fx.toggle_mute()
+	_update_mute_button()
+
+
+func _update_mute_button() -> void:
+	btn_mute.text = "SONIDO: OFF" if sound_fx.muted else "SONIDO: ON"
 
 
 func _spawn_judokas() -> void:
@@ -106,6 +355,8 @@ func _spawn_judokas() -> void:
 	p2 = JUDOKA_SCENE.instantiate() as Judoka
 	p1.name = "JudokaP1_R%d" % round_number
 	p2.name = "JudokaP2_R%d" % round_number
+	p1.process_mode = Node.PROCESS_MODE_PAUSABLE
+	p2.process_mode = Node.PROCESS_MODE_PAUSABLE
 	p1.judoka_id = 1
 	p1.facing = 1
 	p1.opponent = p2
@@ -178,12 +429,28 @@ func _destroy_judokas() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("toggle_ai") and not event.is_echo():
+	if event.is_echo():
+		return
+	if event.is_action_pressed("toggle_mute"):
+		_on_toggle_mute()
+		return
+	if event.is_action_pressed("pause_game"):
+		if match_state == "playing":
+			set_paused(true)
+		elif match_state == "paused":
+			set_paused(false)
+		return
+	if match_state == "title" and event.is_action_pressed("ui_accept"):
+		start_match(vs_ai, ai_difficulty, free_play)
+		return
+	if match_state != "playing":
+		return
+	if event.is_action_pressed("toggle_ai"):
 		vs_ai = not vs_ai
 		ai.reset()
 		_update_hud()
 		_show_banner("VS IA" if vs_ai else "2P LOCAL", "", Color("f2dfb8"), 0.8)
-	elif event.is_action_pressed("restart_round") and not event.is_echo():
+	elif event.is_action_pressed("restart_round"):
 		reset_round()
 
 
@@ -192,41 +459,76 @@ func _process(_delta: float) -> void:
 	var real_dt: float = clampf(float(now_us - _last_usec) / 1000000.0, 0.0, 0.1)
 	_last_usec = now_us
 
-	if _hitstop_remaining > 0.0:
-		_hitstop_remaining -= real_dt
-		if _hitstop_remaining <= 0.0:
-			if _pending_slowmo_sec > 0.0:
-				Engine.time_scale = IPPON_SLOWMO_SCALE
-				_slowmo_remaining = _pending_slowmo_sec
-				_pending_slowmo_sec = 0.0
-			else:
+	if match_state == "playing":
+		if _hitstop_remaining > 0.0:
+			_hitstop_remaining -= real_dt
+			if _hitstop_remaining <= 0.0:
+				if _pending_slowmo_sec > 0.0:
+					Engine.time_scale = IPPON_SLOWMO_SCALE
+					_slowmo_remaining = _pending_slowmo_sec
+					_pending_slowmo_sec = 0.0
+				else:
+					Engine.time_scale = 1.0
+		elif _slowmo_remaining > 0.0:
+			_slowmo_remaining -= real_dt
+			if _slowmo_remaining <= 0.0:
 				Engine.time_scale = 1.0
-	elif _slowmo_remaining > 0.0:
-		_slowmo_remaining -= real_dt
-		if _slowmo_remaining <= 0.0:
-			Engine.time_scale = 1.0
 
-	if _banner_remaining > 0.0:
-		_banner_remaining -= real_dt
-		var pop: float = 1.0 + maxf(0.0, _banner_remaining - 0.8) * 0.18
-		banner_label.scale = Vector2(pop, pop)
-		if _banner_remaining <= 0.0 and round_active:
-			banner_label.visible = false
-			sub_banner_label.visible = false
+		if round_active:
+			_tick_clock(real_dt)
 
-	if _reset_remaining > 0.0:
-		_reset_remaining -= real_dt
-		if _reset_remaining <= 0.0:
-			reset_round()
+		if _banner_remaining > 0.0:
+			_banner_remaining -= real_dt
+			var pop: float = 1.0 + maxf(0.0, _banner_remaining - 0.8) * 0.18
+			banner_label.scale = Vector2(pop, pop)
+			if _banner_remaining <= 0.0 and round_active:
+				banner_label.visible = false
+				sub_banner_label.visible = false
 
-	_update_vfx(real_dt)
+		if _reset_remaining > 0.0:
+			_reset_remaining -= real_dt
+			if _reset_remaining <= 0.0:
+				reset_round()
+
+		_update_vfx(real_dt)
+
 	_update_camera(real_dt)
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
 
 
+func _tick_clock(dt: float) -> void:
+	if free_play or golden_score:
+		clock_sec += dt
+		return
+	clock_sec = maxf(0.0, clock_sec - dt)
+	if clock_sec <= 0.0:
+		_on_clock_expired()
+
+
+func _on_clock_expired() -> void:
+	if free_play:
+		return
+	if p1_points > p2_points:
+		_finish_match(1)
+	elif p2_points > p1_points:
+		_finish_match(2)
+	elif p1_waza_ari > p2_waza_ari:
+		_finish_match(1)
+	elif p2_waza_ari > p1_waza_ari:
+		_finish_match(2)
+	else:
+		golden_score = true
+		clock_sec = 0.0
+		sound_fx.play_signal("ippon")
+		_show_banner("GOLDEN SCORE", "El próximo punto gana el combate", Color("f5c556"), 1.6)
+		_update_hud()
+
+
 func _physics_process(delta: float) -> void:
+	if get_tree().paused or match_state != "playing":
+		return
 	if p1 == null or p2 == null:
 		return
 
@@ -330,6 +632,8 @@ func _trigger_hitstop(chain_slowmo: bool) -> void:
 
 
 func _on_footstep(judoka_id: int, intensity: float) -> void:
+	if match_state != "playing":
+		return
 	sound_fx.play_footstep(intensity)
 	var j: Judoka = p1 if judoka_id == 1 else p2
 	if j != null:
@@ -337,7 +641,7 @@ func _on_footstep(judoka_id: int, intensity: float) -> void:
 
 
 func _on_grip_changed(_judoka_id: int, active: bool) -> void:
-	if active:
+	if active and match_state == "playing":
 		sound_fx.play_grip()
 
 
@@ -362,6 +666,8 @@ func _on_throw_executed(_judoka_id: int, technique: String, power: float) -> voi
 
 
 func _on_throw_blocked(_attacker_id: int, defender_id: int, _technique: String) -> void:
+	var key: String = "p1_bogyo" if defender_id == 1 else "p2_bogyo"
+	stats[key] = int(stats[key]) + 1
 	sound_fx.play_block()
 	_shake_power = maxf(_shake_power, 5.0)
 	var def_j: Judoka = p1 if defender_id == 1 else p2
@@ -373,6 +679,8 @@ func _on_throw_blocked(_attacker_id: int, defender_id: int, _technique: String) 
 
 
 func _on_kaeshi_executed(defender_id: int, _attacker_id: int, technique: String) -> void:
+	var key: String = "p1_kaeshi" if defender_id == 1 else "p2_kaeshi"
+	stats[key] = int(stats[key]) + 1
 	_last_technique_name = "Kaeshi — %s" % _format_technique(technique)
 	sound_fx.play_signal("waza_ari")
 	_shake_power = maxf(_shake_power, 12.0)
@@ -387,6 +695,8 @@ func _on_kaeshi_executed(defender_id: int, _attacker_id: int, technique: String)
 
 
 func _on_judoka_impact(judoka_id: int, impact_speed: float, back_dot: float, _body_part: String) -> void:
+	if match_state != "playing":
+		return
 	var intensity: float = clampf((impact_speed - 80.0) / 360.0, 0.2, 1.0)
 	sound_fx.play_tatami_slam(intensity)
 	_shake_power = maxf(_shake_power, intensity * 14.5)
@@ -412,14 +722,24 @@ func _award_waza_ari(winner_id: int, impact_speed: float = 180.0) -> void:
 	var fallen: Judoka = p2 if winner_id == 1 else p1
 	if fallen != null:
 		_spawn_ring(Vector2(fallen.torso.global_position.x, -8.0), 76.0, Color("f0c45d"), 0.42)
+	var stat_key: String = "p1_waza" if winner_id == 1 else "p2_waza"
+	stats[stat_key] = int(stats[stat_key]) + 1
 	if winner_id == 1:
 		p1_waza_ari += 1
+		if not free_play and golden_score:
+			p1_points += 1
+			_finish_match(1)
+			return
 		if p1_waza_ari >= 2:
 			_award_ippon(1, "IPPON")
 			sub_banner_label.text = "Waza-ari Awasete Ippon — BLANCO"
 			return
 	else:
 		p2_waza_ari += 1
+		if not free_play and golden_score:
+			p2_points += 1
+			_finish_match(2)
+			return
 		if p2_waza_ari >= 2:
 			_award_ippon(2, "IPPON")
 			sub_banner_label.text = "Waza-ari Awasete Ippon — AZUL"
@@ -435,6 +755,8 @@ func _award_waza_ari(winner_id: int, impact_speed: float = 180.0) -> void:
 
 func _award_ippon(winner_id: int, title: String) -> void:
 	round_active = false
+	var stat_key: String = "p1_ippon" if winner_id == 1 else "p2_ippon"
+	stats[stat_key] = int(stats[stat_key]) + 1
 	var fallen: Judoka = p2 if winner_id == 1 else p1
 	if fallen != null:
 		_ippon_focus_active = true
@@ -448,13 +770,51 @@ func _award_ippon(winner_id: int, title: String) -> void:
 		p1_points += 1
 	else:
 		p2_points += 1
+
+	sound_fx.play_signal("ippon")
+	_shake_power = maxf(_shake_power, 20.0)
+	if not free_play and (golden_score or p1_points >= target_points or p2_points >= target_points):
+		_finish_match(winner_id)
+		return
+
 	_trigger_hitstop(true)
 	_reset_remaining = ROUND_RESET_REAL_SEC
-	_shake_power = maxf(_shake_power, 20.0)
-	sound_fx.play_signal("ippon")
 	var side_name: String = "BLANCO" if winner_id == 1 else "AZUL"
 	var sub: String = "Punto para %s" % side_name if _last_technique_name == "" else "%s · %s" % [side_name, _last_technique_name]
 	_show_banner(title, sub, Color("f5c556"), 2.0)
+	_update_hud()
+
+
+func _finish_match(win_id: int) -> void:
+	round_active = false
+	winner_side = win_id
+	match_state = "match_over"
+	Engine.time_scale = 1.0
+	_saved_time_scale = 1.0
+	_hitstop_remaining = 0.0
+	_pending_slowmo_sec = 0.0
+	_slowmo_remaining = 0.0
+	_reset_remaining = 0.0
+	if p1 != null and p2 != null:
+		p1.set_round_ended(win_id)
+		p2.set_round_ended(win_id)
+	_clear_all_grips()
+
+	banner_label.visible = false
+	sub_banner_label.visible = false
+	var win_name: String = "BLANCO" if win_id == 1 else "AZUL"
+	winner_label.text = "VICTORIA — %s" % win_name
+	var score_line: String = "%d — %d" % [p1_points, p2_points]
+	if golden_score:
+		score_line += "  ·  GOLDEN SCORE"
+	final_score_label.text = score_line
+	stats_label.text = "BLANCO  vs  AZUL\nIppon: %d  —  %d\nWaza-ari: %d  —  %d\nBogyo: %d  —  %d\nKaeshi-waza: %d  —  %d" % [
+		int(stats["p1_ippon"]), int(stats["p2_ippon"]),
+		int(stats["p1_waza"]), int(stats["p2_waza"]),
+		int(stats["p1_bogyo"]), int(stats["p2_bogyo"]),
+		int(stats["p1_kaeshi"]), int(stats["p2_kaeshi"]),
+	]
+	over_overlay.visible = true
 	_update_hud()
 
 
@@ -472,6 +832,7 @@ func trigger_mate() -> void:
 
 func reset_round() -> void:
 	Engine.time_scale = 1.0
+	_saved_time_scale = 1.0
 	_hitstop_remaining = 0.0
 	_pending_slowmo_sec = 0.0
 	_slowmo_remaining = 0.0
@@ -509,7 +870,7 @@ func _update_camera(real_dt: float) -> void:
 		return
 	var target_pos: Vector2
 	var desired_zoom: float
-	if _ippon_focus_active:
+	if _ippon_focus_active and match_state == "playing":
 		target_pos = Vector2(clampf(_ippon_focus_pos.x, -300.0, 300.0), clampf(_ippon_focus_pos.y - 38.0, -190.0, -68.0))
 		desired_zoom = 1.24
 	else:
@@ -525,7 +886,7 @@ func _update_camera(real_dt: float) -> void:
 	var z: float = lerpf(camera.zoom.x, desired_zoom, minf(1.0, real_dt * 4.8))
 	camera.zoom = Vector2(z, z)
 
-	if _shake_power > 0.05:
+	if _shake_power > 0.05 and match_state == "playing":
 		camera.offset = Vector2(
 			_rng.randf_range(-_shake_power, _shake_power),
 			_rng.randf_range(-_shake_power * 0.7, _shake_power * 0.7)
@@ -533,7 +894,8 @@ func _update_camera(real_dt: float) -> void:
 		_shake_power = lerpf(_shake_power, 0.0, minf(1.0, real_dt * 11.0))
 	else:
 		camera.offset = Vector2.ZERO
-		_shake_power = 0.0
+		if match_state != "paused":
+			_shake_power = 0.0
 
 
 func _update_hud() -> void:
@@ -543,8 +905,19 @@ func _update_hud() -> void:
 	p2_score_label.text = str(p2_points)
 	p1_waza_label.text = _format_waza_pips(p1_waza_ari)
 	p2_waza_label.text = _format_waza_pips(p2_waza_ari)
-	mode_label.text = "VS IA" if vs_ai else "2P LOCAL"
+	var diff_tag: String = "PRIN." if ai_difficulty == 0 else ("INT." if ai_difficulty == 1 else "MAES.")
+	mode_label.text = ("VS IA · %s" % diff_tag) if vs_ai else "2P LOCAL"
 	round_label.text = "RONDA %d" % round_number
+
+	if golden_score:
+		clock_label.text = "GOLDEN %s" % _format_clock(clock_sec)
+		clock_label.add_theme_color_override("font_color", Color("f5c556"))
+	elif free_play:
+		clock_label.text = "LIBRE"
+		clock_label.add_theme_color_override("font_color", Color("dcd2bd"))
+	else:
+		clock_label.text = _format_clock(clock_sec)
+		clock_label.add_theme_color_override("font_color", Color("e86d54") if clock_sec <= 15.0 else Color("f7f0db"))
 
 	_apply_kuzushi_bar(p1_kuzushi_bar, p1.kuzushi, 1.0)
 	_apply_kuzushi_bar(p2_kuzushi_bar, p2.kuzushi, -1.0)

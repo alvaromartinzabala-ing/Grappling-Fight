@@ -142,6 +142,10 @@ var _hair_color: Color = Color("1f1915")
 var _belt_sway: float = 0.0
 
 
+static func _clamp_ik_target(root_pt: Vector2, target_pt: Vector2, max_len: float) -> Vector2:
+	return root_pt + (target_pt - root_pt).limit_length(max_len)
+
+
 static func _solve_2bone_ik(root_pt: Vector2, target_pt: Vector2, len1: float, len2: float, bend_sign: float) -> Vector2:
 	var to_target: Vector2 = target_pt - root_pt
 	var max_reach: float = (len1 + len2) * 0.992
@@ -1144,6 +1148,7 @@ func _draw_leg(body: RigidBody2D) -> void:
 		if local_target.distance_to(hip) > 18.0:
 			ankle = local_target
 
+	ankle = _clamp_ik_target(hip, ankle, LEG_UPPER_LEN + LEG_LOWER_LEN - 0.5)
 	var knee: Vector2 = _solve_2bone_ik(hip, ankle, LEG_UPPER_LEN, LEG_LOWER_LEN, -f)
 
 	# Thigh + calf gi pants with knee crease
@@ -1190,6 +1195,7 @@ func _draw_arm(body: RigidBody2D) -> void:
 			var guard_w: Vector2 = torso.to_global(Vector2(f * (29.0 if is_lead else 18.0), -10.0 if is_lead else -2.0))
 			hand = body.to_local(guard_w)
 
+	hand = _clamp_ik_target(shoulder, hand, ARM_UPPER_LEN + ARM_LOWER_LEN - 0.5)
 	var elbow: Vector2 = _solve_2bone_ik(shoulder, hand, ARM_UPPER_LEN, ARM_LOWER_LEN, f)
 
 	# Upper gi sleeve + forearm gi sleeve + skin wrist/hand

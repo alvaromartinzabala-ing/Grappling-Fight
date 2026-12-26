@@ -3,7 +3,9 @@ extends Node
 
 const MIX_RATE: float = 22050.0
 const BUFFER_LENGTH: float = 0.22
+const NORMAL_VOLUME_DB: float = -5.5
 
+var muted: bool = false
 var _player: AudioStreamPlayer
 var _playback: AudioStreamGeneratorPlayback
 var _voices: Array[Dictionary] = []
@@ -11,17 +13,32 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_rng.randomize()
 	_player = AudioStreamPlayer.new()
+	_player.process_mode = Node.PROCESS_MODE_ALWAYS
 	var stream := AudioStreamGenerator.new()
 	stream.mix_rate = MIX_RATE
 	stream.buffer_length = BUFFER_LENGTH
 	_player.stream = stream
-	_player.volume_db = -5.5
+	_player.volume_db = -80.0 if muted else NORMAL_VOLUME_DB
 	add_child(_player)
 	if DisplayServer.get_name() != "headless":
 		_player.play()
 		_playback = _player.get_stream_playback() as AudioStreamGeneratorPlayback
+
+
+func set_muted(val: bool) -> void:
+	muted = val
+	if _player != null:
+		_player.volume_db = -80.0 if muted else NORMAL_VOLUME_DB
+	if muted:
+		_voices.clear()
+
+
+func toggle_mute() -> bool:
+	set_muted(not muted)
+	return muted
 
 
 func _process(_delta: float) -> void:
@@ -32,6 +49,9 @@ func _process(_delta: float) -> void:
 		return
 	var dt: float = 1.0 / MIX_RATE
 	for _i in range(frames_available):
+		if muted:
+			_playback.push_frame(Vector2.ZERO)
+			continue
 		var sample: float = 0.0
 		var idx: int = _voices.size() - 1
 		while idx >= 0:
@@ -86,6 +106,8 @@ func _process(_delta: float) -> void:
 
 
 func _spawn_hyoshigi(delay_sec: float, gain: float) -> void:
+	if muted:
+		return
 	_voices.append({
 		"kind": "hyoshigi",
 		"delay": delay_sec,
@@ -98,6 +120,8 @@ func _spawn_hyoshigi(delay_sec: float, gain: float) -> void:
 
 
 func play_tatami_slam(intensity: float) -> void:
+	if muted:
+		return
 	var n: float = clampf(intensity, 0.15, 1.0)
 	_voices.append({
 		"kind": "thud",
@@ -111,6 +135,8 @@ func play_tatami_slam(intensity: float) -> void:
 
 
 func play_footstep(intensity: float) -> void:
+	if muted:
+		return
 	var n: float = clampf(intensity, 0.2, 1.0)
 	_voices.append({
 		"kind": "thud",
@@ -124,6 +150,8 @@ func play_footstep(intensity: float) -> void:
 
 
 func play_grip() -> void:
+	if muted:
+		return
 	_voices.append({
 		"kind": "cloth",
 		"t": 0.0,
@@ -136,6 +164,8 @@ func play_grip() -> void:
 
 
 func play_grip_break() -> void:
+	if muted:
+		return
 	_voices.append({
 		"kind": "cloth",
 		"t": 0.0,
@@ -149,6 +179,8 @@ func play_grip_break() -> void:
 
 
 func play_entry() -> void:
+	if muted:
+		return
 	_voices.append({
 		"kind": "cloth",
 		"t": 0.0,
@@ -161,6 +193,8 @@ func play_entry() -> void:
 
 
 func play_block() -> void:
+	if muted:
+		return
 	_voices.append({
 		"kind": "thud",
 		"t": 0.0,
@@ -182,6 +216,8 @@ func play_block() -> void:
 
 
 func play_signal(signal_name: String) -> void:
+	if muted:
+		return
 	if signal_name == "ippon":
 		_spawn_hyoshigi(0.0, 0.44)
 		_spawn_hyoshigi(0.14, 0.52)
