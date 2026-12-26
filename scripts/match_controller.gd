@@ -99,8 +99,14 @@ func _spawn_judokas() -> void:
 	p2.impact_reported.connect(_on_judoka_impact)
 	p1.grip_changed.connect(_on_grip_changed)
 	p2.grip_changed.connect(_on_grip_changed)
+	p1.grip_broken.connect(_on_grip_broken)
+	p2.grip_broken.connect(_on_grip_broken)
 	p1.throw_executed.connect(_on_throw_executed)
 	p2.throw_executed.connect(_on_throw_executed)
+	p1.throw_blocked.connect(_on_throw_blocked)
+	p2.throw_blocked.connect(_on_throw_blocked)
+	p1.kaeshi_executed.connect(_on_kaeshi_executed)
+	p2.kaeshi_executed.connect(_on_kaeshi_executed)
 
 
 func _clear_all_grips() -> void:
@@ -124,8 +130,14 @@ func _destroy_judokas() -> void:
 			j.impact_reported.disconnect(_on_judoka_impact)
 		if j.grip_changed.is_connected(_on_grip_changed):
 			j.grip_changed.disconnect(_on_grip_changed)
+		if j.grip_broken.is_connected(_on_grip_broken):
+			j.grip_broken.disconnect(_on_grip_broken)
 		if j.throw_executed.is_connected(_on_throw_executed):
 			j.throw_executed.disconnect(_on_throw_executed)
+		if j.throw_blocked.is_connected(_on_throw_blocked):
+			j.throw_blocked.disconnect(_on_throw_blocked)
+		if j.kaeshi_executed.is_connected(_on_kaeshi_executed):
+			j.kaeshi_executed.disconnect(_on_kaeshi_executed)
 		j.prepare_for_removal()
 		if j.get_parent() == self:
 			remove_child(j)
@@ -224,17 +236,41 @@ func _on_grip_changed(_judoka_id: int, active: bool) -> void:
 		sound_fx.play_grip()
 
 
+func _on_grip_broken(_breaker_id: int) -> void:
+	sound_fx.play_grip()
+	_shake_power = maxf(_shake_power, 3.5)
+
+
 func _on_throw_executed(_judoka_id: int, _technique: String, power: float) -> void:
 	if power > 0.0:
 		sound_fx.play_grip()
 		_shake_power = maxf(_shake_power, clampf(power * 4.5, 2.0, 9.0))
 
 
+func _on_throw_blocked(_attacker_id: int, _defender_id: int, _technique: String) -> void:
+	sound_fx.play_tatami_slam(0.28)
+	_shake_power = maxf(_shake_power, 4.5)
+	if round_active:
+		_show_banner("BOGYO", "Entrada bloqueada", Color("8cd6ad"), 0.65)
+
+
+func _on_kaeshi_executed(defender_id: int, _attacker_id: int, _technique: String) -> void:
+	sound_fx.play_signal("waza_ari")
+	_shake_power = maxf(_shake_power, 11.0)
+	if round_active:
+		var side_name: String = "BLANCO" if defender_id == 1 else "AZUL"
+		_show_banner("KAESHI!", "Contraataque — %s" % side_name, Color("f5c556"), 0.95)
+
+
 func _on_judoka_impact(judoka_id: int, impact_speed: float, back_dot: float, _body_part: String) -> void:
 	var intensity: float = clampf((impact_speed - 80.0) / 360.0, 0.2, 1.0)
 	sound_fx.play_tatami_slam(intensity)
-	_shake_power = maxf(_shake_power, intensity * 16.0)
+	_shake_power = maxf(_shake_power, intensity * 14.0)
 	if not round_active:
+		return
+
+	var fallen: Judoka = p1 if judoka_id == 1 else p2
+	if fallen == null or not fallen.can_score_from_fall():
 		return
 
 	var result: String = evaluate_fall_score(impact_speed, back_dot)
@@ -268,8 +304,9 @@ func _award_waza_ari(winner_id: int) -> void:
 
 func _award_ippon(winner_id: int, title: String) -> void:
 	round_active = false
-	p1.set_controls_enabled(false)
-	p2.set_controls_enabled(false)
+	p1.set_round_ended(winner_id)
+	p2.set_round_ended(winner_id)
+	_clear_all_grips()
 	if winner_id == 1:
 		p1_points += 1
 	else:
@@ -290,6 +327,7 @@ func trigger_mate() -> void:
 	round_active = false
 	p1.set_controls_enabled(false)
 	p2.set_controls_enabled(false)
+	_clear_all_grips()
 	_reset_remaining = MATE_RESET_REAL_SEC
 	sound_fx.play_signal("mate")
 	_show_banner("MATE", "Fuera de tatami — regreso al centro", Color("ef8e63"), 1.15)
@@ -476,10 +514,21 @@ func _draw_overlay() -> void:
 		return
 	_draw_grip_link(p1, p2)
 	_draw_grip_link(p2, p1)
+	_draw_tsukuri_ring(p1)
+	_draw_tsukuri_ring(p2)
 	_draw_kuzushi_hint(p1)
 	_draw_kuzushi_hint(p2)
 	_draw_out_warning(p1, _p1_out_timer)
 	_draw_out_warning(p2, _p2_out_timer)
+
+
+func _draw_tsukuri_ring(j: Judoka) -> void:
+	if j.tsukuri_timer <= 0.0:
+		return
+	var ratio: float = clampf(1.0 - j.tsukuri_timer / Judoka.TSUKURI_DURATION, 0.0, 1.0)
+	var col: Color = Color("f2b84b") if j.tsukuri_technique == "seoi" else Color("e06b4f")
+	var center: Vector2 = j.torso.global_position
+	grip_overlay.draw_arc(center, 36.0 + (1.0 - ratio) * 14.0, -PI * 0.5, -PI * 0.5 + TAU * ratio, 24, col, 3.6)
 
 
 func _draw_grip_link(attacker: Judoka, defender: Judoka) -> void:

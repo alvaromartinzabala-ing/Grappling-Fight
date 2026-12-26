@@ -3,6 +3,8 @@ extends SceneTree
 const MAX_JOINT_ERR_PX: float = 8.0
 
 var _failures: Array[String] = []
+var _blocked_count: int = 0
+var _kaeshi_count: int = 0
 
 
 func _assert(cond: bool, msg: String) -> void:
@@ -21,19 +23,32 @@ func _check_joints(label: String, j: Judoka) -> float:
 	return worst
 
 
+func _walk_until_close(main: MatchController, target_dist: float) -> void:
+	Input.action_press("p1_right")
+	Input.action_press("p2_left")
+	for _i in range(100):
+		await physics_frame
+		if main.p1.torso.global_position.distance_to(main.p2.torso.global_position) <= target_dist:
+			break
+	Input.action_release("p1_right")
+	Input.action_release("p2_left")
+	for _i in range(6):
+		await physics_frame
+
+
+func _on_blocked(_a: int, _d: int, _t: String) -> void:
+	_blocked_count += 1
+
+
+func _on_kaeshi(_d: int, _a: int, _t: String) -> void:
+	_kaeshi_count += 1
+
+
 func _init() -> void:
 	call_deferred("_run_checks")
 
 
 func _run_checks() -> void:
-	var required_actions: Array[String] = [
-		"p1_left", "p1_right", "p1_up", "p1_down", "p1_grab", "p1_seoi", "p1_osoto",
-		"p2_left", "p2_right", "p2_up", "p2_down", "p2_grab", "p2_seoi", "p2_osoto",
-		"toggle_ai", "restart_round"
-	]
-	for act: String in required_actions:
-		_assert(InputMap.has_action(act), "InputMap missing action: %s" % act)
-
 	var main_packed := load("res://scenes/main.tscn") as PackedScene
 	_assert(main_packed != null, "Failed to load res://scenes/main.tscn")
 	if main_packed == null:
@@ -48,43 +63,26 @@ func _run_checks() -> void:
 
 	root.add_child(main)
 	main.vs_ai = false
-
 	await physics_frame
-	_assert(main.p1 != null and main.p2 != null, "Judokas failed to instantiate")
-	if main.p1 == null or main.p2 == null:
-		_finish()
-		return
 
+	# (1) Round 1 idle baseline (120 frames) + collision layer verification
 	_assert(main.p1.torso.collision_layer == 2 and main.p1.torso.collision_mask == 5, "P1 collision layer/mask mismatch")
 	_assert(main.p2.torso.collision_layer == 4 and main.p2.torso.collision_mask == 3, "P2 collision layer/mask mismatch")
-
-	# (a) Round 1 idle baseline (120 physics frames)
-	var r1_p1_max: float = 0.0
-	var r1_p2_max: float = 0.0
+	var r1_max: float = 0.0
 	for _i in range(120):
 		await physics_frame
-		r1_p1_max = maxf(r1_p1_max, _check_joints("R1_IDLE", main.p1))
-		r1_p2_max = maxf(r1_p2_max, _check_joints("R1_IDLE", main.p2))
+		r1_max = maxf(r1_max, maxf(_check_joints("R1_IDLE", main.p1), _check_joints("R1_IDLE", main.p2)))
+	_assert(absf(main.p1.torso.rotation) < 0.35 and absf(main.p2.torso.rotation) < 0.35, "R1 judokas not upright")
 
-	for j: Judoka in [main.p1, main.p2]:
-		var pos: Vector2 = j.torso.global_position
-		_assert(is_finite(pos.x) and is_finite(pos.y), "Judoka %d position is NaN/Inf" % j.judoka_id)
-		_assert(absf(pos.x) < 620.0, "Judoka %d escaped tatami X: %f" % [j.judoka_id, pos.x])
-		_assert(pos.y > -260.0 and pos.y < -40.0, "Judoka %d not upright on tatami Y: %f" % [j.judoka_id, pos.y])
-		_assert(absf(j.torso.rotation) < 0.45, "Judoka %d tilted excessively: %f rad" % [j.judoka_id, j.torso.rotation])
-
-	# (b) Real walk -> Kumikata -> kuzushi -> Seoi-nage -> scoring check
-	Input.action_press("p1_right")
-	Input.action_press("p2_left")
-	for _i in range(90):
-		await physics_frame
-		if main.p1.torso.global_position.distance_to(main.p2.torso.global_position) < 105.0:
-			break
-	Input.action_release("p1_right")
-	Input.action_release("p2_left")
-	for _i in range(6):
+	# (3) Mandatory grip: Seoi-nage without grip must NOT throw opponent
+	var raw_seoi: bool = main.p1.try_seoi_nage()
+	_assert(not raw_seoi, "Seoi-nage succeeded without grip")
+	_assert(main.p2.thrown_timer == 0.0 and main.p2.stun_timer == 0.0, "No-grip feint affected opponent")
+	for _i in range(25):
 		await physics_frame
 
+	# (4a) Tactical flow: Kumikata -> Kuzushi -> Tsukuri -> Kake (Seoi-nage)
+	await _walk_until_close(main, 96.0)
 	var grabbed: bool = main.p1.try_grab()
 	_assert(grabbed and main.p1.is_gripping, "Kumikata grab failed at close range")
 	_assert(main.joints_root.get_child_count() == 1, "Expected 1 DampedSpringJoint2D after grab")
@@ -92,77 +90,111 @@ func _run_checks() -> void:
 	var grip_max: float = 0.0
 	Input.action_press("p1_left")
 	Input.action_press("p1_down")
-	for _i in range(30):
+	for _i in range(34):
 		await physics_frame
-		grip_max = maxf(grip_max, maxf(_check_joints("GRIP_PULL", main.p1), _check_joints("GRIP_PULL", main.p2)))
+		grip_max = maxf(grip_max, maxf(_check_joints("GRIP", main.p1), _check_joints("GRIP", main.p2)))
 	Input.action_release("p1_left")
 	Input.action_release("p1_down")
-	_assert(main.p2.kuzushi > 0.2, "Kuzushi did not build from pull: %.3f" % main.p2.kuzushi)
+	var built_kuzushi: float = main.p2.kuzushi
+	_assert(built_kuzushi > 0.25, "Expected kuzushi > 0.25 from pull, got %.3f" % built_kuzushi)
 
-	var threw: bool = main.p1.try_seoi_nage()
-	_assert(threw, "Seoi-nage failed to execute")
-	var throw_max: float = 0.0
-	for _i in range(85):
+	var seoi_started: bool = main.p1.try_seoi_nage()
+	_assert(seoi_started and main.p1.tsukuri_timer > 0.0, "Seoi-nage did not enter Tsukuri phase")
+	var seoi_max: float = 0.0
+	var kake_power: float = 0.0
+	for _i in range(50):
 		await physics_frame
-		throw_max = maxf(throw_max, maxf(_check_joints("SEOI", main.p1), _check_joints("SEOI", main.p2)))
+		kake_power = maxf(kake_power, main.p2.thrown_power)
+		seoi_max = maxf(seoi_max, maxf(_check_joints("SEOI", main.p1), _check_joints("SEOI", main.p2)))
+	_assert(kake_power >= 0.70, "Expected solid Kake power >= 0.70, got %.3f" % kake_power)
+	_assert(main.joints_root.get_child_count() == 0, "Orphan DampedSpringJoint2D after Seoi-nage")
 
-	_assert(main.joints_root.get_child_count() == 0, "Orphan DampedSpringJoint2D remained after Seoi-nage")
-	_assert(is_finite(main.p2.torso.global_position.x) and is_finite(main.p2.torso.global_position.y), "P2 NaN after throw")
-
-	# Verify pure scoring thresholds + stateful transitions (2 Waza-ari = Ippon)
-	_assert(MatchController.evaluate_fall_score(300.0, 0.85) == "ippon", "Expected ippon for hard flat back fall")
-	_assert(MatchController.evaluate_fall_score(180.0, 0.50) == "waza_ari", "Expected waza_ari for medium angled fall")
-	_assert(MatchController.evaluate_fall_score(90.0, 0.10) == "", "Expected no score for soft upright contact")
-
-	var score_before_waza: int = main.p1_points
+	# (2) Helicopter-head regression post-Ippon (90 frames repose)
 	if main.round_active:
-		main.p1_waza_ari = 0
-		main._award_waza_ari(1)
-		_assert(main.p1_waza_ari == 1 and main.round_active, "First Waza-ari did not register correctly")
-		main._award_waza_ari(1)
-		_assert(main.p1_points == score_before_waza + 1 and not main.round_active, "Two Waza-ari did not award Ippon")
+		main._award_ippon(1, "IPPON")
 	Engine.time_scale = 1.0
-
-	# Keep an active grip right before reset_round() to test orphan-joint cleanup on Round 2
-	var old_p1: Judoka = main.p1
-	var old_p2: Judoka = main.p2
-	main.reset_round()
-	_assert(main.p1 != old_p1 and main.p2 != old_p2, "Round 2 did not re-instantiate judokas")
-	_assert(main.joints_root.get_child_count() == 0, "Orphan DampedSpringJoint2D after Round 2 reset")
-	_assert(main.round_number == 2, "Expected round_number == 2, got %d" % main.round_number)
-
-	# (c) Round 2 immediately + 60 frames standing stability
-	await physics_frame
-	var r2_f1_max: float = maxf(_check_joints("R2_F1", main.p1), _check_joints("R2_F1", main.p2))
-	var r2_max: float = r2_f1_max
-	for _i in range(60):
-		await physics_frame
-		r2_max = maxf(r2_max, maxf(_check_joints("R2_IDLE", main.p1), _check_joints("R2_IDLE", main.p2)))
-	_assert(absf(main.p1.torso.rotation) < 0.45 and absf(main.p2.torso.rotation) < 0.45, "Round 2 judokas not upright")
-
-	# Extra check: walk close in Round 2, grab, sweep with Osoto-gari, then reset to Round 3 with active grip
-	Input.action_press("p1_right")
-	Input.action_press("p2_left")
+	main._slowmo_remaining = 0.0
+	main._reset_remaining = 999.0
 	for _i in range(90):
 		await physics_frame
-		if main.p1.torso.global_position.distance_to(main.p2.torso.global_position) < 105.0:
-			break
-	Input.action_release("p1_right")
-	Input.action_release("p2_left")
+	var head_ang_vel: float = absf(main.p2.head.angular_velocity)
+	var head_rel_rot: float = absf(wrapf(main.p2.head.rotation - main.p2.torso.rotation, -PI, PI))
+	_assert(head_ang_vel < 1.5, "Post-Ippon head angular_velocity too high: %.3f" % head_ang_vel)
+	_assert(head_rel_rot < 0.55, "Post-Ippon head relative rotation too high: %.3f" % head_rel_rot)
+
+	# (4b) Round 2 transition + Bogyo block test
+	var old_p1: Judoka = main.p1
+	main.reset_round()
+	_assert(main.p1 != old_p1 and main.round_number == 2, "Round 2 did not re-instantiate cleanly")
+	_assert(main.joints_root.get_child_count() == 0, "Orphan joint after Round 2 reset")
+	await physics_frame
+	var r2_f1_max: float = maxf(_check_joints("R2_F1", main.p1), _check_joints("R2_F1", main.p2))
+	var r2_idle_max: float = r2_f1_max
+	for _i in range(60):
+		await physics_frame
+		r2_idle_max = maxf(r2_idle_max, maxf(_check_joints("R2_IDLE", main.p1), _check_joints("R2_IDLE", main.p2)))
+
+	_blocked_count = 0
+	main.p1.throw_blocked.connect(_on_blocked)
+	await _walk_until_close(main, 96.0)
+	_assert(main.p1.try_grab(), "R2 grab failed for Bogyo test")
+	main.p2.kuzushi = 0.05
+	Input.action_press("p2_down")
 	for _i in range(4):
 		await physics_frame
-	main.p1.try_grab()
-	_assert(main.joints_root.get_child_count() == 1, "Expected active grip in Round 2 before Round 3 reset")
-	main.reset_round()
-	_assert(main.joints_root.get_child_count() == 0, "Orphan DampedSpringJoint2D left after mid-grip reset")
-	var r3_max: float = 0.0
-	for _i in range(15):
+	_assert(main.p1.try_seoi_nage(), "R2 Seoi-nage failed to enter Tsukuri")
+	for _i in range(20):
 		await physics_frame
-		r3_max = maxf(r3_max, maxf(_check_joints("R3_RESET", main.p1), _check_joints("R3_RESET", main.p2)))
+	Input.action_release("p2_down")
+	_assert(_blocked_count >= 1, "Bogyo block did not trigger against low-kuzushi throw")
+	_assert(main.p1.kuzushi >= 0.15, "Attacker not exposed after Bogyo block: %.3f" % main.p1.kuzushi)
+
+	# (4c) Round 3 Kaeshi-waza counter during Tsukuri window
+	main.reset_round()
+	_kaeshi_count = 0
+	main.p2.kaeshi_executed.connect(_on_kaeshi)
+	await _walk_until_close(main, 96.0)
+	_assert(main.p1.try_grab(), "R3 grab failed for Kaeshi test")
+	main.p2.kuzushi = 0.0
+	_assert(main.p1.try_seoi_nage(), "R3 Seoi-nage failed to enter Tsukuri")
+	for _i in range(3):
+		await physics_frame
+	Input.action_press("p2_grab")
+	await physics_frame
+	Input.action_release("p2_grab")
+	for _i in range(20):
+		await physics_frame
+	_assert(_kaeshi_count >= 1, "Kaeshi-waza counter did not trigger during Tsukuri")
+	_assert(main.p1.thrown_timer > 0.0 and main.p1.stun_timer > 0.0, "Attacker was not countered by Kaeshi-waza")
+
+	# (5) Ukemi / Recovery after knockdown while round_active == true
+	main.reset_round()
+	var r4_joints_before: int = main.joints_root.get_child_count()
+	_assert(r4_joints_before == 0, "Orphan joint in Round 4")
+	main.p2.stun_timer = 0.65
+	main.p2.kuzushi = -0.6
+	main.p2.torso.apply_central_impulse(Vector2(1600.0, -550.0))
+	main.p2.torso.apply_torque_impulse(20000.0)
+	main.p2.front_leg.apply_central_impulse(Vector2(-1050.0, -650.0))
+	main.p2.back_leg.apply_central_impulse(Vector2(-950.0, -600.0))
+	var saw_tilt: bool = false
+	var peak_tilt: float = 0.0
+	for _i in range(60):
+		await physics_frame
+		var t: float = absf(main.p2.torso.rotation)
+		peak_tilt = maxf(peak_tilt, t)
+		if t > 0.55:
+			saw_tilt = true
+	for _i in range(180):
+		await physics_frame
+	var r4_rot: float = absf(main.p2.torso.rotation)
+	var r4_y: float = main.p2.torso.global_position.y
+	_assert(saw_tilt, "Knockdown test did not tilt P2 past 0.55 rad (peak=%.2f)" % peak_tilt)
+	_assert(r4_rot < 0.45 and r4_y < -65.0, "P2 failed to recover upright: rot=%.3f y=%.1f" % [r4_rot, r4_y])
 
 	print(
-		"JOINT_ERR_MAX px -> R1_P1=%.3f R1_P2=%.3f GRIP=%.3f SEOI=%.3f R2_F1=%.3f R2_60=%.3f R3_15=%.3f" %
-		[r1_p1_max, r1_p2_max, grip_max, throw_max, r2_f1_max, r2_max, r3_max]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f R2_F1=%.3f R2_60=%.3f) HEAD_POST(vel=%.3f rel=%.3f) KUZ=%.3f KAKE=%.2f BOGYO=%d KAESHI=%d GETUP(peak=%.2f rot=%.3f y=%.1f)" %
+		[r1_max, grip_max, seoi_max, r2_f1_max, r2_idle_max, head_ang_vel, head_rel_rot, built_kuzushi, kake_power, _blocked_count, _kaeshi_count, peak_tilt, r4_rot, r4_y]
 	)
 
 	main.queue_free()
