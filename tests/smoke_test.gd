@@ -5,6 +5,7 @@ const MAX_JOINT_ERR_PX: float = 8.0
 var _failures: Array[String] = []
 var _blocked_count: int = 0
 var _kaeshi_count: int = 0
+var _tsukuri_events: int = 0
 
 
 func _assert(cond: bool, msg: String) -> void:
@@ -42,6 +43,10 @@ func _on_blocked(_a: int, _d: int, _t: String) -> void:
 
 func _on_kaeshi(_d: int, _a: int, _t: String) -> void:
 	_kaeshi_count += 1
+
+
+func _on_tsukuri(_id: int, _tech: String) -> void:
+	_tsukuri_events += 1
 
 
 func _init() -> void:
@@ -98,20 +103,34 @@ func _run_checks() -> void:
 	var built_kuzushi: float = main.p2.kuzushi
 	_assert(built_kuzushi > 0.25, "Expected kuzushi > 0.25 from pull, got %.3f" % built_kuzushi)
 
+	_tsukuri_events = 0
+	main.p1.tsukuri_started.connect(_on_tsukuri)
 	var seoi_started: bool = main.p1.try_seoi_nage()
-	_assert(seoi_started and main.p1.tsukuri_timer > 0.0, "Seoi-nage did not enter Tsukuri phase")
+	_assert(seoi_started and is_equal_approx(main.p1.tsukuri_timer, Judoka.TSUKURI_DURATION), "Seoi-nage did not enter 0.22s Tsukuri phase")
+	_assert(_tsukuri_events >= 1, "tsukuri_started signal did not emit")
 	var seoi_max: float = 0.0
 	var kake_power: float = 0.0
-	for _i in range(50):
+	for _i in range(55):
 		await physics_frame
 		kake_power = maxf(kake_power, main.p2.thrown_power)
 		seoi_max = maxf(seoi_max, maxf(_check_joints("SEOI", main.p1), _check_joints("SEOI", main.p2)))
 	_assert(kake_power >= 0.70, "Expected solid Kake power >= 0.70, got %.3f" % kake_power)
 	_assert(main.joints_root.get_child_count() == 0, "Orphan DampedSpringJoint2D after Seoi-nage")
 
+	# (1b) Dynamic z_index check when facing inverts
+	main.p1.facing = -1
+	main.p1._update_limb_z_indices()
+	var z_lead_arm: int = (main.p1._get_lead_arm().get_node("Visual") as Node2D).z_index
+	var z_trail_arm: int = (main.p1._get_trail_arm().get_node("Visual") as Node2D).z_index
+	var z_lead_leg: int = (main.p1._get_lead_leg().get_node("Visual") as Node2D).z_index
+	var z_trail_leg: int = (main.p1._get_trail_leg().get_node("Visual") as Node2D).z_index
+	_assert(z_lead_arm == 3 and z_trail_arm == -2 and z_lead_leg == 2 and z_trail_leg == -1, "Dynamic z_index mismatch on inverted facing")
+
 	# (2) Helicopter-head regression post-Ippon (90 frames repose)
 	if main.round_active:
 		main._award_ippon(1, "IPPON")
+	main._hitstop_remaining = 0.0
+	main._pending_slowmo_sec = 0.0
 	Engine.time_scale = 1.0
 	main._slowmo_remaining = 0.0
 	main._reset_remaining = 999.0
@@ -143,7 +162,7 @@ func _run_checks() -> void:
 	for _i in range(4):
 		await physics_frame
 	_assert(main.p1.try_seoi_nage(), "R2 Seoi-nage failed to enter Tsukuri")
-	for _i in range(20):
+	for _i in range(16):
 		await physics_frame
 	Input.action_release("p2_down")
 	_assert(_blocked_count >= 1, "Bogyo block did not trigger against low-kuzushi throw")
@@ -193,8 +212,8 @@ func _run_checks() -> void:
 	_assert(r4_rot < 0.45 and r4_y < -65.0, "P2 failed to recover upright: rot=%.3f y=%.1f" % [r4_rot, r4_y])
 
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f R2_F1=%.3f R2_60=%.3f) HEAD_POST(vel=%.3f rel=%.3f) KUZ=%.3f KAKE=%.2f BOGYO=%d KAESHI=%d GETUP(peak=%.2f rot=%.3f y=%.1f)" %
-		[r1_max, grip_max, seoi_max, r2_f1_max, r2_idle_max, head_ang_vel, head_rel_rot, built_kuzushi, kake_power, _blocked_count, _kaeshi_count, peak_tilt, r4_rot, r4_y]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f R2_F1=%.3f R2_60=%.3f) HEAD_POST(vel=%.3f rel=%.3f) TSUKURI_EVT=%d Z_OK=1 KUZ=%.3f KAKE=%.2f BOGYO=%d KAESHI=%d GETUP(peak=%.2f rot=%.3f y=%.1f)" %
+		[r1_max, grip_max, seoi_max, r2_f1_max, r2_idle_max, head_ang_vel, head_rel_rot, _tsukuri_events, built_kuzushi, kake_power, _blocked_count, _kaeshi_count, peak_tilt, r4_rot, r4_y]
 	)
 
 	main.queue_free()

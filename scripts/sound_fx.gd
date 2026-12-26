@@ -2,7 +2,7 @@ class_name SoundFx
 extends Node
 
 const MIX_RATE: float = 22050.0
-const BUFFER_LENGTH: float = 0.2
+const BUFFER_LENGTH: float = 0.22
 
 var _player: AudioStreamPlayer
 var _playback: AudioStreamGeneratorPlayback
@@ -17,7 +17,7 @@ func _ready() -> void:
 	stream.mix_rate = MIX_RATE
 	stream.buffer_length = BUFFER_LENGTH
 	_player.stream = stream
-	_player.volume_db = -6.0
+	_player.volume_db = -5.5
 	add_child(_player)
 	if DisplayServer.get_name() != "headless":
 		_player.play()
@@ -36,35 +36,46 @@ func _process(_delta: float) -> void:
 		var idx: int = _voices.size() - 1
 		while idx >= 0:
 			var v: Dictionary = _voices[idx]
-			var t: float = v["t"]
-			var dur: float = v["dur"]
+			var delay: float = float(v.get("delay", 0.0))
+			if delay > 0.0:
+				v["delay"] = delay - dt
+				idx -= 1
+				continue
+			var t: float = float(v["t"])
+			var dur: float = float(v["dur"])
 			if t >= dur:
 				_voices.remove_at(idx)
 				idx -= 1
 				continue
 			var env: float = 1.0 - (t / dur)
-			var gain: float = v["gain"]
-			var kind: String = v["kind"]
+			var gain: float = float(v["gain"])
+			var kind: String = str(v["kind"])
 			if kind == "thud":
-				var f0: float = v["f0"]
-				var f1: float = v["f1"]
+				var f0: float = float(v["f0"])
+				var f1: float = float(v["f1"])
 				var freq: float = lerpf(f0, f1, minf(1.0, t / maxf(dur * 0.65, 0.001)))
-				var phase: float = v["phase"]
-				phase += freq * dt * TAU
+				var phase: float = float(v["phase"]) + freq * dt * TAU
 				v["phase"] = phase
-				var noise: float = _rng.randf_range(-1.0, 1.0) * 0.35 * pow(env, 3.0)
+				var noise: float = _rng.randf_range(-1.0, 1.0) * 0.34 * pow(env, 3.0)
 				sample += (sin(phase) * pow(env, 1.7) + noise) * gain
 			elif kind == "cloth":
-				var lp: float = v["lp"]
+				var lp: float = float(v["lp"])
 				var raw: float = _rng.randf_range(-1.0, 1.0)
-				lp = lerpf(lp, raw, 0.28)
+				lp = lerpf(lp, raw, float(v["cutoff"]))
 				v["lp"] = lp
-				var atk: float = minf(1.0, t / 0.012)
-				sample += lp * atk * pow(env, 1.8) * gain
+				var atk: float = minf(1.0, t / float(v["atk"]))
+				sample += lp * atk * pow(env, 1.75) * gain
+			elif kind == "hyoshigi":
+				var p1: float = float(v["p1"]) + 2140.0 * dt * TAU
+				var p2: float = float(v["p2"]) + 3120.0 * dt * TAU
+				v["p1"] = p1
+				v["p2"] = p2
+				var snap: float = _rng.randf_range(-1.0, 1.0) * pow(maxf(0.0, 1.0 - t / 0.012), 2.5) * 0.45
+				var body_wood: float = (sin(p1) * 0.62 + sin(p2) * 0.38) * pow(env, 3.2)
+				sample += (body_wood + snap) * gain
 			else:
-				var tone_freq: float = v["freq"]
-				var phase_t: float = v["phase"]
-				phase_t += tone_freq * dt * TAU
+				var tone_freq: float = float(v["freq"])
+				var phase_t: float = float(v["phase"]) + tone_freq * dt * TAU
 				v["phase"] = phase_t
 				var atk_t: float = minf(1.0, t / 0.008)
 				sample += (sin(phase_t) * 0.78 + sin(phase_t * 2.0) * 0.22) * atk_t * pow(env, 1.45) * gain
@@ -74,16 +85,41 @@ func _process(_delta: float) -> void:
 		_playback.push_frame(Vector2(sample, sample))
 
 
+func _spawn_hyoshigi(delay_sec: float, gain: float) -> void:
+	_voices.append({
+		"kind": "hyoshigi",
+		"delay": delay_sec,
+		"t": 0.0,
+		"dur": 0.088,
+		"p1": 0.0,
+		"p2": 0.0,
+		"gain": gain,
+	})
+
+
 func play_tatami_slam(intensity: float) -> void:
 	var n: float = clampf(intensity, 0.15, 1.0)
 	_voices.append({
 		"kind": "thud",
 		"t": 0.0,
-		"dur": lerpf(0.18, 0.42, n),
-		"f0": lerpf(95.0, 128.0, n),
-		"f1": lerpf(42.0, 29.0, n),
+		"dur": lerpf(0.18, 0.44, n),
+		"f0": lerpf(96.0, 130.0, n),
+		"f1": lerpf(42.0, 27.0, n),
 		"phase": 0.0,
-		"gain": lerpf(0.28, 0.82, n),
+		"gain": lerpf(0.28, 0.86, n),
+	})
+
+
+func play_footstep(intensity: float) -> void:
+	var n: float = clampf(intensity, 0.2, 1.0)
+	_voices.append({
+		"kind": "thud",
+		"t": 0.0,
+		"dur": 0.068,
+		"f0": lerpf(72.0, 86.0, n),
+		"f1": 44.0,
+		"phase": 0.0,
+		"gain": lerpf(0.08, 0.18, n),
 	})
 
 
@@ -93,60 +129,89 @@ func play_grip() -> void:
 		"t": 0.0,
 		"dur": 0.095,
 		"lp": 0.0,
-		"gain": 0.48,
+		"cutoff": 0.30,
+		"atk": 0.012,
+		"gain": 0.46,
+	})
+
+
+func play_grip_break() -> void:
+	_voices.append({
+		"kind": "cloth",
+		"t": 0.0,
+		"dur": 0.08,
+		"lp": 0.0,
+		"cutoff": 0.52,
+		"atk": 0.005,
+		"gain": 0.62,
+	})
+	_spawn_hyoshigi(0.0, 0.16)
+
+
+func play_entry() -> void:
+	_voices.append({
+		"kind": "cloth",
+		"t": 0.0,
+		"dur": 0.15,
+		"lp": 0.0,
+		"cutoff": 0.24,
+		"atk": 0.025,
+		"gain": 0.42,
+	})
+
+
+func play_block() -> void:
+	_voices.append({
+		"kind": "thud",
+		"t": 0.0,
+		"dur": 0.14,
+		"f0": 92.0,
+		"f1": 40.0,
+		"phase": 0.0,
+		"gain": 0.52,
+	})
+	_voices.append({
+		"kind": "cloth",
+		"t": 0.0,
+		"dur": 0.08,
+		"lp": 0.0,
+		"cutoff": 0.34,
+		"atk": 0.008,
+		"gain": 0.32,
 	})
 
 
 func play_signal(signal_name: String) -> void:
 	if signal_name == "ippon":
+		_spawn_hyoshigi(0.0, 0.44)
+		_spawn_hyoshigi(0.14, 0.52)
 		_voices.append({
 			"kind": "thud",
 			"t": 0.0,
-			"dur": 0.45,
-			"f0": 110.0,
-			"f1": 38.0,
+			"dur": 0.48,
+			"f0": 112.0,
+			"f1": 34.0,
 			"phase": 0.0,
-			"gain": 0.55,
-		})
-		_voices.append({
-			"kind": "tone",
-			"t": 0.0,
-			"dur": 0.52,
-			"freq": 523.25,
-			"phase": 0.0,
-			"gain": 0.36,
-		})
-		_voices.append({
-			"kind": "tone",
-			"t": 0.0,
-			"dur": 0.60,
-			"freq": 783.99,
-			"phase": 0.0,
-			"gain": 0.28,
+			"gain": 0.60,
 		})
 	elif signal_name == "waza_ari":
+		_spawn_hyoshigi(0.0, 0.38)
 		_voices.append({
 			"kind": "tone",
 			"t": 0.0,
-			"dur": 0.28,
-			"freq": 493.88,
+			"dur": 0.26,
+			"freq": 523.25,
 			"phase": 0.0,
-			"gain": 0.32,
-		})
-		_voices.append({
-			"kind": "tone",
-			"t": 0.0,
-			"dur": 0.36,
-			"freq": 659.25,
-			"phase": 0.0,
-			"gain": 0.24,
+			"gain": 0.26,
 		})
 	else:
+		_spawn_hyoshigi(0.0, 0.36)
 		_voices.append({
-			"kind": "tone",
+			"kind": "thud",
 			"t": 0.0,
-			"dur": 0.20,
-			"freq": 587.33,
+			"dur": 0.14,
+			"f0": 140.0,
+			"f1": 85.0,
 			"phase": 0.0,
-			"gain": 0.28,
+			"gain": 0.18,
 		})
