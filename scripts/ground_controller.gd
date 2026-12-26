@@ -247,7 +247,7 @@ func set_player_input(
 
 
 func can_attempt_submission(pid: int) -> bool:
-	if not active or not submissions_allowed or sub_active or get_stamina(pid) < SUB_ENTRY_COST:
+	if not active or not submissions_allowed or sub_active or get_stamina(pid) < SUB_ENTRY_COST + 6.0:
 		return false
 	if pid == top_id:
 		if position_id == POS_MOUNT or position_id == POS_BACK_CONTROL:
@@ -286,7 +286,8 @@ func step(delta: float) -> void:
 		_step_submission(delta)
 		return
 
-	stalling_timer += delta
+	if not (pin_enabled and pin_timer > 0.0):
+		stalling_timer += delta
 	p1_stamina = minf(100.0, p1_stamina + STAMINA_REGEN * delta)
 	p2_stamina = minf(100.0, p2_stamina + STAMINA_REGEN * delta)
 
@@ -356,9 +357,9 @@ func step(delta: float) -> void:
 	if bottom_transition_timer > 0.0:
 		bottom_transition_timer -= delta
 		if bottom_transition_timer <= 0.0:
-			_resolve_bottom_action(top_grab)
+			_resolve_bottom_action(top_pressuring)
 
-	if not top_grab and top_transition_timer <= 0.0 and bottom_transition_timer <= 0.0:
+	if not top_pressuring and top_transition_timer <= 0.0 and bottom_transition_timer <= 0.0:
 		control_progress = move_toward(control_progress, 0.0, 0.08 * delta)
 
 	top_transition_ratio = clampf(1.0 - top_transition_timer / TRANSITION_DURATION, 0.0, 1.0) if top_transition_timer > 0.0 else 0.0
@@ -370,6 +371,8 @@ func step(delta: float) -> void:
 
 
 func _start_submission(attacker_id: int, defender_id: int, sid: String) -> void:
+	if not submissions_allowed:
+		return
 	_set_stamina(attacker_id, get_stamina(attacker_id) - SUB_ENTRY_COST)
 	sub_active = true
 	sub_id = sid
@@ -386,6 +389,7 @@ func _start_submission(attacker_id: int, defender_id: int, sid: String) -> void:
 	top_transition_ratio = 0.0
 	bottom_transition_ratio = 0.0
 	stalling_timer = 0.0
+	_clear_inputs()
 	submission_window_triggered.emit(attacker_id, defender_id, sid)
 
 
@@ -449,6 +453,7 @@ func _step_submission(delta: float) -> void:
 		var sid_win: String = sub_id
 		sub_active = false
 		active = false
+		_clear_inputs()
 		submission_completed.emit(a_win, d_lose, sid_win)
 	elif sub_progress <= 0.0 or att_stam <= 2.0:
 		var a_fail: int = sub_attacker_id
@@ -459,6 +464,7 @@ func _step_submission(delta: float) -> void:
 		sub_progress = 0.0
 		var penalty_dir: float = -1.0 if a_fail == top_id else 1.0
 		control_progress = clampf(control_progress + penalty_dir * 0.35, -1.0, 1.0)
+		_clear_inputs()
 		submission_escaped.emit(d_esc, a_fail, sid_esc)
 
 
@@ -489,8 +495,6 @@ func _step_pin(delta: float, top_holding: bool) -> bool:
 		pin_timer = maxf(0.0, pin_timer - 1.2 * delta)
 	if bottom_framing:
 		pin_timer = maxf(0.0, pin_timer - 0.65 * delta)
-	if pin_timer > 0.25:
-		stalling_timer = maxf(0.0, stalling_timer - delta)
 	if pin_timer < PIN_TICK_1:
 		_pin_ticks_sent = 0
 	elif pin_timer >= PIN_TICK_1 and _pin_ticks_sent < 1:

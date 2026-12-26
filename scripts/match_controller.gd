@@ -403,6 +403,16 @@ func return_to_title() -> void:
 	_match_over_overlay_pending = false
 	_ippon_focus_active = false
 	_last_technique_name = ""
+	_shake_power = 0.0
+	_p1_out_timer = 0.0
+	_p2_out_timer = 0.0
+	p1_points = 0
+	p2_points = 0
+	p1_waza_ari = 0
+	p2_waza_ari = 0
+	winner_side = 0
+	win_reason = ""
+	_reset_stats()
 	golden_score = false
 	draw_result = false
 	round_active = false
@@ -440,6 +450,7 @@ func set_paused(paused: bool) -> void:
 		Engine.time_scale = 1.0
 		get_tree().paused = true
 		match_state = "paused"
+		ground_hud.visible = false
 		pause_overlay.visible = true
 		_update_mute_button()
 	else:
@@ -452,7 +463,9 @@ func set_paused(paused: bool) -> void:
 			Engine.time_scale = 1.0
 		_saved_time_scale = 1.0
 		match_state = "playing"
+		guide_overlay.visible = false
 		pause_overlay.visible = false
+		_update_hud()
 
 
 func _on_toggle_mute() -> void:
@@ -479,7 +492,7 @@ func _spawn_judokas() -> void:
 	p1.judoka_id = 1
 	p1.facing = 1
 	p1.attire_mode = attire_mode
-	p1.wrestling_singlet = ruleset_mode == "wrestling"
+	p1.wrestling_singlet = ruleset_mode == "wrestling" and attire_mode == "nogi"
 	p1.leg_takedowns_allowed = allow_legs
 	p1.opponent = p2
 	p1.joint_container = joints_root
@@ -487,7 +500,7 @@ func _spawn_judokas() -> void:
 	p2.judoka_id = 2
 	p2.facing = -1
 	p2.attire_mode = attire_mode
-	p2.wrestling_singlet = ruleset_mode == "wrestling"
+	p2.wrestling_singlet = ruleset_mode == "wrestling" and attire_mode == "nogi"
 	p2.leg_takedowns_allowed = allow_legs
 	p2.opponent = p1
 	p2.joint_container = joints_root
@@ -661,6 +674,8 @@ func _tick_clock(dt: float) -> void:
 
 
 func _on_clock_expired() -> void:
+	if match_state != "playing" or not round_active:
+		return
 	if ruleset_mode == "sub_only":
 		_finish_draw()
 		return
@@ -702,7 +717,7 @@ func _physics_process(delta: float) -> void:
 			)
 
 			if vs_ai:
-				ai.update_controls(p2, p1, delta)
+				ai.update_controls(p2, p1, delta, ruleset_mode == "wrestling")
 			else:
 				var p2_x: float = Input.get_axis("p2_left", "p2_right")
 				var p2_y: float = Input.get_axis("p2_up", "p2_down")
@@ -719,7 +734,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _process_ground_physics(delta: float) -> void:
-	var p1_sub_in: bool = Input.is_action_pressed("p1_osoto") if ground_ctrl.sub_active else Input.is_action_just_pressed("p1_osoto")
+	var hold_sub_or_pin: bool = ground_ctrl.sub_active or ground_ctrl.pin_enabled
+	var p1_sub_in: bool = Input.is_action_pressed("p1_osoto") if hold_sub_or_pin else Input.is_action_just_pressed("p1_osoto")
 	ground_ctrl.set_player_input(
 		1,
 		Input.get_axis("p1_left", "p1_right"),
@@ -732,7 +748,7 @@ func _process_ground_physics(delta: float) -> void:
 	if vs_ai:
 		ai.update_ground_controls(2, ground_ctrl, delta)
 	else:
-		var p2_sub_in: bool = Input.is_action_pressed("p2_osoto") if ground_ctrl.sub_active else Input.is_action_just_pressed("p2_osoto")
+		var p2_sub_in: bool = Input.is_action_pressed("p2_osoto") if hold_sub_or_pin else Input.is_action_just_pressed("p2_osoto")
 		ground_ctrl.set_player_input(
 			2,
 			Input.get_axis("p2_left", "p2_right"),
@@ -855,6 +871,8 @@ func _on_grip_changed(_judoka_id: int, active: bool) -> void:
 
 
 func _on_grip_broken(breaker_id: int) -> void:
+	if match_state != "playing":
+		return
 	sound_fx.play_grip_break()
 	_shake_power = maxf(_shake_power, 4.0)
 	var j: Judoka = p1 if breaker_id == 1 else p2
@@ -863,11 +881,15 @@ func _on_grip_broken(breaker_id: int) -> void:
 
 
 func _on_tsukuri_started(_judoka_id: int, technique: String) -> void:
+	if match_state != "playing":
+		return
 	sound_fx.play_entry()
 	_last_technique_name = _format_technique(technique)
 
 
 func _on_shoot_started(_judoka_id: int, technique: String) -> void:
+	if match_state != "playing":
+		return
 	sound_fx.play_entry()
 	_last_technique_name = _format_technique(technique)
 
@@ -880,6 +902,8 @@ func _on_shoot_blocked_illegal(judoka_id: int) -> void:
 
 
 func _on_sprawl_executed(defender_id: int, _attacker_id: int) -> void:
+	if match_state != "playing" or not round_active:
+		return
 	var key: String = "p1_sprawl" if defender_id == 1 else "p2_sprawl"
 	stats[key] = int(stats[key]) + 1
 	sound_fx.play_block()
@@ -892,6 +916,8 @@ func _on_sprawl_executed(defender_id: int, _attacker_id: int) -> void:
 
 
 func _on_throw_executed(_judoka_id: int, technique: String, power: float) -> void:
+	if match_state != "playing":
+		return
 	if power > 0.0:
 		_last_technique_name = _format_technique(technique)
 		sound_fx.play_entry()
@@ -899,6 +925,8 @@ func _on_throw_executed(_judoka_id: int, technique: String, power: float) -> voi
 
 
 func _on_throw_blocked(_attacker_id: int, defender_id: int, _technique: String) -> void:
+	if match_state != "playing" or not round_active:
+		return
 	var key: String = "p1_bogyo" if defender_id == 1 else "p2_bogyo"
 	stats[key] = int(stats[key]) + 1
 	sound_fx.play_block()
@@ -911,6 +939,8 @@ func _on_throw_blocked(_attacker_id: int, defender_id: int, _technique: String) 
 
 
 func _on_kaeshi_executed(defender_id: int, _attacker_id: int, technique: String) -> void:
+	if match_state != "playing" or not round_active:
+		return
 	var key: String = "p1_kaeshi" if defender_id == 1 else "p2_kaeshi"
 	stats[key] = int(stats[key]) + 1
 	_last_technique_name = "Kaeshi — %s" % _format_technique(technique)
@@ -1029,6 +1059,7 @@ func _exit_ground_to_standing(callout_text: String, is_mate_banner: bool) -> voi
 	_p2_out_timer = 0.0
 	_destroy_judokas()
 	_spawn_judokas()
+	ai.reset()
 	p1.stamina = clampf(s1, 20.0, 100.0)
 	p2.stamina = clampf(s2, 20.0, 100.0)
 	round_active = true
@@ -1041,6 +1072,8 @@ func _exit_ground_to_standing(callout_text: String, is_mate_banner: bool) -> voi
 
 
 func _on_ground_position_changed(new_pos: String, top_id: int, _bottom_id: int, pts: int, reason: String) -> void:
+	if match_state != "playing":
+		return
 	_ground_arc_lift = 1.0
 	_spawn_ring(Vector2(ground_ctrl.origin_x, -18.0), 74.0, Color("f5c556"), 0.36)
 	_spawn_dust(Vector2(ground_ctrl.origin_x, -2.0), 7, 0.85, 0.95)
@@ -1066,6 +1099,8 @@ func _on_ground_position_changed(new_pos: String, top_id: int, _bottom_id: int, 
 
 
 func _on_ground_frame_blocked(_defender_id: int, _attacker_id: int) -> void:
+	if match_state != "playing":
+		return
 	sound_fx.play_block()
 	_shake_power = maxf(_shake_power, 4.5)
 	_spawn_ring(Vector2(ground_ctrl.origin_x, -26.0), 56.0, Color("72c79a"), 0.30)
@@ -1073,23 +1108,31 @@ func _on_ground_frame_blocked(_defender_id: int, _attacker_id: int) -> void:
 
 
 func _on_ground_sweep(_new_top_id: int, _new_bottom_id: int) -> void:
+	if match_state != "playing":
+		return
 	_ground_arc_lift = 1.25
 	_spawn_dust(Vector2(ground_ctrl.origin_x, -2.0), 9, 1.0, 1.05)
 	_shake_power = maxf(_shake_power, 9.0)
 
 
 func _on_ground_escape(_escaper_id: int, _new_pos: String) -> void:
+	if match_state != "playing":
+		return
 	_ground_arc_lift = 0.85
 	_spawn_callout(Vector2(ground_ctrl.origin_x, -96.0), "ESCAPE!", Color("5ad1eb"))
 
 
 func _on_submission_window(_attacker_id: int, _defender_id: int, sub_id: String) -> void:
+	if match_state != "playing":
+		return
 	sound_fx.play_entry()
 	_shake_power = maxf(_shake_power, 4.5)
 	_spawn_callout(Vector2(ground_ctrl.origin_x, -108.0), GroundController.get_submission_label(sub_id), Color("f5b942"))
 
 
 func _on_submission_completed(attacker_id: int, _defender_id: int, sub_id: String) -> void:
+	if match_state != "playing":
+		return
 	var key: String = "p1_sub" if attacker_id == 1 else "p2_sub"
 	stats[key] = int(stats[key]) + 1
 	sound_fx.play_tap()
@@ -1101,6 +1144,8 @@ func _on_submission_completed(attacker_id: int, _defender_id: int, sub_id: Strin
 
 
 func _on_submission_escaped(_defender_id: int, _attacker_id: int, _sub_id: String) -> void:
+	if match_state != "playing":
+		return
 	sound_fx.play_grip_break()
 	_shake_power = maxf(_shake_power, 6.0)
 	_spawn_ring(Vector2(ground_ctrl.origin_x, -24.0), 62.0, Color("72c79a"), 0.34)
@@ -1108,12 +1153,16 @@ func _on_submission_escaped(_defender_id: int, _attacker_id: int, _sub_id: Strin
 
 
 func _on_pin_count_tick(count: int) -> void:
+	if match_state != "playing":
+		return
 	sound_fx.play_block()
 	_shake_power = maxf(_shake_power, 6.0)
 	_spawn_callout(Vector2(ground_ctrl.origin_x, -112.0), "%d!" % count, Color("f56c54"))
 
 
 func _on_pin_completed(top_id: int, _bottom_id: int) -> void:
+	if match_state != "playing":
+		return
 	var key: String = "p1_pin" if top_id == 1 else "p2_pin"
 	stats[key] = int(stats[key]) + 1
 	sound_fx.play_tap()
@@ -1125,6 +1174,8 @@ func _on_pin_completed(top_id: int, _bottom_id: int) -> void:
 
 
 func _on_ground_stand_up(player_id: int) -> void:
+	if match_state != "playing":
+		return
 	if ruleset_mode == "wrestling":
 		award_grappling_points(player_id, PTS_ESCAPE, "Escape", true)
 		if match_state != "playing":
@@ -1133,10 +1184,14 @@ func _on_ground_stand_up(player_id: int) -> void:
 
 
 func _on_ground_stalling_mate() -> void:
+	if match_state != "playing":
+		return
 	_exit_ground_to_standing("MATE", true)
 
 
 func award_grappling_points(winner_id: int, pts: int, reason: String, keep_ground: bool = false) -> void:
+	if match_state != "playing":
+		return
 	if winner_id == 1:
 		p1_points += pts
 	else:
@@ -1148,12 +1203,16 @@ func award_grappling_points(winner_id: int, pts: int, reason: String, keep_groun
 		ground_hud.visible = false
 		_finish_match(winner_id, reason)
 		return
-	if ruleset_mode == "wrestling" and abs(p1_points - p2_points) >= WRESTLING_TECH_FALL_DIFF:
+	var diff_pts: int = absi(p1_points - p2_points)
+	if ruleset_mode == "wrestling" and diff_pts >= WRESTLING_TECH_FALL_DIFF:
 		sound_fx.play_signal("ippon")
 		_trigger_hitstop(false)
-		_finish_match(1 if p1_points > p2_points else 2, "TECH FALL — +%d PTS" % abs(p1_points - p2_points))
+		_finish_match(1 if p1_points > p2_points else 2, "TECH FALL — +%d PTS" % diff_pts)
 		return
-	var cx: float = ground_ctrl.origin_x if keep_ground else (p2.torso.global_position.x if winner_id == 1 else p1.torso.global_position.x)
+	var cx: float = ground_ctrl.origin_x
+	if not keep_ground:
+		var target_j: Judoka = p2 if winner_id == 1 else p1
+		cx = target_j.torso.global_position.x if target_j != null else 0.0
 	_spawn_callout(Vector2(cx, -112.0), "+%d %s" % [pts, reason.to_upper()], Color("f5c556"))
 	if not keep_ground:
 		round_active = false
@@ -1175,6 +1234,8 @@ func award_submission(winner_id: int, sub_name: String) -> void:
 
 
 func _award_waza_ari(winner_id: int, impact_speed: float = 180.0) -> void:
+	if match_state != "playing" or not round_active:
+		return
 	var fallen: Judoka = p2 if winner_id == 1 else p1
 	if fallen != null:
 		_spawn_ring(Vector2(fallen.torso.global_position.x, -8.0), 76.0, Color("f0c45d"), 0.42)
@@ -1188,7 +1249,8 @@ func _award_waza_ari(winner_id: int, impact_speed: float = 180.0) -> void:
 			return
 		if p1_waza_ari >= 2:
 			_award_ippon(1, "IPPON")
-			sub_banner_label.text = "Waza-ari Awasete Ippon — BLANCO"
+			if match_state == "playing":
+				sub_banner_label.text = "Waza-ari Awasete Ippon — BLANCO"
 			return
 	else:
 		p2_waza_ari += 1
@@ -1198,7 +1260,8 @@ func _award_waza_ari(winner_id: int, impact_speed: float = 180.0) -> void:
 			return
 		if p2_waza_ari >= 2:
 			_award_ippon(2, "IPPON")
-			sub_banner_label.text = "Waza-ari Awasete Ippon — AZUL"
+			if match_state == "playing":
+				sub_banner_label.text = "Waza-ari Awasete Ippon — AZUL"
 			return
 	if impact_speed >= 190.0:
 		_trigger_hitstop(false)
@@ -1210,6 +1273,8 @@ func _award_waza_ari(winner_id: int, impact_speed: float = 180.0) -> void:
 
 
 func _award_ippon(winner_id: int, title: String) -> void:
+	if match_state != "playing" or not round_active:
+		return
 	round_active = false
 	var stat_key: String = "p1_ippon" if winner_id == 1 else "p2_ippon"
 	stats[stat_key] = int(stats[stat_key]) + 1
@@ -1242,6 +1307,8 @@ func _award_ippon(winner_id: int, title: String) -> void:
 
 
 func _finish_draw() -> void:
+	if match_state == "match_over":
+		return
 	ground_ctrl.stop()
 	ground_hud.visible = false
 	round_active = false
@@ -1269,6 +1336,8 @@ func _finish_draw() -> void:
 
 
 func _finish_match(win_id: int, reason: String) -> void:
+	if match_state == "match_over":
+		return
 	ground_ctrl.stop()
 	ground_hud.visible = false
 	round_active = false
@@ -1340,7 +1409,7 @@ func _write_stats_text() -> void:
 
 
 func trigger_mate() -> void:
-	if not round_active:
+	if match_state != "playing" or not round_active:
 		return
 	round_active = false
 	p1.set_controls_enabled(false)
@@ -1352,6 +1421,8 @@ func trigger_mate() -> void:
 
 
 func reset_round() -> void:
+	if match_state != "playing":
+		return
 	ground_ctrl.stop()
 	ground_hud.visible = false
 	Engine.time_scale = 1.0
@@ -1360,6 +1431,9 @@ func reset_round() -> void:
 	_pending_slowmo_sec = 0.0
 	_slowmo_remaining = 0.0
 	_reset_remaining = 0.0
+	_match_over_delay_remaining = 0.0
+	_match_over_overlay_pending = false
+	_shake_power = 0.0
 	_ippon_focus_active = false
 	_last_technique_name = ""
 	_p1_out_timer = 0.0

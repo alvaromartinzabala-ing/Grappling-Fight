@@ -389,6 +389,10 @@ func _bind_pin(pin: PinJoint2D, body_a: RigidBody2D, body_b: RigidBody2D, local_
 func prepare_for_removal() -> void:
 	set_controls_enabled(false)
 	release_grip(false)
+	if torso != null and is_instance_valid(torso) and torso.body_entered.is_connected(_on_torso_body_entered):
+		torso.body_entered.disconnect(_on_torso_body_entered)
+	if head != null and is_instance_valid(head) and head.body_entered.is_connected(_on_head_body_entered):
+		head.body_entered.disconnect(_on_head_body_entered)
 	for pin: PinJoint2D in _get_all_pins():
 		if pin != null and is_instance_valid(pin):
 			pin.node_a = NodePath()
@@ -412,6 +416,9 @@ func set_round_ended(winner_id: int) -> void:
 	tsukuri_technique = ""
 	shoot_timer = 0.0
 	shoot_technique = ""
+	feint_timer = 0.0
+	action_timer = 0.0
+	active_technique = ""
 	getup_timer = 0.0
 	release_grip(false)
 	if not is_winner:
@@ -509,7 +516,6 @@ func _physics_process(delta: float) -> void:
 				facing = next_facing
 				_update_limb_z_indices()
 
-	_update_limb_z_indices()
 	_process_actions()
 	_tick_tsukuri(delta)
 	_tick_shoot(delta)
@@ -605,7 +611,7 @@ func _process_actions() -> void:
 		_shoot_queued = false
 		return
 
-	var can_kaeshi: bool = opponent != null and opponent.tsukuri_timer > 0.0 and absf(kuzushi) < 0.28
+	var can_kaeshi: bool = opponent != null and not opponent.round_ended and not is_downed and opponent.tsukuri_timer > 0.0 and absf(kuzushi) < 0.28 and torso.global_position.distance_to(opponent.torso.global_position) <= THROW_MAX_DIST + 20.0
 	if can_kaeshi and (_grab_queued or _seoi_queued or _osoto_queued):
 		var counter_tech: String = "seoi" if _seoi_queued else ("osoto" if _osoto_queued else opponent.tsukuri_technique)
 		_grab_queued = false
@@ -674,7 +680,7 @@ func try_grip_break() -> bool:
 
 
 func try_grab() -> bool:
-	if opponent == null or is_gripping or stun_timer > 0.0 or round_ended:
+	if opponent == null or opponent.round_ended or is_gripping or stun_timer > 0.0 or round_ended:
 		return false
 	var lead_arm: RigidBody2D = _get_lead_arm()
 	var grab_rng: float = get_grab_range()
@@ -853,7 +859,7 @@ func _tick_tsukuri(delta: float) -> void:
 		return
 	var tech: String = tsukuri_technique
 	tsukuri_technique = ""
-	if opponent == null or round_ended or stun_timer > 0.0:
+	if opponent == null or round_ended or opponent.round_ended or stun_timer > 0.0:
 		return
 	var dist: float = torso.global_position.distance_to(opponent.torso.global_position)
 	if not is_gripping or dist > THROW_MAX_DIST + 20.0:
@@ -882,7 +888,7 @@ func _tick_shoot(delta: float) -> void:
 		return
 	var tech: String = shoot_technique
 	shoot_technique = ""
-	if opponent == null or round_ended or stun_timer > 0.0:
+	if opponent == null or round_ended or opponent.round_ended or stun_timer > 0.0:
 		return
 
 	if _opp_sprawled_during_shoot and opponent.stun_timer <= 0.0:

@@ -100,7 +100,7 @@ func reset() -> void:
 	_ground_framing = false
 
 
-func update_controls(self_j: Judoka, opp: Judoka, delta: float) -> void:
+func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bool = false) -> void:
 	_think_timer -= delta
 	_phase_timer -= delta
 	if _attack_cooldown > 0.0:
@@ -126,7 +126,7 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float) -> void:
 	if opp.shoot_timer > 0.0:
 		if not _react_rolled:
 			_react_rolled = true
-			var sp_chance: float = minf(0.94, _sprawl_chance + (0.08 if self_j.wrestling_singlet else 0.0))
+			var sp_chance: float = minf(0.94, _sprawl_chance + (0.08 if is_wrestling else 0.0))
 			_react_action = "sprawl" if _rng.randf() < sp_chance else "none"
 		if _react_action == "sprawl":
 			self_j.set_input(0.0, 0.90, false, false, false, false)
@@ -159,7 +159,7 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float) -> void:
 
 	var grab_dist: float = self_j.get_grab_range() - 8.0
 	if not self_j.is_gripping:
-		var shoot_prob: float = (0.04 if difficulty == 0 else (0.07 if difficulty == 1 else 0.12)) * (2.2 if self_j.wrestling_singlet else 1.0)
+		var shoot_prob: float = (0.04 if difficulty == 0 else (0.07 if difficulty == 1 else 0.12)) * (2.2 if is_wrestling else 1.0)
 		if self_j.leg_takedowns_allowed and dist >= 98.0 and dist <= Judoka.SHOOT_MAX_DIST - 6.0 and not opp.is_low_posture() and _attack_cooldown <= 0.0 and self_j.throw_cooldown <= 0.0 and self_j.stamina >= Judoka.SHOOT_COST and _rng.randf() < shoot_prob:
 			shoot = true
 			_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
@@ -236,7 +236,7 @@ func update_ground_controls(self_id: int, gc: GroundController, delta: float) ->
 				grab = true
 		else:
 			var away_dir: float = -signf(gc.sub_sweet_pos) if absf(gc.sub_sweet_pos) > 0.1 else 1.0
-			if absf(gc.sub_defender_cursor - (-away_dir)) > 0.15:
+			if absf(gc.sub_defender_cursor - away_dir) > 0.15:
 				move_x = away_dir
 			var def_chance: float = 0.45 if difficulty == 0 else (0.72 if difficulty == 1 else 0.92)
 			if _rng.randf() < def_chance:

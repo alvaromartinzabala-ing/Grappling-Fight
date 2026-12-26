@@ -465,8 +465,133 @@ func _run_checks() -> void:
 	main.set_guide_open(false)
 	_assert(not main.guide_overlay.visible, "GuideOverlay did not close")
 
+	# (9) Fase 4 Audit Hardening Regressions
+	# 9a: Pin pressure held continuously with L/O (p1_osoto) via real _process_ground_physics
+	var pin_done_base: int = _pin_done_count
+	var pin_ticks_base: int = _pin_ticks.size()
+	main.start_match(false, 1, "wrestling", "nogi")
+	gc = main.ground_ctrl
+	main._enter_ground_combat(1, 0.0)
+	gc.control_progress = 0.65
+	gc.p1_stamina = 100.0
+	gc.p2_stamina = 100.0
+	Input.action_press("p1_osoto")
+	for _i in range(155):
+		if not gc.active:
+			break
+		await physics_frame
+	Input.action_release("p1_osoto")
+	_assert(main.match_state == "match_over" and main.winner_side == 1 and int(main.stats["p1_pin"]) == 1, "Holding L/O did not complete Pin in Wrestling")
+	_assert(not main.over_overlay.visible and main._match_over_overlay_pending, "Pin via L/O should enter dramatic finish beat")
+	var pin_hold_l_ok: int = 1 if (_pin_done_count - pin_done_base == 1 and _pin_ticks.size() - pin_ticks_base == 2) else 0
+	_assert(pin_hold_l_ok == 1, "Holding L/O pin ticks/completion mismatch")
+	_pin_done_count = pin_done_base
+	_pin_ticks.resize(pin_ticks_base)
+
+	# 9b: Race guard against late points, Ippon, submission, clock, mate, pause, reset_round, and R key
+	var saved_win_p1: int = main.p1_points
+	var saved_win_p2: int = main.p2_points
+	var saved_reason: String = main.win_reason
+	main.award_grappling_points(2, 6, "Late", true)
+	main._award_ippon(2, "IPPON")
+	main._award_waza_ari(2, 240.0)
+	main.award_submission(2, "Late Sub")
+	main._on_clock_expired()
+	main.trigger_mate()
+	main.reset_round()
+	main.set_paused(true)
+	var ev_r := InputEventAction.new()
+	ev_r.action = "restart_round"
+	ev_r.pressed = true
+	main._unhandled_input(ev_r)
+	_assert(main.match_state == "match_over" and main.winner_side == 1 and main.win_reason == saved_reason, "Late events corrupted match_over state")
+	_assert(main.p1_points == saved_win_p1 and main.p2_points == saved_win_p2 and not paused and not main.round_active, "Late events mutated score/pause/round_active")
+	main.flush_match_over_overlay()
+	_assert(main.over_overlay.visible and is_equal_approx(Engine.time_scale, 1.0), "Post-race flush failed")
+	main._unhandled_input(ev_r)
+	_assert(main.match_state == "match_over" and main.over_overlay.visible, "R key broke visible MatchOverOverlay")
+
+	# 9c: Pause during sub_active + GuideOverlay closes on unpause + entry stamina floor + stalling paused during Pin
+	main.start_match(false, 1, "sub_only", "nogi")
+	gc = main.ground_ctrl
+	main._enter_ground_combat(1, 0.0)
+	gc.position_id = GroundController.POS_BACK_CONTROL
+	gc.control_progress = 0.65
+	gc.p1_stamina = 18.0
+	_assert(not gc.can_attempt_submission(1), "Should require buffer stamina above SUB_ENTRY_COST")
+	gc.p1_stamina = 100.0
+	gc.set_player_input(1, 0.0, 0.0, false, false, true, false)
+	gc.step(1.0 / 60.0)
+	_assert(gc.sub_active, "Expected sub_active before pause test")
+	main.set_paused(true)
+	main.set_guide_open(true)
+	_assert(paused and not main.ground_hud.visible, "Pause during sub_active failed")
+	main.set_paused(false)
+	_assert(not paused and not main.guide_overlay.visible and gc.sub_active and main.ground_hud.visible, "Resume from sub_active pause failed")
+
+	main.start_match(false, 1, "wrestling", "nogi")
+	gc = main.ground_ctrl
+	main._enter_ground_combat(1, 0.0)
+	gc.control_progress = 0.65
+	gc.pin_timer = 0.1
+	gc.stalling_timer = 8.9
+	gc.p1_stamina = 100.0
+	for _i in range(20):
+		gc.set_player_input(1, 0.0, 0.0, true, false, false, false)
+		gc.set_player_input(2, 0.0, 0.0, false, false, false, false)
+		gc.step(1.0 / 60.0)
+	_assert(gc.active and gc.pin_timer > 0.25, "Stalling mate interrupted active Pin")
+
+	# 9d: AI legality in Judo & Wrestling GI + sub defender moves away from sweet spot
+	main.start_match(true, 2, "judo", "gi")
+	await physics_frame
+	var judo_ai_illegal: int = 0
+	var on_p2_illegal := func(_id: int) -> void: judo_ai_illegal += 1
+	main.p2.shoot_blocked_illegal.connect(on_p2_illegal)
+	for _i in range(60):
+		await physics_frame
+	_assert(judo_ai_illegal == 0, "Judo AI attempted illegal leg takedown")
+
+	main.start_match(true, 2, "wrestling", "gi")
+	_assert(not main.p1.wrestling_singlet and not main.p2.wrestling_singlet and main.p1.leg_takedowns_allowed, "Wrestling GI singlet flag mismatch")
+	gc = main.ground_ctrl
+	main._enter_ground_combat(2, 0.0)
+	gc.position_id = GroundController.POS_BACK_CONTROL
+	gc.control_progress = 0.80
+	for diff: int in [0, 1, 2]:
+		main.ai.set_difficulty(diff)
+		for _i in range(20):
+			main.ai.update_ground_controls(2, gc, 1.0 / 60.0)
+			gc.step(1.0 / 60.0)
+			_assert(not gc.sub_active, "Wrestling AI started submission at diff %d" % diff)
+
+	gc.sub_active = true
+	gc.sub_attacker_id = 1
+	gc.sub_defender_id = 2
+	gc.sub_sweet_pos = 0.7
+	gc.sub_defender_cursor = 0.0
+	main.ai.update_ground_controls(2, gc, 1.0 / 60.0)
+	_assert(float(gc._inputs[2]["mx"]) < 0.0, "AI sub defender moved toward sweet spot instead of away")
+
+	# 9e: SoundFx bounded voices & mute clearing + return_to_title cleanup
+	for _i in range(40):
+		main.sound_fx.play_tatami_slam(1.0)
+		main.sound_fx.play_tap()
+		main.sound_fx.play_footstep(1.0)
+		main.sound_fx.play_signal("ippon")
+	_assert(main.sound_fx._voices.size() <= SoundFx.MAX_VOICES, "SoundFx exceeded MAX_VOICES")
+	main.sound_fx.set_muted(true)
+	_assert(main.sound_fx._voices.is_empty(), "SoundFx mute did not clear voices")
+	main.sound_fx.set_muted(false)
+
+	main._shake_power = 12.0
+	main._p1_out_timer = 1.1
+	main.p1_points = 5
+	main.return_to_title()
+	_assert(main.p1_points == 0 and main.p2_points == 0 and main._shake_power == 0.0 and main._p1_out_timer == 0.0, "return_to_title leaked state")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 AUDIT_OK=1 PIN_HOLD_L=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, max_step_jump, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 

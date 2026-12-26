@@ -5,6 +5,8 @@ const MIX_RATE: float = 22050.0
 const BUFFER_LENGTH: float = 0.22
 const NORMAL_VOLUME_DB: float = -5.5
 
+const MAX_VOICES: int = 16
+
 var muted: bool = false
 var _player: AudioStreamPlayer
 var _playback: AudioStreamGeneratorPlayback
@@ -105,10 +107,16 @@ func _process(_delta: float) -> void:
 		_playback.push_frame(Vector2(sample, sample))
 
 
-func _spawn_hyoshigi(delay_sec: float, gain: float) -> void:
-	if muted:
+func _push_voice(voice: Dictionary) -> void:
+	if muted or _playback == null:
 		return
-	_voices.append({
+	while _voices.size() >= MAX_VOICES:
+		_voices.remove_at(0)
+	_voices.append(voice)
+
+
+func _spawn_hyoshigi(delay_sec: float, gain: float) -> void:
+	_push_voice({
 		"kind": "hyoshigi",
 		"delay": delay_sec,
 		"t": 0.0,
@@ -120,10 +128,8 @@ func _spawn_hyoshigi(delay_sec: float, gain: float) -> void:
 
 
 func play_tatami_slam(intensity: float) -> void:
-	if muted:
-		return
 	var n: float = clampf(intensity, 0.15, 1.0)
-	_voices.append({
+	_push_voice({
 		"kind": "thud",
 		"t": 0.0,
 		"dur": lerpf(0.18, 0.44, n),
@@ -135,10 +141,8 @@ func play_tatami_slam(intensity: float) -> void:
 
 
 func play_footstep(intensity: float) -> void:
-	if muted:
-		return
 	var n: float = clampf(intensity, 0.2, 1.0)
-	_voices.append({
+	_push_voice({
 		"kind": "thud",
 		"t": 0.0,
 		"dur": 0.068,
@@ -150,9 +154,7 @@ func play_footstep(intensity: float) -> void:
 
 
 func play_grip() -> void:
-	if muted:
-		return
-	_voices.append({
+	_push_voice({
 		"kind": "cloth",
 		"t": 0.0,
 		"dur": 0.095,
@@ -164,9 +166,7 @@ func play_grip() -> void:
 
 
 func play_grip_break() -> void:
-	if muted:
-		return
-	_voices.append({
+	_push_voice({
 		"kind": "cloth",
 		"t": 0.0,
 		"dur": 0.08,
@@ -179,9 +179,7 @@ func play_grip_break() -> void:
 
 
 func play_entry() -> void:
-	if muted:
-		return
-	_voices.append({
+	_push_voice({
 		"kind": "cloth",
 		"t": 0.0,
 		"dur": 0.15,
@@ -193,9 +191,7 @@ func play_entry() -> void:
 
 
 func play_block() -> void:
-	if muted:
-		return
-	_voices.append({
+	_push_voice({
 		"kind": "thud",
 		"t": 0.0,
 		"dur": 0.14,
@@ -204,7 +200,7 @@ func play_block() -> void:
 		"phase": 0.0,
 		"gain": 0.52,
 	})
-	_voices.append({
+	_push_voice({
 		"kind": "cloth",
 		"t": 0.0,
 		"dur": 0.08,
@@ -216,10 +212,8 @@ func play_block() -> void:
 
 
 func play_tap() -> void:
-	if muted:
-		return
 	for d_sec: float in [0.0, 0.11]:
-		_voices.append({
+		_push_voice({
 			"kind": "thud",
 			"delay": d_sec,
 			"t": 0.0,
@@ -229,7 +223,7 @@ func play_tap() -> void:
 			"phase": 0.0,
 			"gain": 0.55,
 		})
-		_voices.append({
+		_push_voice({
 			"kind": "cloth",
 			"delay": d_sec,
 			"t": 0.0,
@@ -242,12 +236,10 @@ func play_tap() -> void:
 
 
 func play_signal(signal_name: String) -> void:
-	if muted:
-		return
 	if signal_name == "ippon":
 		_spawn_hyoshigi(0.0, 0.44)
 		_spawn_hyoshigi(0.14, 0.52)
-		_voices.append({
+		_push_voice({
 			"kind": "thud",
 			"t": 0.0,
 			"dur": 0.48,
@@ -258,7 +250,7 @@ func play_signal(signal_name: String) -> void:
 		})
 	elif signal_name == "waza_ari":
 		_spawn_hyoshigi(0.0, 0.38)
-		_voices.append({
+		_push_voice({
 			"kind": "tone",
 			"t": 0.0,
 			"dur": 0.26,
@@ -268,7 +260,7 @@ func play_signal(signal_name: String) -> void:
 		})
 	else:
 		_spawn_hyoshigi(0.0, 0.36)
-		_voices.append({
+		_push_voice({
 			"kind": "thud",
 			"t": 0.0,
 			"dur": 0.14,
