@@ -1,0 +1,93 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://scripts/judoka.gd" id="1_judoka"]
+
+[sub_resource type="PhysicsMaterial" id="PM_torso"]
+friction = 0.48
+bounce = 0.04
+
+[sub_resource type="CapsuleShape2D" id="Shape_torso"]
+radius = 19.0
+height = 70.0
+
+[sub_resource type="PhysicsMaterial" id="PM_limb"]
+friction = 0.72
+bounce = 0.03
+
+[sub_resource type="CircleShape2D" id="Shape_head"]
+radius = 15.0
+
+[sub_resource type="CapsuleShape2D" id="Shape_arm"]
+radius = 8.0
+height = 56.0
+
+[sub_resource type="PhysicsMaterial" id="PM_leg"]
+friction = 1.05
+bounce = 0.02
+
+[sub_resource type="CapsuleShape2D" id="Shape_leg"]
+radius = 10.0
+height = 72.0
+
+[node name="Judoka" type="Node2D"]
+script = ExtResource("1_judoka")
+
+[node name="Torso" type="RigidBody2D" parent="."]
+position = Vector2(0, -96)
+mass = 6.0
+physics_material_override = SubResource("PM_torso")
+linear_damp = 0.55
+angular_damp = 1.8
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Torso"]
+shape = SubResource("Shape_torso")
+
+[node name="Head" type="RigidBody2D" parent="."]
+position = Vector2(0, -148)
+mass = 1.2
+physics_material_override = SubResource("PM_limb")
+linear_damp = 0.45
+angular_damp = 1.6
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Head"]
+shape = SubResource("Shape_head")
+
+[node name="FrontArm" type="RigidBody2D" parent="."]
+position = Vector2(10, -96)
+mass = 1.0
+physics_material_override = SubResource("PM_limb")
+linear_damp = 0.45
+angular_damp = 1.5
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="FrontArm"]
+shape = SubResource("Shape_arm")
+
+[node name="BackArm" type="RigidBody2D" parent="."]
+position = Vector2(-7, -96)
+mass = 1.0
+physics_material_override = SubResource("PM_limb")
+linear_damp = 0.45
+angular_damp = 1.5
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="BackArm"]
+shape = SubResource("Shape_arm")
+
+[node name="FrontLeg" type="RigidBody2D" parent="."]
+position = Vector2(10, -36)
+mass = 2.0
+physics_material_override = SubResource("PM_leg")
+linear_damp = 0.5
+angular_damp = 1.7
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="FrontLeg"]
+shape = SubResource("Shape_leg")
+
+[node name="BackLeg" type="RigidBody2D" parent="."]
+position = Vector2(-10, -36)
+mass = 2.0
+physics_material_override = SubResource("PM_leg")
+linear_damp = 0.5
+angular_damp = 1.7
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="BackLeg"]
+shape = SubResource("Shape_leg")
