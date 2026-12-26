@@ -81,20 +81,57 @@ func _exit_tree() -> void:
 func _spawn_judokas() -> void:
 	p1 = JUDOKA_SCENE.instantiate() as Judoka
 	p2 = JUDOKA_SCENE.instantiate() as Judoka
-	p1.name = "JudokaP1"
-	p2.name = "JudokaP2"
+	p1.name = "JudokaP1_R%d" % round_number
+	p2.name = "JudokaP2_R%d" % round_number
+	p1.judoka_id = 1
+	p1.facing = 1
+	p1.opponent = p2
+	p1.joint_container = joints_root
+	p1.position = Vector2(-SPAWN_OFFSET_X, 0.0)
+	p2.judoka_id = 2
+	p2.facing = -1
+	p2.opponent = p1
+	p2.joint_container = joints_root
+	p2.position = Vector2(SPAWN_OFFSET_X, 0.0)
 	add_child(p1)
 	add_child(p2)
-	p1.global_position = Vector2(-SPAWN_OFFSET_X, 0.0)
-	p2.global_position = Vector2(SPAWN_OFFSET_X, 0.0)
-	p1.configure(1, 1, p2, joints_root)
-	p2.configure(2, -1, p1, joints_root)
 	p1.impact_reported.connect(_on_judoka_impact)
 	p2.impact_reported.connect(_on_judoka_impact)
 	p1.grip_changed.connect(_on_grip_changed)
 	p2.grip_changed.connect(_on_grip_changed)
 	p1.throw_executed.connect(_on_throw_executed)
 	p2.throw_executed.connect(_on_throw_executed)
+
+
+func _clear_all_grips() -> void:
+	if joints_root == null:
+		return
+	for child: Node in joints_root.get_children():
+		if child is Joint2D:
+			var j := child as Joint2D
+			j.node_a = NodePath()
+			j.node_b = NodePath()
+		joints_root.remove_child(child)
+		child.queue_free()
+
+
+func _destroy_judokas() -> void:
+	_clear_all_grips()
+	for j: Judoka in [p1, p2]:
+		if j == null or not is_instance_valid(j):
+			continue
+		if j.impact_reported.is_connected(_on_judoka_impact):
+			j.impact_reported.disconnect(_on_judoka_impact)
+		if j.grip_changed.is_connected(_on_grip_changed):
+			j.grip_changed.disconnect(_on_grip_changed)
+		if j.throw_executed.is_connected(_on_throw_executed):
+			j.throw_executed.disconnect(_on_throw_executed)
+		j.prepare_for_removal()
+		if j.get_parent() == self:
+			remove_child(j)
+		j.queue_free()
+	p1 = null
+	p2 = null
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -268,10 +305,8 @@ func reset_round() -> void:
 	p2_waza_ari = 0
 	round_number += 1
 	round_active = true
-	p1.reset_at(Vector2(-SPAWN_OFFSET_X, 0.0), 1)
-	p2.reset_at(Vector2(SPAWN_OFFSET_X, 0.0), -1)
-	p1.set_controls_enabled(true)
-	p2.set_controls_enabled(true)
+	_destroy_judokas()
+	_spawn_judokas()
 	ai.reset()
 	sound_fx.play_signal("start")
 	_show_banner("HAJIME!", "Asalto %d" % round_number, Color("f4ead4"), 0.9)

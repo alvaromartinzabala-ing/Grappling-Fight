@@ -31,8 +31,20 @@ const MAX_LEG_TORQUE: float = 240000.0
 const KP_ARM: float = 44000.0
 const KD_ARM: float = 7200.0
 const MAX_ARM_TORQUE: float = 95000.0
-const KP_HEAD: float = 58000.0
-const KD_HEAD: float = 9000.0
+const KP_HEAD: float = 36000.0
+const KD_HEAD: float = 7500.0
+const MAX_HEAD_TORQUE: float = 65000.0
+const MAX_LINEAR_SPEED: float = 620.0
+const MAX_ANGULAR_SPEED: float = 11.0
+const MAX_JOINT_DRIFT: float = 6.0
+const GRIP_STIFFNESS: float = 22.0
+const GRIP_DAMPING: float = 6.0
+const GRIP_REST_LEN: float = 22.0
+
+const TORSO_NECK_LOCAL: Vector2 = Vector2(0.0, -36.0)
+const HEAD_NECK_LOCAL: Vector2 = Vector2(0.0, 16.0)
+const LIMB_HIP_LOCAL: Vector2 = Vector2(0.0, -32.0)
+const LIMB_SHOULDER_LOCAL: Vector2 = Vector2(0.0, -22.0)
 
 @export var judoka_id: int = 1
 @export var facing: int = 1
@@ -43,9 +55,15 @@ const KD_HEAD: float = 9000.0
 @onready var back_arm: RigidBody2D = $BackArm
 @onready var front_leg: RigidBody2D = $FrontLeg
 @onready var back_leg: RigidBody2D = $BackLeg
+@onready var neck_joint: PinJoint2D = $NeckJoint
+@onready var front_hip_joint: PinJoint2D = $FrontHipJoint
+@onready var back_hip_joint: PinJoint2D = $BackHipJoint
+@onready var front_shoulder_joint: PinJoint2D = $FrontShoulderJoint
+@onready var back_shoulder_joint: PinJoint2D = $BackShoulderJoint
 
 var opponent: Judoka
 var joint_container: Node2D
+var _spawn_facing: int = 1
 
 var move_input: float = 0.0
 var posture_input: float = 0.0
@@ -57,6 +75,7 @@ var stamina: float = MAX_STAMINA
 var kuzushi: float = 0.0
 var throw_cooldown: float = 0.0
 var stun_timer: float = 0.0
+var _throw_pass_timer: float = 0.0
 var action_timer: float = 0.0
 var active_technique: String = ""
 var walk_phase: float = 0.0
@@ -82,22 +101,13 @@ var _belt_sway: float = 0.0
 
 
 func _ready() -> void:
+	_spawn_facing = 1 if facing >= 0 else -1
+	facing = _spawn_facing
 	_setup_palette()
 	_configure_collision_layers()
 	_wire_part_drawers()
 	_setup_contact_monitors()
-	_rebuild_joints_and_pose()
-
-
-func configure(id_val: int, face_dir: int, opp: Judoka, joints_root: Node2D) -> void:
-	judoka_id = id_val
-	facing = 1 if face_dir >= 0 else -1
-	opponent = opp
-	joint_container = joints_root
-	if is_node_ready():
-		_setup_palette()
-		_configure_collision_layers()
-		_rebuild_joints_and_pose()
+	_bind_skeleton_once()
 
 
 func _setup_palette() -> void:
@@ -117,12 +127,18 @@ func _get_all_parts() -> Array[RigidBody2D]:
 
 func _configure_collision_layers() -> void:
 	var own_layer: int = 2 if judoka_id == 1 else 4
-	var mask: int = 1 | (4 if judoka_id == 1 else 2)
+	var mask: int = 1 if _throw_pass_timer > 0.0 else (1 | (4 if judoka_id == 1 else 2))
 	for body: RigidBody2D in _get_all_parts():
 		body.collision_layer = own_layer
 		body.collision_mask = mask
 		body.gravity_scale = 1.0
 		body.can_sleep = false
+
+
+func _set_throw_passthrough(duration: float) -> void:
+	_throw_pass_timer = maxf(_throw_pass_timer, duration)
+	for body: RigidBody2D in _get_all_parts():
+		body.collision_mask = 1
 
 
 func _setup_contact_monitors() -> void:
@@ -156,18 +172,13 @@ func _attach_drawer(body: RigidBody2D, z_ord: int, draw_fn: Callable) -> void:
 	body.add_child(drawer)
 
 
-func _rebuild_joints_and_pose() -> void:
-	for child: Node in get_children():
-		if child is PinJoint2D:
-			remove_child(child)
-			child.queue_free()
-
-	var f: float = float(facing)
+func _bind_skeleton_once() -> void:
+	var f: float = float(_spawn_facing)
 	torso.position = Vector2(0.0, -96.0)
 	head.position = Vector2(0.0, -148.0)
 	front_leg.position = Vector2(f * 10.0, -36.0)
 	back_leg.position = Vector2(-f * 10.0, -36.0)
-	front_arm.position = Vector2(f * 10.0, -96.0)
+	front_arm.position = Vector2(f * 9.0, -96.0)
 	back_arm.position = Vector2(-f * 7.0, -96.0)
 
 	for body: RigidBody2D in _get_all_parts():
@@ -176,58 +187,61 @@ func _rebuild_joints_and_pose() -> void:
 		body.angular_velocity = 0.0
 		body.sleeping = false
 
-	_create_pin("NeckJoint", torso, head, Vector2(0.0, -132.0), -0.42, 0.42, 0.06)
-	_create_pin("FrontHipJoint", torso, front_leg, Vector2(f * 10.0, -68.0), -1.25, 1.25, 0.02)
-	_create_pin("BackHipJoint", torso, back_leg, Vector2(-f * 10.0, -68.0), -1.25, 1.25, 0.02)
-	_create_pin("FrontShoulderJoint", torso, front_arm, Vector2(f * 9.0, -118.0), -2.4, 2.4, 0.04)
-	_create_pin("BackShoulderJoint", torso, back_arm, Vector2(-f * 7.0, -118.0), -2.4, 2.4, 0.04)
+	_bind_pin(neck_joint, torso, head, Vector2(0.0, -132.0))
+	_bind_pin(front_hip_joint, torso, front_leg, Vector2(f * 10.0, -68.0))
+	_bind_pin(back_hip_joint, torso, back_leg, Vector2(-f * 10.0, -68.0))
+	_bind_pin(front_shoulder_joint, torso, front_arm, Vector2(f * 9.0, -118.0))
+	_bind_pin(back_shoulder_joint, torso, back_arm, Vector2(-f * 7.0, -118.0))
 
 
-func _create_pin(
-	jname: String,
-	body_a: RigidBody2D,
-	body_b: RigidBody2D,
-	local_pos: Vector2,
-	ang_min: float,
-	ang_max: float,
-	softness_val: float
-) -> PinJoint2D:
-	var pin := PinJoint2D.new()
-	pin.name = jname
+func _bind_pin(pin: PinJoint2D, body_a: RigidBody2D, body_b: RigidBody2D, local_pos: Vector2) -> void:
 	pin.position = local_pos
+	pin.softness = 0.0
+	pin.bias = 0.65
+	pin.disable_collision = true
 	pin.node_a = body_a.get_path()
 	pin.node_b = body_b.get_path()
-	pin.softness = softness_val
-	pin.disable_collision = true
-	pin.angular_limit_enabled = true
-	pin.angular_limit_lower = ang_min
-	pin.angular_limit_upper = ang_max
-	add_child(pin)
-	return pin
 
 
-func reset_at(world_pos: Vector2, face_dir: int) -> void:
+func _get_all_pins() -> Array[PinJoint2D]:
+	return [neck_joint, front_hip_joint, back_hip_joint, front_shoulder_joint, back_shoulder_joint]
+
+
+func prepare_for_removal() -> void:
+	set_controls_enabled(false)
 	release_grip(false)
-	facing = 1 if face_dir >= 0 else -1
-	global_position = world_pos
-	move_input = 0.0
-	posture_input = 0.0
-	_grab_queued = false
-	_seoi_queued = false
-	_osoto_queued = false
-	stamina = MAX_STAMINA
-	kuzushi = 0.0
-	throw_cooldown = 0.0
-	stun_timer = 0.0
-	action_timer = 0.0
-	active_technique = ""
-	walk_phase = 0.0
-	age_timer = 0.0
-	impact_debounce = 0.0
-	grip_break_flash = 0.0
-	last_torso_vel = Vector2.ZERO
-	last_head_vel = Vector2.ZERO
-	_rebuild_joints_and_pose()
+	for pin: PinJoint2D in _get_all_pins():
+		if pin != null and is_instance_valid(pin):
+			pin.node_a = NodePath()
+			pin.node_b = NodePath()
+	for body: RigidBody2D in _get_all_parts():
+		if body != null and is_instance_valid(body):
+			body.collision_layer = 0
+			body.collision_mask = 0
+			body.linear_velocity = Vector2.ZERO
+			body.angular_velocity = 0.0
+			body.freeze = true
+	opponent = null
+	joint_container = null
+
+
+func get_joint_deviations() -> Dictionary:
+	var f: float = float(_spawn_facing)
+	return {
+		"head": torso.to_global(TORSO_NECK_LOCAL).distance_to(head.to_global(HEAD_NECK_LOCAL)),
+		"front_arm": torso.to_global(Vector2(f * 9.0, -22.0)).distance_to(front_arm.to_global(LIMB_SHOULDER_LOCAL)),
+		"back_arm": torso.to_global(Vector2(-f * 7.0, -22.0)).distance_to(back_arm.to_global(LIMB_SHOULDER_LOCAL)),
+		"front_leg": torso.to_global(Vector2(f * 10.0, 28.0)).distance_to(front_leg.to_global(LIMB_HIP_LOCAL)),
+		"back_leg": torso.to_global(Vector2(-f * 10.0, 28.0)).distance_to(back_leg.to_global(LIMB_HIP_LOCAL)),
+	}
+
+
+func get_max_joint_deviation() -> float:
+	var devs: Dictionary = get_joint_deviations()
+	var mx: float = 0.0
+	for val: Variant in devs.values():
+		mx = maxf(mx, float(val))
+	return mx
 
 
 func set_controls_enabled(enabled: bool) -> void:
@@ -276,6 +290,12 @@ func _physics_process(delta: float) -> void:
 		throw_cooldown = maxf(0.0, throw_cooldown - delta)
 	if stun_timer > 0.0:
 		stun_timer = maxf(0.0, stun_timer - delta)
+	if _throw_pass_timer > 0.0:
+		_throw_pass_timer = maxf(0.0, _throw_pass_timer - delta)
+		if _throw_pass_timer <= 0.0:
+			var full_mask: int = 1 | (4 if judoka_id == 1 else 2)
+			for body: RigidBody2D in _get_all_parts():
+				body.collision_mask = full_mask
 	if action_timer > 0.0:
 		action_timer = maxf(0.0, action_timer - delta)
 		if action_timer <= 0.0:
@@ -296,6 +316,7 @@ func _physics_process(delta: float) -> void:
 	_update_kuzushi(delta)
 	_update_grip(delta)
 	_apply_balance_pd(delta)
+	_enforce_safety_limits()
 
 	last_torso_vel = torso.linear_velocity
 	last_head_vel = head.linear_velocity
@@ -355,10 +376,10 @@ func try_grab() -> bool:
 	if dir_vec.length_squared() < 1.0:
 		dir_vec = Vector2(float(facing), 0.0)
 	joint.global_rotation = dir_vec.angle() - PI * 0.5
-	joint.length = maxf(24.0, dir_vec.length())
-	joint.rest_length = 16.0
-	joint.stiffness = 38.0
-	joint.damping = 4.8
+	joint.length = clampf(dir_vec.length(), GRIP_REST_LEN, GRAB_RANGE)
+	joint.rest_length = GRIP_REST_LEN
+	joint.stiffness = GRIP_STIFFNESS
+	joint.damping = GRIP_DAMPING
 	joint.disable_collision = true
 	joint_container.add_child(joint)
 	joint.node_a = front_arm.get_path()
@@ -371,6 +392,8 @@ func try_grab() -> bool:
 
 func release_grip(emit_evt: bool = true) -> void:
 	if _grip_joint != null and is_instance_valid(_grip_joint):
+		_grip_joint.node_a = NodePath()
+		_grip_joint.node_b = NodePath()
 		var p: Node = _grip_joint.get_parent()
 		if p != null:
 			p.remove_child(_grip_joint)
@@ -438,17 +461,23 @@ func try_seoi_nage() -> bool:
 			power += 0.18
 		var f: float = float(facing)
 		opponent.stun_timer = maxf(opponent.stun_timer, 1.20)
+		opponent._set_throw_passthrough(0.45)
 		opponent.kuzushi = 1.0
 		opponent.release_grip(false)
 		release_grip(false)
-		opponent.torso.apply_central_impulse(Vector2(-f * 2950.0, -2450.0) * power)
-		opponent.head.apply_central_impulse(Vector2(-f * 520.0, -560.0) * power)
-		opponent.front_leg.apply_central_impulse(Vector2(f * 420.0, -1050.0) * power)
-		opponent.back_leg.apply_central_impulse(Vector2(f * 380.0, -920.0) * power)
-		opponent.torso.apply_torque_impulse(-f * 7800.0 * power)
-		opponent.head.apply_torque_impulse(-f * 900.0 * power)
-		opponent.front_leg.apply_torque_impulse(-f * 1500.0 * power)
-		opponent.back_leg.apply_torque_impulse(-f * 1250.0 * power)
+		var power_s: float = clampf(power, 0.55, 1.45)
+		var base_dv := Vector2(-f * 360.0, -310.0) * power_s
+		var torque_imp: float = clampf(-f * 6800.0 * power_s, -10500.0, 10500.0)
+		opponent.torso.apply_central_impulse(base_dv * opponent.torso.mass)
+		opponent.head.apply_central_impulse(base_dv * opponent.head.mass)
+		opponent.front_arm.apply_central_impulse(base_dv * opponent.front_arm.mass)
+		opponent.back_arm.apply_central_impulse(base_dv * opponent.back_arm.mass)
+		opponent.front_leg.apply_central_impulse((base_dv + Vector2(f * 80.0, -55.0)) * opponent.front_leg.mass)
+		opponent.back_leg.apply_central_impulse((base_dv + Vector2(f * 70.0, -50.0)) * opponent.back_leg.mass)
+		opponent.torso.apply_torque_impulse(torque_imp)
+		opponent.head.apply_torque_impulse(clampf(torque_imp * 0.14, -1800.0, 1800.0))
+		opponent.front_leg.apply_torque_impulse(clampf(torque_imp * 0.22, -2600.0, 2600.0))
+		opponent.back_leg.apply_torque_impulse(clampf(torque_imp * 0.18, -2200.0, 2200.0))
 	throw_executed.emit(judoka_id, "seoi", power)
 	return true
 
@@ -475,16 +504,22 @@ func try_osoto_gari() -> bool:
 		if posture_input < -0.2:
 			power += 0.14
 		opponent.stun_timer = maxf(opponent.stun_timer, 1.05)
+		opponent._set_throw_passthrough(0.32)
 		opponent.kuzushi = -1.0
 		opponent.release_grip(false)
 		release_grip(false)
-		opponent.torso.apply_central_impulse(Vector2(f * 2550.0, -520.0) * power)
-		opponent.head.apply_central_impulse(Vector2(f * 360.0, -80.0) * power)
-		opponent.front_leg.apply_central_impulse(Vector2(-f * 760.0, -680.0) * power)
-		opponent.back_leg.apply_central_impulse(Vector2(-f * 680.0, -620.0) * power)
-		opponent.torso.apply_torque_impulse(f * 4600.0 * power)
-		opponent.front_leg.apply_torque_impulse(f * 1200.0 * power)
-		opponent.back_leg.apply_torque_impulse(f * 1050.0 * power)
+		var base_dv := Vector2(f * 340.0, -95.0) * clampf(power, 0.5, 1.5)
+		var torque_imp: float = clampf(f * 4800.0 * power, -9000.0, 9000.0)
+		opponent.torso.apply_central_impulse(base_dv * opponent.torso.mass)
+		opponent.head.apply_central_impulse(base_dv * opponent.head.mass)
+		opponent.front_arm.apply_central_impulse(base_dv * opponent.front_arm.mass)
+		opponent.back_arm.apply_central_impulse(base_dv * opponent.back_arm.mass)
+		opponent.front_leg.apply_central_impulse(Vector2(-f * 240.0, -210.0) * clampf(power, 0.5, 1.5) * opponent.front_leg.mass)
+		opponent.back_leg.apply_central_impulse(Vector2(-f * 210.0, -190.0) * clampf(power, 0.5, 1.5) * opponent.back_leg.mass)
+		opponent.torso.apply_torque_impulse(torque_imp)
+		opponent.head.apply_torque_impulse(clampf(torque_imp * 0.12, -1200.0, 1200.0))
+		opponent.front_leg.apply_torque_impulse(clampf(torque_imp * 0.24, -2200.0, 2200.0))
+		opponent.back_leg.apply_torque_impulse(clampf(torque_imp * 0.20, -1800.0, 1800.0))
 	throw_executed.emit(judoka_id, "osoto", power)
 	return true
 
@@ -535,8 +570,8 @@ func _apply_balance_pd(delta: float) -> void:
 	) * posture_factor
 	torso.apply_torque(torso_torque)
 
-	var head_err: float = wrapf(torso.rotation * 0.4 - head.rotation, -PI, PI)
-	head.apply_torque(clampf(head_err * KP_HEAD - head.angular_velocity * KD_HEAD, -110000.0, 110000.0) * maxf(0.18, posture_factor))
+	var head_err: float = wrapf(torso.rotation * 0.35 - head.rotation, -PI, PI)
+	head.apply_torque(clampf(head_err * KP_HEAD - head.angular_velocity * KD_HEAD, -MAX_HEAD_TORQUE, MAX_HEAD_TORQUE) * maxf(0.18, posture_factor))
 
 	var walk_swing: float = sin(walk_phase) * 0.30 if absf(move_input) > 0.05 else 0.0
 	var front_leg_target: float = walk_swing
@@ -569,6 +604,32 @@ func _apply_limb_pd(body: RigidBody2D, target_rot: float, kp: float, kd: float, 
 	var err: float = wrapf(target_rot - body.rotation, -PI, PI)
 	var tq: float = clampf(err * kp - body.angular_velocity * kd, -max_t, max_t) * factor
 	body.apply_torque(tq)
+
+
+func _enforce_safety_limits() -> void:
+	for body: RigidBody2D in _get_all_parts():
+		if body.linear_velocity.length() > MAX_LINEAR_SPEED:
+			body.linear_velocity = body.linear_velocity.normalized() * MAX_LINEAR_SPEED
+		body.angular_velocity = clampf(body.angular_velocity, -MAX_ANGULAR_SPEED, MAX_ANGULAR_SPEED)
+
+	var f: float = float(_spawn_facing)
+	_guard_joint_anchor(head, TORSO_NECK_LOCAL, HEAD_NECK_LOCAL)
+	_guard_joint_anchor(front_arm, Vector2(f * 9.0, -22.0), LIMB_SHOULDER_LOCAL)
+	_guard_joint_anchor(back_arm, Vector2(-f * 7.0, -22.0), LIMB_SHOULDER_LOCAL)
+	_guard_joint_anchor(front_leg, Vector2(f * 10.0, 28.0), LIMB_HIP_LOCAL)
+	_guard_joint_anchor(back_leg, Vector2(-f * 10.0, 28.0), LIMB_HIP_LOCAL)
+
+
+func _guard_joint_anchor(limb: RigidBody2D, torso_local: Vector2, limb_local: Vector2) -> void:
+	var torso_anchor: Vector2 = torso.to_global(torso_local)
+	var limb_anchor: Vector2 = limb.to_global(limb_local)
+	var diff: Vector2 = torso_anchor - limb_anchor
+	if diff.length() <= MAX_JOINT_DRIFT:
+		return
+	var target_origin: Vector2 = limb.global_position + diff * 0.95
+	var xf := Transform2D(limb.global_rotation, target_origin)
+	PhysicsServer2D.body_set_state(limb.get_rid(), PhysicsServer2D.BODY_STATE_TRANSFORM, xf)
+	limb.linear_velocity = limb.linear_velocity.lerp(torso.linear_velocity, 0.75)
 
 
 func _on_torso_body_entered(body: Node) -> void:

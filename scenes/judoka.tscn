@@ -53,7 +53,7 @@ angular_damp = 1.6
 shape = SubResource("Shape_head")
 
 [node name="FrontArm" type="RigidBody2D" parent="."]
-position = Vector2(10, -96)
+position = Vector2(9, -96)
 mass = 1.0
 physics_material_override = SubResource("PM_limb")
 linear_damp = 0.45
@@ -91,3 +91,48 @@ angular_damp = 1.7
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="BackLeg"]
 shape = SubResource("Shape_leg")
+
+[node name="NeckJoint" type="PinJoint2D" parent="."]
+position = Vector2(0, -132)
+softness = 0.0
+bias = 0.65
+disable_collision = true
+angular_limit_enabled = true
+angular_limit_lower = -0.38
+angular_limit_upper = 0.38
+
+[node name="FrontHipJoint" type="PinJoint2D" parent="."]
+position = Vector2(10, -68)
+softness = 0.0
+bias = 0.65
+disable_collision = true
+angular_limit_enabled = true
+angular_limit_lower = -1.2
+angular_limit_upper = 1.2
+
+[node name="BackHipJoint" type="PinJoint2D" parent="."]
+position = Vector2(-10, -68)
+softness = 0.0
+bias = 0.65
+disable_collision = true
+angular_limit_enabled = true
+angular_limit_lower = -1.2
+angular_limit_upper = 1.2
+
+[node name="FrontShoulderJoint" type="PinJoint2D" parent="."]
+position = Vector2(9, -118)
+softness = 0.0
+bias = 0.65
+disable_collision = true
+angular_limit_enabled = true
+angular_limit_lower = -2.35
+angular_limit_upper = 2.35
+
+[node name="BackShoulderJoint" type="PinJoint2D" parent="."]
+position = Vector2(-7, -118)
+softness = 0.0
+bias = 0.65
+disable_collision = true
+angular_limit_enabled = true
+angular_limit_lower = -2.35
+angular_limit_upper = 2.35
