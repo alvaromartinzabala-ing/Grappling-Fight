@@ -6,6 +6,8 @@ signal frame_blocked(defender_id: int, attacker_id: int)
 signal sweep_completed(new_top_id: int, new_bottom_id: int)
 signal escape_completed(escaper_id: int, new_pos: String)
 signal submission_window_triggered(attacker_id: int, defender_id: int, sub_id: String)
+signal submission_completed(attacker_id: int, defender_id: int, sub_id: String)
+signal submission_escaped(defender_id: int, attacker_id: int, sub_id: String)
 signal stand_up_requested(player_id: int)
 signal stalling_mate()
 
@@ -13,6 +15,12 @@ const POS_CLOSED_GUARD: String = "closed_guard"
 const POS_SIDE_CONTROL: String = "side_control"
 const POS_MOUNT: String = "mount"
 const POS_BACK_CONTROL: String = "back_control"
+
+const SUB_RNC: String = "rear_naked_choke"
+const SUB_COLLAR: String = "collar_choke"
+const SUB_ARMBAR: String = "armbar"
+const SUB_GUILLOTINE: String = "guillotine"
+const SUB_TRIANGLE: String = "triangle"
 
 const TRANSITION_DURATION: float = 0.38
 const ADVANCE_COST: float = 22.0
@@ -22,6 +30,12 @@ const STANDUP_COST: float = 20.0
 const ACTION_COOLDOWN: float = 0.32
 const STALLING_LIMIT: float = 9.0
 const STAMINA_REGEN: float = 16.0
+
+const SUB_START_PROGRESS: float = 0.28
+const SUB_ENTRY_COST: float = 16.0
+const SUB_SQUEEZE_DRAIN: float = 16.0
+const SUB_ESCAPE_COST: float = 18.0
+const SUB_ESCAPE_COOLDOWN: float = 0.65
 
 const PTS_GUARD_PASS: int = 3
 const PTS_MOUNT: int = 4
@@ -52,6 +66,18 @@ var advance_flash: float = 0.0
 var sweep_flash: float = 0.0
 var struggle_phase: float = 0.0
 
+var sub_active: bool = false
+var sub_id: String = ""
+var sub_attacker_id: int = 1
+var sub_defender_id: int = 2
+var sub_progress: float = 0.0
+var sub_sweet_pos: float = 0.0
+var sub_attacker_cursor: float = 0.0
+var sub_defender_cursor: float = 0.0
+var sub_escape_flash: float = 0.0
+var _sub_sweet_phase: float = 0.0
+var _sub_escape_cd: float = 0.0
+
 var _p1_cd: float = 0.0
 var _p2_cd: float = 0.0
 var _bottom_framed_during_pass: bool = false
@@ -70,14 +96,30 @@ static func get_position_label(pos: String) -> String:
 	return pos.to_upper()
 
 
-static func select_submission(pos: String, attire: String) -> String:
+static func get_submission_label(sid: String) -> String:
+	if sid == SUB_RNC:
+		return "MATALEÓN"
+	if sid == SUB_ARMBAR:
+		return "ARMBAR"
+	if sid == SUB_GUILLOTINE:
+		return "GUILLOTINA"
+	if sid == SUB_TRIANGLE:
+		return "TRIÁNGULO"
+	if sid == SUB_COLLAR:
+		return "COLLAR CHOKE"
+	return sid.to_upper()
+
+
+static func select_submission(pos: String, attire: String, attacker_is_bottom: bool = false) -> String:
+	if attacker_is_bottom and pos == POS_CLOSED_GUARD:
+		return SUB_TRIANGLE
 	if pos == POS_BACK_CONTROL:
-		return "collar_choke" if attire == "gi" else "rear_naked_choke"
+		return SUB_COLLAR if attire == "gi" else SUB_RNC
 	if pos == POS_MOUNT:
-		return "armbar"
+		return SUB_ARMBAR
 	if pos == POS_SIDE_CONTROL:
-		return "collar_choke" if attire == "gi" else "kimura"
-	return "triangle" if attire == "gi" else "guillotine"
+		return SUB_COLLAR if attire == "gi" else SUB_ARMBAR
+	return SUB_GUILLOTINE
 
 
 func _init() -> void:
@@ -114,6 +156,15 @@ func start(initial_top_id: int, world_x: float, attire: String, s1: float, s2: f
 	advance_flash = 0.0
 	sweep_flash = 0.0
 	struggle_phase = 0.0
+	sub_active = false
+	sub_id = ""
+	sub_progress = 0.0
+	sub_sweet_pos = 0.0
+	sub_attacker_cursor = 0.0
+	sub_defender_cursor = 0.0
+	sub_escape_flash = 0.0
+	_sub_sweet_phase = 0.0
+	_sub_escape_cd = 0.0
 	_p1_cd = 0.0
 	_p2_cd = 0.0
 	_bottom_framed_during_pass = false
@@ -130,6 +181,9 @@ func stop() -> void:
 	bottom_move_x = 0.0
 	top_transition_ratio = 0.0
 	bottom_transition_ratio = 0.0
+	sub_active = false
+	sub_id = ""
+	sub_progress = 0.0
 	_bottom_framed_during_pass = false
 	_clear_inputs()
 
@@ -173,22 +227,26 @@ func set_player_input(
 	entry["py"] = clampf(posture_y, -1.0, 1.0)
 	entry["grab"] = grab_just
 	entry["adv"] = bool(entry["adv"]) or advance_or_sweep_just
-	entry["sub"] = bool(entry["sub"]) or sub_just
+	entry["sub"] = sub_just
 	entry["stand"] = bool(entry["stand"]) or standup_just
 
 
 func can_attempt_submission(pid: int) -> bool:
-	if not active or pid != top_id:
+	if not active or sub_active or get_stamina(pid) < SUB_ENTRY_COST:
 		return false
-	if position_id == POS_MOUNT or position_id == POS_BACK_CONTROL:
-		return control_progress >= 0.25
-	if position_id == POS_CLOSED_GUARD:
-		return control_progress >= 0.30
-	return control_progress >= 0.45
+	if pid == top_id:
+		if position_id == POS_MOUNT or position_id == POS_BACK_CONTROL:
+			return control_progress >= 0.25
+		if position_id == POS_CLOSED_GUARD:
+			return control_progress >= 0.30
+		return control_progress >= 0.45
+	if pid == bottom_id and position_id == POS_CLOSED_GUARD and control_progress <= -0.35:
+		return true
+	return false
 
 
 func can_stand_up(pid: int) -> bool:
-	return active and pid == bottom_id and position_id == POS_CLOSED_GUARD and control_progress <= -0.25 and get_stamina(pid) >= STANDUP_COST
+	return active and not sub_active and pid == bottom_id and position_id == POS_CLOSED_GUARD and control_progress <= -0.25 and get_stamina(pid) >= STANDUP_COST
 
 
 func step(delta: float) -> void:
@@ -196,13 +254,18 @@ func step(delta: float) -> void:
 		return
 
 	struggle_phase += delta
-	stalling_timer += delta
 	_p1_cd = maxf(0.0, _p1_cd - delta)
 	_p2_cd = maxf(0.0, _p2_cd - delta)
 	frame_flash = maxf(0.0, frame_flash - delta)
 	advance_flash = maxf(0.0, advance_flash - delta)
 	sweep_flash = maxf(0.0, sweep_flash - delta)
+	sub_escape_flash = maxf(0.0, sub_escape_flash - delta)
 
+	if sub_active:
+		_step_submission(delta)
+		return
+
+	stalling_timer += delta
 	p1_stamina = minf(100.0, p1_stamina + STAMINA_REGEN * delta)
 	p2_stamina = minf(100.0, p2_stamina + STAMINA_REGEN * delta)
 
@@ -213,13 +276,14 @@ func step(delta: float) -> void:
 	var top_sub: bool = bool(top_in["sub"])
 	var bot_posture: float = float(bot_in["py"])
 	var bot_adv: bool = bool(bot_in["adv"])
+	var bot_sub: bool = bool(bot_in["sub"])
 	var bot_stand: bool = bool(bot_in["stand"])
 	top_in["adv"] = false
 	top_in["sub"] = false
 	bot_in["adv"] = false
+	bot_in["sub"] = false
 	bot_in["stand"] = false
 
-	# Top pressure (J/U)
 	top_move_x = float(top_in["mx"])
 	bottom_move_x = float(bot_in["mx"])
 	bottom_framing = bot_posture > 0.35
@@ -231,49 +295,43 @@ func step(delta: float) -> void:
 			rate *= 0.55
 		control_progress = minf(0.95, control_progress + rate * delta)
 
-	# Bottom framing tracks active pass window
 	if top_transition_timer > 0.0 and bot_posture > 0.35:
 		_bottom_framed_during_pass = true
 
-	# Start top advance / pass (K/I)
 	if top_adv and _get_cd(top_id) <= 0.0 and top_transition_timer <= 0.0 and get_stamina(top_id) >= ADVANCE_COST:
 		_set_stamina(top_id, get_stamina(top_id) - ADVANCE_COST)
 		_set_cd(top_id, ACTION_COOLDOWN)
 		top_transition_timer = TRANSITION_DURATION
 		_bottom_framed_during_pass = bot_posture > 0.35
 
-	# Start bottom sweep / escape (K/I)
 	if bot_adv and _get_cd(bottom_id) <= 0.0 and bottom_transition_timer <= 0.0 and get_stamina(bottom_id) >= ADVANCE_COST:
 		_set_stamina(bottom_id, get_stamina(bottom_id) - ADVANCE_COST)
 		_set_cd(bottom_id, ACTION_COOLDOWN)
 		bottom_transition_timer = TRANSITION_DURATION
 
-	# Top submission hook (L/O)
 	if top_sub and can_attempt_submission(top_id):
-		var sub_id: String = select_submission(position_id, attire_mode)
-		stalling_timer = maxf(0.0, stalling_timer - 1.5)
-		submission_window_triggered.emit(top_id, bottom_id, sub_id)
+		_start_submission(top_id, bottom_id, select_submission(position_id, attire_mode, false))
+		return
+	if bot_sub and can_attempt_submission(bottom_id):
+		_start_submission(bottom_id, top_id, select_submission(position_id, attire_mode, true))
+		return
 
-	# Bottom stand-up (H/P)
 	if bot_stand and can_stand_up(bottom_id):
 		_set_stamina(bottom_id, get_stamina(bottom_id) - STANDUP_COST)
 		active = false
 		stand_up_requested.emit(bottom_id)
 		return
 
-	# Resolve top transition window
 	if top_transition_timer > 0.0:
 		top_transition_timer -= delta
 		if top_transition_timer <= 0.0:
 			_resolve_top_advance()
 
-	# Resolve bottom sweep/escape window
 	if bottom_transition_timer > 0.0:
 		bottom_transition_timer -= delta
 		if bottom_transition_timer <= 0.0:
 			_resolve_bottom_action(top_grab)
 
-	# Gentle drift back toward 0 when completely idle
 	if not top_grab and top_transition_timer <= 0.0 and bottom_transition_timer <= 0.0:
 		control_progress = move_toward(control_progress, 0.0, 0.08 * delta)
 
@@ -283,6 +341,99 @@ func step(delta: float) -> void:
 	if stalling_timer >= STALLING_LIMIT:
 		active = false
 		stalling_mate.emit()
+
+
+func _start_submission(attacker_id: int, defender_id: int, sid: String) -> void:
+	_set_stamina(attacker_id, get_stamina(attacker_id) - SUB_ENTRY_COST)
+	sub_active = true
+	sub_id = sid
+	sub_attacker_id = attacker_id
+	sub_defender_id = defender_id
+	sub_progress = SUB_START_PROGRESS
+	_sub_sweet_phase = 0.0
+	sub_sweet_pos = 0.0
+	sub_attacker_cursor = 0.0
+	sub_defender_cursor = 0.45
+	_sub_escape_cd = 0.0
+	top_transition_timer = 0.0
+	bottom_transition_timer = 0.0
+	top_transition_ratio = 0.0
+	bottom_transition_ratio = 0.0
+	stalling_timer = 0.0
+	submission_window_triggered.emit(attacker_id, defender_id, sid)
+
+
+func _step_submission(delta: float) -> void:
+	_sub_escape_cd = maxf(0.0, _sub_escape_cd - delta)
+	var att_in: Dictionary = _inputs[sub_attacker_id]
+	var def_in: Dictionary = _inputs[sub_defender_id]
+	var att_mx: float = float(att_in["mx"])
+	var def_mx: float = float(def_in["mx"])
+	var att_squeeze: bool = bool(att_in["grab"]) or bool(att_in["sub"])
+	var def_posture: float = float(def_in["py"])
+	var def_escape: bool = bool(def_in["adv"])
+	def_in["adv"] = false
+	att_in["adv"] = false
+	att_in["stand"] = false
+	def_in["stand"] = false
+
+	var is_collar: bool = sub_id == SUB_COLLAR and attire_mode == "gi"
+	_sub_sweet_phase += delta * (1.42 if is_collar else 1.65)
+	sub_sweet_pos = sin(_sub_sweet_phase) * 0.72
+	sub_attacker_cursor = clampf(sub_attacker_cursor + att_mx * 1.95 * delta, -1.0, 1.0)
+	sub_defender_cursor = clampf(sub_defender_cursor + def_mx * 1.95 * delta, -1.0, 1.0)
+
+	var att_stam: float = get_stamina(sub_attacker_id)
+	var def_stam: float = get_stamina(sub_defender_id)
+	var align: float = clampf(1.0 - absf(sub_attacker_cursor - sub_sweet_pos) / 0.55, 0.0, 1.0)
+	var angle_break: float = clampf(absf(sub_defender_cursor - sub_sweet_pos) / 1.15, 0.0, 1.0)
+
+	if att_squeeze and att_stam > 2.0:
+		var drain_mult: float = 0.85 if is_collar else 1.0
+		att_stam = maxf(0.0, att_stam - SUB_SQUEEZE_DRAIN * drain_mult * delta)
+		_set_stamina(sub_attacker_id, att_stam)
+		var stam_adv: float = clampf(1.0 + (att_stam - def_stam) / 100.0 * 0.25, 0.72, 1.32)
+		var collar_bonus: float = 0.06 if is_collar else 0.0
+		sub_progress += ((0.14 + align * 0.54) * stam_adv + collar_bonus) * delta
+	else:
+		var decay: float = 0.11 if is_collar else 0.16
+		sub_progress -= decay * delta
+		att_stam = minf(100.0, att_stam + 6.0 * delta)
+		_set_stamina(sub_attacker_id, att_stam)
+
+	if def_posture > 0.35 and def_stam > 4.0:
+		def_stam = maxf(0.0, def_stam - 6.0 * delta)
+		_set_stamina(sub_defender_id, def_stam)
+		sub_progress -= (0.14 + angle_break * 0.24) * delta
+	else:
+		def_stam = minf(100.0, def_stam + 8.0 * delta)
+		_set_stamina(sub_defender_id, def_stam)
+
+	if def_escape and _sub_escape_cd <= 0.0 and def_stam >= SUB_ESCAPE_COST:
+		_sub_escape_cd = SUB_ESCAPE_COOLDOWN
+		def_stam = maxf(0.0, def_stam - SUB_ESCAPE_COST)
+		_set_stamina(sub_defender_id, def_stam)
+		sub_progress -= 0.24 + angle_break * 0.14
+		sub_escape_flash = 0.36
+
+	sub_progress = clampf(sub_progress, 0.0, 1.0)
+	if sub_progress >= 1.0:
+		var a_win: int = sub_attacker_id
+		var d_lose: int = sub_defender_id
+		var sid_win: String = sub_id
+		sub_active = false
+		active = false
+		submission_completed.emit(a_win, d_lose, sid_win)
+	elif sub_progress <= 0.0 or att_stam <= 2.0:
+		var a_fail: int = sub_attacker_id
+		var d_esc: int = sub_defender_id
+		var sid_esc: String = sub_id
+		sub_active = false
+		sub_id = ""
+		sub_progress = 0.0
+		var penalty_dir: float = -1.0 if a_fail == top_id else 1.0
+		control_progress = clampf(control_progress + penalty_dir * 0.35, -1.0, 1.0)
+		submission_escaped.emit(d_esc, a_fail, sid_esc)
 
 
 func _resolve_top_advance() -> void:

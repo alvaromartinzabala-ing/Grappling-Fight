@@ -215,18 +215,42 @@ func update_ground_controls(self_id: int, gc: GroundController, delta: float) ->
 		_ground_cd -= delta
 
 	var stamina: float = gc.get_stamina(self_id)
+	var move_x: float = 0.0
 	var posture_y: float = 0.0
 	var grab: bool = false
 	var adv: bool = false
 	var sub: bool = false
 	var stand: bool = false
 
+	if gc.sub_active:
+		if self_id == gc.sub_attacker_id:
+			var err: float = gc.sub_sweet_pos - gc.sub_attacker_cursor
+			var deadzone: float = 0.34 if difficulty == 0 else (0.17 if difficulty == 1 else 0.06)
+			if absf(err) > deadzone:
+				move_x = signf(err)
+			var squeeze_min_stam: float = 18.0 if difficulty == 0 else (10.0 if difficulty == 1 else 8.0)
+			var squeeze_chance: float = 0.60 if difficulty == 0 else (0.85 if difficulty == 1 else 0.98)
+			if stamina > squeeze_min_stam and _rng.randf() < squeeze_chance:
+				grab = true
+		else:
+			var away_dir: float = -signf(gc.sub_sweet_pos) if absf(gc.sub_sweet_pos) > 0.1 else 1.0
+			if absf(gc.sub_defender_cursor - (-away_dir)) > 0.15:
+				move_x = away_dir
+			var def_chance: float = 0.45 if difficulty == 0 else (0.72 if difficulty == 1 else 0.92)
+			if _rng.randf() < def_chance:
+				posture_y = 0.90
+			if _ground_cd <= 0.0 and stamina >= GroundController.SUB_ESCAPE_COST + 4.0 and _rng.randf() < (0.30 if difficulty == 0 else (0.55 if difficulty == 1 else 0.80)):
+				adv = true
+				_ground_cd = _rng.randf_range(0.75 if difficulty == 0 else 0.65, 1.35 if difficulty == 0 else 0.95)
+		gc.set_player_input(self_id, move_x, posture_y, grab, adv, sub, stand)
+		return
+
 	if self_id == gc.top_id:
 		_ground_frame_rolled = false
 		_ground_framing = false
 		if gc.control_progress < 0.72 and stamina > 30.0:
 			grab = true
-		if gc.can_attempt_submission(self_id) and _ground_cd <= 0.0 and _rng.randf() < (0.04 if difficulty == 0 else (0.08 if difficulty == 1 else 0.14)):
+		if gc.can_attempt_submission(self_id) and _ground_cd <= 0.0 and _rng.randf() < (0.04 if difficulty == 0 else (0.09 if difficulty == 1 else 0.15)):
 			sub = true
 			_ground_cd = _rng.randf_range(0.8, 1.4)
 		elif _ground_cd <= 0.0 and stamina >= (44.0 if difficulty == 0 else (36.0 if difficulty == 1 else 30.0)):
@@ -242,11 +266,14 @@ func update_ground_controls(self_id: int, gc: GroundController, delta: float) ->
 		else:
 			_ground_frame_rolled = false
 			_ground_framing = false
-			if gc.can_stand_up(self_id) and _ground_cd <= 0.0 and stamina >= 28.0 and _rng.randf() < (0.35 if difficulty < 2 else 0.18):
+			if gc.can_attempt_submission(self_id) and _ground_cd <= 0.0 and _rng.randf() < (0.05 if difficulty == 0 else (0.10 if difficulty == 1 else 0.18)):
+				sub = true
+				_ground_cd = _rng.randf_range(0.75, 1.25)
+			elif gc.can_stand_up(self_id) and _ground_cd <= 0.0 and stamina >= 28.0 and _rng.randf() < (0.35 if difficulty < 2 else 0.18):
 				stand = true
 				_ground_cd = 0.6
 			elif _ground_cd <= 0.0 and stamina >= (42.0 if difficulty == 0 else (34.0 if difficulty == 1 else 28.0)):
 				adv = true
 				_ground_cd = _rng.randf_range(_attack_cd_min * 0.75, _attack_cd_max * 0.8)
 
-	gc.set_player_input(self_id, 0.0, posture_y, grab, adv, sub, stand)
+	gc.set_player_input(self_id, move_x, posture_y, grab, adv, sub, stand)

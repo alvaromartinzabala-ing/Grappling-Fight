@@ -11,6 +11,8 @@ var _illegal_shoot_count: int = 0
 var _frame_count: int = 0
 var _sweep_count: int = 0
 var _sub_events: Array[String] = []
+var _sub_done_count: int = 0
+var _sub_escape_count: int = 0
 
 
 func _assert(cond: bool, msg: String) -> void:
@@ -72,6 +74,14 @@ func _on_sweep(_nt: int, _nb: int) -> void:
 
 func _on_sub_window(_a: int, _d: int, sub_id: String) -> void:
 	_sub_events.append(sub_id)
+
+
+func _on_sub_completed(_a: int, _d: int, _sub_id: String) -> void:
+	_sub_done_count += 1
+
+
+func _on_sub_escaped(_d: int, _a: int, _sub_id: String) -> void:
+	_sub_escape_count += 1
 
 
 func _init() -> void:
@@ -219,6 +229,8 @@ func _run_checks() -> void:
 	main.ground_ctrl.frame_blocked.connect(_on_frame_blocked)
 	main.ground_ctrl.sweep_completed.connect(_on_sweep)
 	main.ground_ctrl.submission_window_triggered.connect(_on_sub_window)
+	main.ground_ctrl.submission_completed.connect(_on_sub_completed)
+	main.ground_ctrl.submission_escaped.connect(_on_sub_escaped)
 
 	var gc: GroundController = main.ground_ctrl
 	var pts_before_prog: int = main.p1_points
@@ -248,19 +260,65 @@ func _run_checks() -> void:
 	var nw_prog_delta: int = main.p1_points - pts_before_prog
 	_assert(int(main.stats["p1_pass"]) == 1, "Pass stat mismatch")
 
-	# (4) Submission hook in back_control (No-Gi -> rear_naked_choke, Gi -> collar_choke)
+	# (4) Gi exclusivity + bottom closed-guard triangle + interactive tap-out & escape
+	_assert(GroundController.select_submission(GroundController.POS_BACK_CONTROL, "nogi") == GroundController.SUB_RNC, "No-Gi back_control should select rear_naked_choke")
+	_assert(GroundController.select_submission(GroundController.POS_BACK_CONTROL, "gi") == GroundController.SUB_COLLAR, "Gi back_control should select collar_choke")
+	_assert(GroundController.select_submission(GroundController.POS_SIDE_CONTROL, "nogi") != GroundController.SUB_COLLAR, "collar_choke must be exclusive to Gi")
+	_assert(GroundController.select_submission(GroundController.POS_SIDE_CONTROL, "gi") == GroundController.SUB_COLLAR, "Gi side_control should select collar_choke")
+
 	_sub_events.clear()
 	gc.attire_mode = "nogi"
 	gc.control_progress = 0.55
 	gc.set_player_input(1, 0.0, 0.0, false, false, true, false)
 	gc.step(1.0 / 60.0)
-	_assert(_sub_events.size() >= 1 and _sub_events[0] == "rear_naked_choke", "Expected rear_naked_choke in No-Gi back_control, got %s" % [_sub_events])
+	_assert(gc.sub_active and _sub_events.size() >= 1 and _sub_events[0] == GroundController.SUB_RNC, "Expected active RNC duel in No-Gi back_control")
 
+	# Escape duel test (defense + burst drives sub_progress -> 0.0)
+	_sub_escape_count = 0
+	var pre_esc_ctrl: float = gc.control_progress
+	for _i in range(90):
+		if not gc.sub_active:
+			break
+		var away: float = -signf(gc.sub_sweet_pos) if absf(gc.sub_sweet_pos) > 0.05 else 1.0
+		gc.set_player_input(1, 0.0, 0.0, false, false, false, false)
+		gc.set_player_input(2, away, 0.95, false, true, false, false)
+		gc.step(1.0 / 60.0)
+	_assert(_sub_escape_count == 1 and not gc.sub_active and gc.active, "Submission escape did not resolve cleanly back to Ne-waza")
+	_assert(gc.control_progress < pre_esc_ctrl - 0.25, "Attacker control not penalized after submission escape")
+
+	# Bottom closed_guard triangle trigger test
+	gc.start(1, 0.0, "nogi", 100.0, 100.0)
+	gc.control_progress = -0.45
 	_sub_events.clear()
-	gc.attire_mode = "gi"
+	gc.set_player_input(2, 0.0, 0.0, false, false, true, false)
+	gc.step(1.0 / 60.0)
+	_assert(gc.sub_active and gc.sub_id == GroundController.SUB_TRIANGLE and gc.sub_attacker_id == 2, "Bottom closed_guard should trigger triangle")
+
+	# Tap-out duel test (align cursor + squeeze drives sub_progress -> 1.0 and ends match)
+	_sub_done_count = 0
+	gc.start(1, 0.0, "gi", 100.0, 100.0)
+	gc.position_id = GroundController.POS_BACK_CONTROL
+	gc.control_progress = 0.65
 	gc.set_player_input(1, 0.0, 0.0, false, false, true, false)
 	gc.step(1.0 / 60.0)
-	_assert(_sub_events.size() >= 1 and _sub_events[0] == "collar_choke", "Expected collar_choke in Gi back_control, got %s" % [_sub_events])
+	_assert(gc.sub_active and gc.sub_id == GroundController.SUB_COLLAR, "Gi back_control should start collar_choke duel")
+	for _i in range(180):
+		if not gc.sub_active:
+			break
+		var err: float = gc.sub_sweet_pos - gc.sub_attacker_cursor
+		var dir_a: float = signf(err) if absf(err) > 0.03 else 0.0
+		gc.set_player_input(1, dir_a, 0.0, true, false, true, false)
+		gc.set_player_input(2, 0.0, 0.0, false, false, false, false)
+		gc.step(1.0 / 60.0)
+	_assert(_sub_done_count == 1 and main.match_state == "match_over" and main.winner_side == 1, "Tap-out duel did not complete match for P1")
+	_assert(int(main.stats["p1_sub"]) == 1, "stats['p1_sub'] not incremented on tap-out")
+
+	# Resume grappling match for remaining tests (framing, sweep, stand up, stalling)
+	main.start_match(false, 1, "grappling", "nogi")
+	gc = main.ground_ctrl
+	main._enter_ground_combat(1, 0.0)
+	for _i in range(10):
+		main._update_ground_poses(1.0 / 60.0)
 
 	# (5) Framing block & Sweep from closed_guard (+2 pts & top_id swap)
 	gc.start(1, 0.0, "nogi", 100.0, 100.0)
@@ -343,8 +401,8 @@ func _run_checks() -> void:
 	_assert(not paused and is_equal_approx(Engine.time_scale, 1.0) and main.match_state == "title", "Pause/title cleanup failed")
 
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d FRAME=%d SWEEP=%d SUB_HOOKS=2 SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, max_step_jump, dl_auto_pts, nw_prog_delta, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, max_step_jump, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count]
 	)
 
 	main.queue_free()

@@ -215,6 +215,32 @@ func play_block() -> void:
 	})
 
 
+func play_tap() -> void:
+	if muted:
+		return
+	for d_sec: float in [0.0, 0.11]:
+		_voices.append({
+			"kind": "thud",
+			"delay": d_sec,
+			"t": 0.0,
+			"dur": 0.075,
+			"f0": 175.0,
+			"f1": 62.0,
+			"phase": 0.0,
+			"gain": 0.55,
+		})
+		_voices.append({
+			"kind": "cloth",
+			"delay": d_sec,
+			"t": 0.0,
+			"dur": 0.045,
+			"lp": 0.0,
+			"cutoff": 0.58,
+			"atk": 0.004,
+			"gain": 0.42,
+		})
+
+
 func play_signal(signal_name: String) -> void:
 	if muted:
 		return

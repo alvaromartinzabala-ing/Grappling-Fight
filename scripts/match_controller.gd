@@ -116,6 +116,7 @@ var stats: Dictionary = {
 	"p1_sprawl": 0, "p2_sprawl": 0,
 	"p1_pass": 0, "p2_pass": 0,
 	"p1_sweep": 0, "p2_sweep": 0,
+	"p1_sub": 0, "p2_sub": 0,
 }
 
 var _p1_out_timer: float = 0.0
@@ -191,6 +192,8 @@ func _wire_ground_signals() -> void:
 	ground_ctrl.sweep_completed.connect(_on_ground_sweep)
 	ground_ctrl.escape_completed.connect(_on_ground_escape)
 	ground_ctrl.submission_window_triggered.connect(_on_submission_window)
+	ground_ctrl.submission_completed.connect(_on_submission_completed)
+	ground_ctrl.submission_escaped.connect(_on_submission_escaped)
 	ground_ctrl.stand_up_requested.connect(_on_ground_stand_up)
 	ground_ctrl.stalling_mate.connect(_on_ground_stalling_mate)
 
@@ -310,6 +313,7 @@ func _reset_stats() -> void:
 		"p1_sprawl": 0, "p2_sprawl": 0,
 		"p1_pass": 0, "p2_pass": 0,
 		"p1_sweep": 0, "p2_sweep": 0,
+		"p1_sub": 0, "p2_sub": 0,
 	}
 
 
@@ -665,30 +669,30 @@ func _physics_process(delta: float) -> void:
 
 
 func _process_ground_physics(delta: float) -> void:
+	var p1_sub_in: bool = Input.is_action_pressed("p1_osoto") if ground_ctrl.sub_active else Input.is_action_just_pressed("p1_osoto")
 	ground_ctrl.set_player_input(
 		1,
 		Input.get_axis("p1_left", "p1_right"),
 		Input.get_axis("p1_up", "p1_down"),
 		Input.is_action_pressed("p1_grab"),
 		Input.is_action_just_pressed("p1_seoi"),
-		Input.is_action_just_pressed("p1_osoto"),
+		p1_sub_in,
 		Input.is_action_just_pressed("p1_shoot")
 	)
 	if vs_ai:
 		ai.update_ground_controls(2, ground_ctrl, delta)
 	else:
+		var p2_sub_in: bool = Input.is_action_pressed("p2_osoto") if ground_ctrl.sub_active else Input.is_action_just_pressed("p2_osoto")
 		ground_ctrl.set_player_input(
 			2,
 			Input.get_axis("p2_left", "p2_right"),
 			Input.get_axis("p2_up", "p2_down"),
 			Input.is_action_pressed("p2_grab"),
 			Input.is_action_just_pressed("p2_seoi"),
-			Input.is_action_just_pressed("p2_osoto"),
+			p2_sub_in,
 			Input.is_action_just_pressed("p2_shoot")
 		)
 	ground_ctrl.step(delta)
-	if ground_ctrl.active:
-		_update_ground_poses(delta)
 
 
 func _check_out_of_bounds(delta: float) -> void:
@@ -1022,7 +1026,26 @@ func _on_ground_escape(_escaper_id: int, _new_pos: String) -> void:
 
 func _on_submission_window(_attacker_id: int, _defender_id: int, sub_id: String) -> void:
 	sound_fx.play_entry()
-	_spawn_callout(Vector2(ground_ctrl.origin_x, -106.0), sub_id.to_upper(), Color("f5b942"))
+	_shake_power = maxf(_shake_power, 4.5)
+	_spawn_callout(Vector2(ground_ctrl.origin_x, -108.0), GroundController.get_submission_label(sub_id), Color("f5b942"))
+
+
+func _on_submission_completed(attacker_id: int, _defender_id: int, sub_id: String) -> void:
+	var key: String = "p1_sub" if attacker_id == 1 else "p2_sub"
+	stats[key] = int(stats[key]) + 1
+	sound_fx.play_tap()
+	_spawn_dust(Vector2(ground_ctrl.origin_x, -2.0), 10, 1.0, 1.1)
+	_spawn_ring(Vector2(ground_ctrl.origin_x, -14.0), 96.0, Color("f5b942"), 0.48)
+	_spawn_callout(Vector2(ground_ctrl.origin_x, -116.0), "TAP!", Color("f56c54"))
+	_trigger_hitstop(false)
+	award_submission(attacker_id, GroundController.get_submission_label(sub_id))
+
+
+func _on_submission_escaped(_defender_id: int, _attacker_id: int, _sub_id: String) -> void:
+	sound_fx.play_grip_break()
+	_shake_power = maxf(_shake_power, 6.0)
+	_spawn_ring(Vector2(ground_ctrl.origin_x, -24.0), 62.0, Color("72c79a"), 0.34)
+	_spawn_callout(Vector2(ground_ctrl.origin_x, -102.0), "ESCAPA!", Color("8cd6ad"))
 
 
 func _on_ground_stand_up(_player_id: int) -> void:
@@ -1197,12 +1220,13 @@ func _finish_match(win_id: int, reason: String) -> void:
 
 
 func _write_stats_text() -> void:
-	stats_label.text = "BLANCO  vs  AZUL\nIppon: %d — %d   ·   Waza-ari: %d — %d\nBogyo: %d — %d   ·   Kaeshi: %d — %d\nSprawl: %d — %d   ·   Pasajes: %d — %d   ·   Barridos: %d — %d" % [
+	stats_label.text = "BLANCO  vs  AZUL\nSumisiones: %d — %d   ·   Ippon: %d — %d\nWaza-ari: %d — %d   ·   Sprawl: %d — %d\nBogyo: %d — %d   ·   Kaeshi: %d — %d\nPasajes: %d — %d   ·   Barridos: %d — %d" % [
+		int(stats["p1_sub"]), int(stats["p2_sub"]),
 		int(stats["p1_ippon"]), int(stats["p2_ippon"]),
 		int(stats["p1_waza"]), int(stats["p2_waza"]),
+		int(stats["p1_sprawl"]), int(stats["p2_sprawl"]),
 		int(stats["p1_bogyo"]), int(stats["p2_bogyo"]),
 		int(stats["p1_kaeshi"]), int(stats["p2_kaeshi"]),
-		int(stats["p1_sprawl"]), int(stats["p2_sprawl"]),
 		int(stats["p1_pass"]), int(stats["p2_pass"]),
 		int(stats["p1_sweep"]), int(stats["p2_sweep"]),
 	]
@@ -1332,18 +1356,27 @@ func _update_hud() -> void:
 
 	ground_hud.visible = ground_ctrl.active and match_state == "playing"
 	if ground_ctrl.active:
-		ground_pos_label.text = GroundController.get_position_label(ground_ctrl.position_id)
-		var half_g: float = GROUND_TRACK_W * 0.5
-		var p1_adv: float = ground_ctrl.control_progress if ground_ctrl.top_id == 1 else -ground_ctrl.control_progress
-		var mag_g: float = clampf(absf(p1_adv), 0.0, 1.0)
-		var gw: float = maxf(2.0, mag_g * half_g)
-		ground_fill.size.x = gw
-		if p1_adv >= 0.0:
-			ground_fill.position.x = half_g - gw
-			ground_fill.color = Color("f2ede0")
+		if ground_ctrl.sub_active:
+			ground_pos_label.text = GroundController.get_submission_label(ground_ctrl.sub_id)
+			var danger: float = clampf(ground_ctrl.sub_progress, 0.0, 1.0)
+			ground_pos_label.add_theme_color_override("font_color", Color("f26f55") if danger > 0.65 else Color("f5c556"))
+			ground_fill.position.x = 0.0
+			ground_fill.size.x = maxf(2.0, GROUND_TRACK_W * danger)
+			ground_fill.color = Color("f2b84b").lerp(Color("d94532"), danger)
 		else:
-			ground_fill.position.x = half_g
-			ground_fill.color = Color("4b84db")
+			ground_pos_label.text = GroundController.get_position_label(ground_ctrl.position_id)
+			ground_pos_label.add_theme_color_override("font_color", Color("f2c75c"))
+			var half_g: float = GROUND_TRACK_W * 0.5
+			var p1_adv: float = ground_ctrl.control_progress if ground_ctrl.top_id == 1 else -ground_ctrl.control_progress
+			var mag_g: float = clampf(absf(p1_adv), 0.0, 1.0)
+			var gw: float = maxf(2.0, mag_g * half_g)
+			ground_fill.size.x = gw
+			if p1_adv >= 0.0:
+				ground_fill.position.x = half_g - gw
+				ground_fill.color = Color("f2ede0")
+			else:
+				ground_fill.position.x = half_g
+				ground_fill.color = Color("4b84db")
 
 
 func _format_waza_pips(count: int) -> String:
@@ -1467,6 +1500,99 @@ func _compute_ground_targets() -> Dictionary:
 	var sweep_pulse: float = sin(ground_ctrl.bottom_transition_ratio * PI) if ground_ctrl.bottom_transition_ratio > 0.0 else 0.0
 	var frame_ext: float = 14.0 if ground_ctrl.bottom_framing else 0.0
 	var arc_y: float = -sin(_ground_arc_lift * PI * 0.5) * 18.0 if _ground_arc_lift > 0.01 else 0.0
+
+	if ground_ctrl.sub_active:
+		var att_id: int = ground_ctrl.sub_attacker_id
+		var def_id: int = ground_ctrl.sub_defender_id
+		var shake_s: float = sin(t_phase * 28.0) * ground_ctrl.sub_progress * 2.6
+		var slap: float = sin(t_phase * 36.0) * 10.0 if ground_ctrl.sub_progress >= 0.90 else 0.0
+		var att_p: Dictionary
+		var def_p: Dictionary
+		if ground_ctrl.sub_id == GroundController.SUB_ARMBAR:
+			def_p = {
+				"hip": Vector2(ox - 10.0, -13.0),
+				"shoulder": Vector2(ox - 66.0, -15.0 + shake_s * 0.5),
+				"head": Vector2(ox - 84.0, -17.0),
+				"hand_f": Vector2(ox - 26.0, -56.0 + shake_s),
+				"hand_b": Vector2(ox - 34.0, -12.0 + slap),
+				"foot_f": Vector2(ox + 34.0, -10.0),
+				"foot_b": Vector2(ox + 26.0, -18.0),
+				"elbow_bend": 1.0, "knee_bend": 1.0,
+			}
+			att_p = {
+				"hip": Vector2(ox - 30.0, -18.0 - ground_ctrl.sub_progress * 8.0),
+				"shoulder": Vector2(ox - 10.0 + shake_s, -60.0),
+				"head": Vector2(ox - 4.0 + shake_s, -78.0),
+				"hand_f": Vector2(ox - 26.0, -56.0 + shake_s),
+				"hand_b": Vector2(ox - 32.0, -48.0),
+				"foot_f": Vector2(ox - 70.0, -14.0),
+				"foot_b": Vector2(ox - 48.0, -24.0),
+				"elbow_bend": 1.0, "knee_bend": -1.0,
+			}
+		elif ground_ctrl.sub_id == GroundController.SUB_TRIANGLE:
+			att_p = {
+				"hip": Vector2(ox - 18.0, -22.0 - ground_ctrl.sub_progress * 8.0),
+				"shoulder": Vector2(ox - 74.0, -15.0),
+				"head": Vector2(ox - 90.0, -18.0),
+				"hand_f": Vector2(ox - 2.0 + shake_s, -58.0),
+				"hand_b": Vector2(ox - 10.0, -46.0),
+				"foot_f": Vector2(ox + 10.0, -68.0),
+				"foot_b": Vector2(ox - 6.0, -62.0),
+				"elbow_bend": 1.0, "knee_bend": 1.0,
+			}
+			def_p = {
+				"hip": Vector2(ox + 34.0, -22.0),
+				"shoulder": Vector2(ox + 12.0 + shake_s, -56.0),
+				"head": Vector2(ox - 4.0 + shake_s, -56.0),
+				"hand_f": Vector2(ox - 8.0, -34.0 + slap),
+				"hand_b": Vector2(ox - 20.0, -18.0),
+				"foot_f": Vector2(ox + 72.0, -6.0),
+				"foot_b": Vector2(ox + 60.0, -8.0),
+				"elbow_bend": -1.0, "knee_bend": -1.0,
+			}
+		elif ground_ctrl.sub_id == GroundController.SUB_GUILLOTINE:
+			att_p = {
+				"hip": Vector2(ox - 16.0, -20.0),
+				"shoulder": Vector2(ox - 30.0 + shake_s, -64.0),
+				"head": Vector2(ox - 38.0 + shake_s, -82.0),
+				"hand_f": Vector2(ox + 4.0, -52.0 + shake_s),
+				"hand_b": Vector2(ox + 0.0, -42.0),
+				"foot_f": Vector2(ox + 34.0, -44.0),
+				"foot_b": Vector2(ox + 24.0, -30.0),
+				"elbow_bend": -1.0, "knee_bend": 1.0,
+			}
+			def_p = {
+				"hip": Vector2(ox + 36.0, -20.0),
+				"shoulder": Vector2(ox + 8.0 + shake_s, -46.0),
+				"head": Vector2(ox - 6.0 + shake_s, -50.0),
+				"hand_f": Vector2(ox - 12.0, -38.0 + slap),
+				"hand_b": Vector2(ox - 16.0, -20.0),
+				"foot_f": Vector2(ox + 74.0, -6.0),
+				"foot_b": Vector2(ox + 62.0, -8.0),
+				"elbow_bend": -1.0, "knee_bend": -1.0,
+			}
+		else:
+			def_p = {
+				"hip": Vector2(ox + 12.0, -16.0),
+				"shoulder": Vector2(ox + 24.0 + shake_s, -56.0),
+				"head": Vector2(ox + 26.0 + shake_s, -74.0),
+				"hand_f": Vector2(ox + 24.0, -66.0 + slap),
+				"hand_b": Vector2(ox + 16.0, -56.0),
+				"foot_f": Vector2(ox + 60.0, -10.0),
+				"foot_b": Vector2(ox + 50.0, -16.0),
+				"elbow_bend": 1.0, "knee_bend": 1.0,
+			}
+			att_p = {
+				"hip": Vector2(ox - 14.0, -20.0),
+				"shoulder": Vector2(ox - 2.0 + shake_s, -66.0),
+				"head": Vector2(ox + 4.0 + shake_s, -82.0),
+				"hand_f": Vector2(ox + 28.0, -66.0 - ground_ctrl.sub_progress * 3.0),
+				"hand_b": Vector2(ox + 22.0, -60.0),
+				"foot_f": Vector2(ox + 42.0, -28.0),
+				"foot_b": Vector2(ox + 34.0, -18.0),
+				"elbow_bend": 1.0, "knee_bend": -1.0,
+			}
+		return {att_id: att_p, def_id: def_p}
 
 	var bot_pose: Dictionary
 	var top_pose: Dictionary
@@ -1616,6 +1742,34 @@ func _draw_ground_combat() -> void:
 		var fl: float = maxf(ground_ctrl.advance_flash, ground_ctrl.sweep_flash)
 		var fcol: Color = Color("f5c556") if ground_ctrl.advance_flash >= ground_ctrl.sweep_flash else Color("5ad1eb")
 		grip_overlay.draw_arc(Vector2(ox, -36.0), 58.0, 0.0, TAU, 28, Color(fcol, fl * 2.0), 4.0)
+	if ground_ctrl.sub_escape_flash > 0.0:
+		grip_overlay.draw_arc(Vector2(ox, -40.0), 52.0, 0.0, TAU, 24, Color("5ad1eb", ground_ctrl.sub_escape_flash * 2.2), 3.8)
+	if ground_ctrl.sub_active:
+		_draw_submission_bar(ox)
+
+
+func _draw_submission_bar(ox: float) -> void:
+	var bar_w: float = 136.0
+	var bar_h: float = 9.0
+	var x0: float = ox - bar_w * 0.5
+	var y0: float = -126.0
+	grip_overlay.draw_rect(Rect2(x0, y0, bar_w, bar_h), Color(0.08, 0.06, 0.05, 0.90))
+	grip_overlay.draw_rect(Rect2(x0, y0, bar_w, bar_h), Color("d6a947"), false, 1.4)
+
+	# Sweet spot zone
+	var sweet_x: float = x0 + (ground_ctrl.sub_sweet_pos * 0.5 + 0.5) * bar_w
+	var zone_w: float = bar_w * 0.22
+	var zx: float = clampf(sweet_x - zone_w * 0.5, x0 + 1.0, x0 + bar_w - zone_w - 1.0)
+	grip_overlay.draw_rect(Rect2(zx, y0 + 1.0, zone_w, bar_h - 2.0), Color(0.95, 0.77, 0.30, 0.85))
+
+	# Attacker cursor
+	var att_x: float = x0 + (ground_ctrl.sub_attacker_cursor * 0.5 + 0.5) * bar_w
+	var att_col: Color = Color("f6f2e8") if ground_ctrl.sub_attacker_id == 1 else Color("4b84db")
+	grip_overlay.draw_rect(Rect2(att_x - 2.5, y0 - 3.0, 5.0, bar_h + 6.0), att_col)
+
+	# Defender cursor
+	var def_x: float = x0 + (ground_ctrl.sub_defender_cursor * 0.5 + 0.5) * bar_w
+	grip_overlay.draw_rect(Rect2(def_x - 2.0, y0 - 2.0, 4.0, bar_h + 4.0), Color("e86d54"))
 
 
 func _draw_ground_fighter(
