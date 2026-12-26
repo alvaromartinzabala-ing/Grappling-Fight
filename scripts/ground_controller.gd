@@ -41,6 +41,12 @@ var p2_stamina: float = 100.0
 
 var top_transition_timer: float = 0.0
 var bottom_transition_timer: float = 0.0
+var top_pressuring: bool = false
+var bottom_framing: bool = false
+var top_move_x: float = 0.0
+var bottom_move_x: float = 0.0
+var top_transition_ratio: float = 0.0
+var bottom_transition_ratio: float = 0.0
 var frame_flash: float = 0.0
 var advance_flash: float = 0.0
 var sweep_flash: float = 0.0
@@ -60,7 +66,7 @@ static func get_position_label(pos: String) -> String:
 	if pos == POS_MOUNT:
 		return "MONTADA"
 	if pos == POS_BACK_CONTROL:
-		return "TOMA DE ESPALDA"
+		return "ESPALDA"
 	return pos.to_upper()
 
 
@@ -98,6 +104,12 @@ func start(initial_top_id: int, world_x: float, attire: String, s1: float, s2: f
 	stalling_timer = 0.0
 	top_transition_timer = 0.0
 	bottom_transition_timer = 0.0
+	top_pressuring = false
+	bottom_framing = false
+	top_move_x = 0.0
+	bottom_move_x = 0.0
+	top_transition_ratio = 0.0
+	bottom_transition_ratio = 0.0
 	frame_flash = 0.0
 	advance_flash = 0.0
 	sweep_flash = 0.0
@@ -112,6 +124,12 @@ func stop() -> void:
 	active = false
 	top_transition_timer = 0.0
 	bottom_transition_timer = 0.0
+	top_pressuring = false
+	bottom_framing = false
+	top_move_x = 0.0
+	bottom_move_x = 0.0
+	top_transition_ratio = 0.0
+	bottom_transition_ratio = 0.0
 	_bottom_framed_during_pass = false
 	_clear_inputs()
 
@@ -202,10 +220,14 @@ func step(delta: float) -> void:
 	bot_in["stand"] = false
 
 	# Top pressure (J/U)
-	if top_grab and get_stamina(top_id) > 6.0 and top_transition_timer <= 0.0:
+	top_move_x = float(top_in["mx"])
+	bottom_move_x = float(bot_in["mx"])
+	bottom_framing = bot_posture > 0.35
+	top_pressuring = top_grab and get_stamina(top_id) > 6.0 and top_transition_timer <= 0.0
+	if top_pressuring:
 		_set_stamina(top_id, get_stamina(top_id) - PRESSURE_COST_PER_SEC * delta)
 		var rate: float = 0.68 if attire_mode == "gi" else 0.55
-		if bot_posture > 0.35:
+		if bottom_framing:
 			rate *= 0.55
 		control_progress = minf(0.95, control_progress + rate * delta)
 
@@ -254,6 +276,9 @@ func step(delta: float) -> void:
 	# Gentle drift back toward 0 when completely idle
 	if not top_grab and top_transition_timer <= 0.0 and bottom_transition_timer <= 0.0:
 		control_progress = move_toward(control_progress, 0.0, 0.08 * delta)
+
+	top_transition_ratio = clampf(1.0 - top_transition_timer / TRANSITION_DURATION, 0.0, 1.0) if top_transition_timer > 0.0 else 0.0
+	bottom_transition_ratio = clampf(1.0 - bottom_transition_timer / TRANSITION_DURATION, 0.0, 1.0) if bottom_transition_timer > 0.0 else 0.0
 
 	if stalling_timer >= STALLING_LIMIT:
 		active = false

@@ -15,10 +15,12 @@ const IPPON_SLOWMO_REAL_SEC: float = 0.45
 const ROUND_RESET_REAL_SEC: float = 2.0
 const TAKEDOWN_RESET_REAL_SEC: float = 1.6
 const MATE_RESET_REAL_SEC: float = 1.15
-const KUZUSHI_TRACK_W: float = 276.0
-const STAMINA_TRACK_W: float = 214.0
-const GROUND_TRACK_W: float = 360.0
+const KUZUSHI_TRACK_W: float = 228.0
+const STAMINA_TRACK_W: float = 228.0
+const GROUND_TRACK_W: float = 220.0
 const MAX_DUST_PARTICLES: int = 48
+const MAX_CALLOUTS: int = 3
+const CALLOUT_DURATION: float = 0.75
 
 const PTS_TAKEDOWN: int = 2
 const PTS_SWEEP: int = 2
@@ -42,8 +44,8 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var p2_waza_label: Label = $HUD/TopBar/P2Card/P2Panel/HBox/WazaPips
 @onready var p1_kuzushi_bar: ColorRect = $HUD/TopBar/P1Card/P1Panel/KuzushiTrack/Fill
 @onready var p2_kuzushi_bar: ColorRect = $HUD/TopBar/P2Card/P2Panel/KuzushiTrack/Fill
-@onready var p1_stamina_bar: ColorRect = $HUD/TopBar/P1Card/P1Panel/StaminaRow/StaminaTrack/Fill
-@onready var p2_stamina_bar: ColorRect = $HUD/TopBar/P2Card/P2Panel/StaminaRow/StaminaTrack/Fill
+@onready var p1_stamina_bar: ColorRect = $HUD/TopBar/P1Card/P1Panel/StaminaTrack/Fill
+@onready var p2_stamina_bar: ColorRect = $HUD/TopBar/P2Card/P2Panel/StaminaTrack/Fill
 @onready var mode_label: Label = $HUD/TopBar/CenterCard/CenterPanel/ModeBadge
 @onready var clock_label: Label = $HUD/TopBar/CenterCard/CenterPanel/ClockLabel
 @onready var round_label: Label = $HUD/TopBar/CenterCard/CenterPanel/RoundInfo
@@ -51,8 +53,7 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var sub_banner_label: Label = $HUD/SubBannerLabel
 
 @onready var ground_hud: Control = $HUD/GroundHUD
-@onready var ground_pos_label: Label = $HUD/GroundHUD/VBox/HeaderRow/PosLabel
-@onready var ground_top_label: Label = $HUD/GroundHUD/VBox/HeaderRow/TopLabel
+@onready var ground_pos_label: Label = $HUD/GroundHUD/VBox/PosLabel
 @onready var ground_fill: ColorRect = $HUD/GroundHUD/VBox/Track/Fill
 
 @onready var title_overlay: Control = $HUD/TitleOverlay
@@ -134,6 +135,9 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 var _vfx_particles: Array[Dictionary] = []
 var _vfx_rings: Array[Dictionary] = []
+var _vfx_callouts: Array[Dictionary] = []
+var _ground_pose: Dictionary = {}
+var _ground_arc_lift: float = 0.0
 var _style_selected: StyleBoxFlat
 var _style_normal: StyleBoxFlat
 
@@ -342,7 +346,7 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 	pause_overlay.visible = false
 	over_overlay.visible = false
 	top_bar.visible = true
-	controls_bar.visible = true
+	controls_bar.visible = false
 	reset_round()
 
 
@@ -365,6 +369,9 @@ func return_to_title() -> void:
 	ground_hud.visible = false
 	_vfx_particles.clear()
 	_vfx_rings.clear()
+	_vfx_callouts.clear()
+	_ground_pose.clear()
+	_ground_arc_lift = 0.0
 	_destroy_judokas()
 	round_number = 1
 	_spawn_judokas()
@@ -530,11 +537,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if match_state != "playing":
 		return
+	if event is InputEventKey:
+		var key_ev := event as InputEventKey
+		if key_ev.pressed and key_ev.physical_keycode == KEY_F1:
+			controls_bar.visible = not controls_bar.visible
+			return
 	if event.is_action_pressed("toggle_ai"):
 		vs_ai = not vs_ai
 		ai.reset()
 		_update_hud()
-		_show_banner("VS IA" if vs_ai else "2P LOCAL", "", Color("f2dfb8"), 0.8)
+		_spawn_callout(Vector2(0.0, -180.0), "VS IA" if vs_ai else "2P LOCAL", Color("f2dfb8"))
 	elif event.is_action_pressed("restart_round"):
 		reset_round()
 
@@ -576,6 +588,8 @@ func _process(_delta: float) -> void:
 				reset_round()
 
 		_update_vfx(real_dt)
+		if ground_ctrl.active:
+			_update_ground_poses(real_dt)
 
 	_update_camera(real_dt)
 	_update_hud()
@@ -673,6 +687,8 @@ func _process_ground_physics(delta: float) -> void:
 			Input.is_action_just_pressed("p2_shoot")
 		)
 	ground_ctrl.step(delta)
+	if ground_ctrl.active:
+		_update_ground_poses(delta)
 
 
 func _check_out_of_bounds(delta: float) -> void:
@@ -715,6 +731,18 @@ func _spawn_ring(pos: Vector2, r_end: float, col: Color, dur: float) -> void:
 	})
 
 
+func _spawn_callout(world_pos: Vector2, text: String, col: Color) -> void:
+	if _vfx_callouts.size() >= MAX_CALLOUTS:
+		_vfx_callouts.remove_at(0)
+	_vfx_callouts.append({
+		"pos": world_pos,
+		"text": text,
+		"color": col,
+		"life": 0.0,
+		"max_life": CALLOUT_DURATION,
+	})
+
+
 func _update_vfx(real_dt: float) -> void:
 	var idx: int = _vfx_particles.size() - 1
 	while idx >= 0:
@@ -738,6 +766,17 @@ func _update_vfx(real_dt: float) -> void:
 			_vfx_rings.remove_at(idx)
 		else:
 			rg["life"] = life_r
+		idx -= 1
+
+	idx = _vfx_callouts.size() - 1
+	while idx >= 0:
+		var co: Dictionary = _vfx_callouts[idx]
+		var life_c: float = float(co["life"]) + real_dt
+		if life_c >= float(co["max_life"]):
+			_vfx_callouts.remove_at(idx)
+		else:
+			co["pos"] = Vector2(co["pos"]) + Vector2(0.0, -36.0 * real_dt)
+			co["life"] = life_c
 		idx -= 1
 
 
@@ -779,9 +818,11 @@ func _on_shoot_started(_judoka_id: int, technique: String) -> void:
 	_last_technique_name = _format_technique(technique)
 
 
-func _on_shoot_blocked_illegal(_judoka_id: int) -> void:
+func _on_shoot_blocked_illegal(judoka_id: int) -> void:
 	if round_active and match_state == "playing":
-		_show_banner("SIN PIERNAS", "Prohibido en modo Judo", Color("e07b63"), 0.65)
+		var j: Judoka = p1 if judoka_id == 1 else p2
+		var pos: Vector2 = j.torso.global_position + Vector2(0.0, -78.0) if j != null else Vector2(0.0, -140.0)
+		_spawn_callout(pos, "SIN PIERNAS", Color("e07b63"))
 
 
 func _on_sprawl_executed(defender_id: int, _attacker_id: int) -> void:
@@ -793,8 +834,7 @@ func _on_sprawl_executed(defender_id: int, _attacker_id: int) -> void:
 	if def_j != null:
 		_spawn_ring(Vector2(def_j.torso.global_position.x, -10.0), 68.0, Color("48c2e0"), 0.36)
 		_spawn_dust(Vector2(def_j.torso.global_position.x, -2.0), 8, 0.9, 1.0)
-	if round_active:
-		_show_banner("SPRAWL!", "Defensa de derribo a pierna", Color("5ad1eb"), 0.85)
+		_spawn_callout(def_j.torso.global_position + Vector2(0.0, -78.0), "SPRAWL!", Color("5ad1eb"))
 
 
 func _on_throw_executed(_judoka_id: int, technique: String, power: float) -> void:
@@ -813,8 +853,7 @@ func _on_throw_blocked(_attacker_id: int, defender_id: int, _technique: String) 
 	if def_j != null:
 		_spawn_ring(def_j.torso.global_position, 56.0, Color("72c79a"), 0.32)
 		_spawn_dust(Vector2(def_j.torso.global_position.x, -2.0), 5, 0.65, 0.85)
-	if round_active:
-		_show_banner("BOGYO", "Entrada bloqueada", Color("8cd6ad"), 0.68)
+		_spawn_callout(def_j.torso.global_position + Vector2(0.0, -76.0), "BOGYO", Color("8cd6ad"))
 
 
 func _on_kaeshi_executed(defender_id: int, _attacker_id: int, technique: String) -> void:
@@ -828,9 +867,7 @@ func _on_kaeshi_executed(defender_id: int, _attacker_id: int, technique: String)
 	if def_j != null:
 		_spawn_ring(def_j.torso.global_position, 82.0, Color("f5c556"), 0.42)
 		_spawn_dust(Vector2(def_j.torso.global_position.x, -2.0), 7, 0.85, 1.0)
-	if round_active:
-		var side_name: String = "BLANCO" if defender_id == 1 else "AZUL"
-		_show_banner("KAESHI!", "%s · %s" % [side_name, _last_technique_name], Color("f5c556"), 1.0)
+		_spawn_callout(def_j.torso.global_position + Vector2(0.0, -82.0), "KAESHI!", Color("f5c556"))
 
 
 func _on_judoka_impact(judoka_id: int, impact_speed: float, back_dot: float, _body_part: String) -> void:
@@ -860,8 +897,7 @@ func _on_judoka_impact(judoka_id: int, impact_speed: float, back_dot: float, _bo
 		else:
 			_trigger_hitstop(false)
 			sound_fx.play_signal("waza_ari")
-			var sub_txt: String = _last_technique_name if _last_technique_name != "" else "Ne-waza"
-			_show_banner("TAKEDOWN", sub_txt, Color("5ad1eb"), 1.0)
+			_spawn_callout(Vector2(fall_x, -92.0), "TAKEDOWN", Color("5ad1eb"))
 			_enter_ground_combat(winner_id, fall_x)
 		return
 
@@ -874,10 +910,30 @@ func _on_judoka_impact(judoka_id: int, impact_speed: float, back_dot: float, _bo
 		_award_waza_ari(winner_id, impact_speed)
 
 
+func _snapshot_fighter_pose(j: Judoka) -> Dictionary:
+	return {
+		"hip": j.torso.to_global(Vector2(0.0, 26.0)),
+		"shoulder": j.torso.to_global(Vector2(0.0, -22.0)),
+		"head": j.head.global_position,
+		"hand_f": j._get_lead_arm().to_global(Vector2(0.0, 20.0)),
+		"hand_b": j._get_trail_arm().to_global(Vector2(0.0, 20.0)),
+		"foot_f": j._get_lead_leg().to_global(Vector2(0.0, 26.0)),
+		"foot_b": j._get_trail_leg().to_global(Vector2(0.0, 26.0)),
+		"elbow_bend": float(j.facing),
+		"knee_bend": -float(j.facing),
+	}
+
+
 func _enter_ground_combat(top_id: int, world_x: float) -> void:
 	_clear_all_grips()
 	var s1: float = p1.stamina if p1 != null else 100.0
 	var s2: float = p2.stamina if p2 != null else 100.0
+	if p1 != null and p2 != null:
+		_ground_pose = {
+			1: _snapshot_fighter_pose(p1),
+			2: _snapshot_fighter_pose(p2),
+		}
+	_ground_arc_lift = 0.0
 	for j: Judoka in [p1, p2]:
 		if j == null:
 			continue
@@ -898,11 +954,14 @@ func _enter_ground_combat(top_id: int, world_x: float) -> void:
 	_spawn_ring(Vector2(ground_ctrl.origin_x, -10.0), 82.0, Color("f0c45d"), 0.40)
 
 
-func _exit_ground_to_standing(banner_title: String, banner_sub: String) -> void:
+func _exit_ground_to_standing(callout_text: String, is_mate_banner: bool) -> void:
 	var s1: float = ground_ctrl.p1_stamina
 	var s2: float = ground_ctrl.p2_stamina
+	var ox: float = ground_ctrl.origin_x
 	ground_ctrl.stop()
 	ground_hud.visible = false
+	_ground_pose.clear()
+	_ground_arc_lift = 0.0
 	Engine.time_scale = 1.0
 	_saved_time_scale = 1.0
 	_hitstop_remaining = 0.0
@@ -916,12 +975,17 @@ func _exit_ground_to_standing(banner_title: String, banner_sub: String) -> void:
 	p2.stamina = clampf(s2, 20.0, 100.0)
 	round_active = true
 	sound_fx.play_signal("start")
-	_show_banner(banner_title, banner_sub, Color("f4ead4"), 0.95)
+	if is_mate_banner:
+		_show_banner("MATE", "De pie al centro", Color("ef8e63"), 0.95)
+	else:
+		_spawn_callout(Vector2(ox, -110.0), callout_text, Color("f4ead4"))
 	_update_hud()
 
 
 func _on_ground_position_changed(new_pos: String, top_id: int, _bottom_id: int, pts: int, reason: String) -> void:
+	_ground_arc_lift = 1.0
 	_spawn_ring(Vector2(ground_ctrl.origin_x, -18.0), 74.0, Color("f5c556"), 0.36)
+	_spawn_dust(Vector2(ground_ctrl.origin_x, -2.0), 7, 0.85, 0.95)
 	sound_fx.play_signal("waza_ari")
 	_shake_power = maxf(_shake_power, 7.5)
 	if reason == "Pasaje de Guardia":
@@ -933,7 +997,8 @@ func _on_ground_position_changed(new_pos: String, top_id: int, _bottom_id: int, 
 	if pts > 0 and ruleset_mode == "grappling":
 		award_grappling_points(top_id, pts, reason, true)
 	else:
-		_show_banner(GroundController.get_position_label(new_pos), reason, Color("f0c45d"), 0.85)
+		var lbl: String = GroundController.get_position_label(new_pos)
+		_spawn_callout(Vector2(ground_ctrl.origin_x, -108.0), lbl, Color("f0c45d"))
 	_update_hud()
 
 
@@ -941,28 +1006,31 @@ func _on_ground_frame_blocked(_defender_id: int, _attacker_id: int) -> void:
 	sound_fx.play_block()
 	_shake_power = maxf(_shake_power, 4.5)
 	_spawn_ring(Vector2(ground_ctrl.origin_x, -26.0), 56.0, Color("72c79a"), 0.30)
-	_show_banner("FRAME!", "Pase bloqueado", Color("8cd6ad"), 0.65)
+	_spawn_callout(Vector2(ground_ctrl.origin_x, -92.0), "FRAME!", Color("8cd6ad"))
 
 
 func _on_ground_sweep(_new_top_id: int, _new_bottom_id: int) -> void:
+	_ground_arc_lift = 1.25
+	_spawn_dust(Vector2(ground_ctrl.origin_x, -2.0), 9, 1.0, 1.05)
 	_shake_power = maxf(_shake_power, 9.0)
 
 
-func _on_ground_escape(_escaper_id: int, new_pos: String) -> void:
-	_show_banner("ESCAPE!", GroundController.get_position_label(new_pos), Color("5ad1eb"), 0.72)
+func _on_ground_escape(_escaper_id: int, _new_pos: String) -> void:
+	_ground_arc_lift = 0.85
+	_spawn_callout(Vector2(ground_ctrl.origin_x, -96.0), "ESCAPE!", Color("5ad1eb"))
 
 
 func _on_submission_window(_attacker_id: int, _defender_id: int, sub_id: String) -> void:
 	sound_fx.play_entry()
-	_show_banner("SUMISIÓN LISTA", "%s (Fase 3)" % sub_id, Color("f5b942"), 0.85)
+	_spawn_callout(Vector2(ground_ctrl.origin_x, -106.0), sub_id.to_upper(), Color("f5b942"))
 
 
 func _on_ground_stand_up(_player_id: int) -> void:
-	_exit_ground_to_standing("DE PIE", "Vuelta a Tachi-waza")
+	_exit_ground_to_standing("DE PIE", false)
 
 
 func _on_ground_stalling_mate() -> void:
-	_exit_ground_to_standing("MATE — DE PIE", "Sin actividad en suelo")
+	_exit_ground_to_standing("MATE", true)
 
 
 func award_grappling_points(winner_id: int, pts: int, reason: String, keep_ground: bool = false) -> void:
@@ -977,9 +1045,8 @@ func award_grappling_points(winner_id: int, pts: int, reason: String, keep_groun
 		ground_hud.visible = false
 		_finish_match(winner_id, reason)
 		return
-	var side_name: String = "BLANCO" if winner_id == 1 else "AZUL"
-	var tech_suffix: String = "" if _last_technique_name == "" else " · %s" % _last_technique_name
-	_show_banner("+%d PTS" % pts, "%s · %s%s" % [side_name, reason, tech_suffix], Color("f5c556"), 1.2)
+	var cx: float = ground_ctrl.origin_x if keep_ground else (p2.torso.global_position.x if winner_id == 1 else p1.torso.global_position.x)
+	_spawn_callout(Vector2(cx, -112.0), "+%d %s" % [pts, reason.to_upper()], Color("f5c556"))
 	if not keep_ground:
 		round_active = false
 		if p1 != null and p2 != null:
@@ -1170,6 +1237,9 @@ func reset_round() -> void:
 	p2_waza_ari = 0
 	_vfx_particles.clear()
 	_vfx_rings.clear()
+	_vfx_callouts.clear()
+	_ground_pose.clear()
+	_ground_arc_lift = 0.0
 	round_number += 1
 	round_active = true
 	_destroy_judokas()
@@ -1244,7 +1314,7 @@ func _update_hud() -> void:
 	var rule_tag: String = "JUDO" if ruleset_mode == "judo" else ("SUB ONLY" if ruleset_mode == "sub_only" else "GRAPPLING")
 	var att_tag: String = "NO-GI" if attire_mode == "nogi" else "GI"
 	mode_label.text = "%s · %s" % [rule_tag, att_tag]
-	round_label.text = "RONDA %d · %s" % [round_number, "VS IA" if vs_ai else "2P"]
+	round_label.text = "R%d" % round_number
 
 	if golden_score:
 		clock_label.text = "GOLDEN %s" % _format_clock(clock_sec)
@@ -1263,21 +1333,21 @@ func _update_hud() -> void:
 	ground_hud.visible = ground_ctrl.active and match_state == "playing"
 	if ground_ctrl.active:
 		ground_pos_label.text = GroundController.get_position_label(ground_ctrl.position_id)
-		ground_top_label.text = "ARRIBA: %s" % ("BLANCO" if ground_ctrl.top_id == 1 else "AZUL")
 		var half_g: float = GROUND_TRACK_W * 0.5
-		var mag_g: float = clampf(absf(ground_ctrl.control_progress), 0.0, 1.0)
+		var p1_adv: float = ground_ctrl.control_progress if ground_ctrl.top_id == 1 else -ground_ctrl.control_progress
+		var mag_g: float = clampf(absf(p1_adv), 0.0, 1.0)
 		var gw: float = maxf(2.0, mag_g * half_g)
 		ground_fill.size.x = gw
-		if ground_ctrl.control_progress >= 0.0:
-			ground_fill.position.x = half_g
-			ground_fill.color = Color("f0c45d")
-		else:
+		if p1_adv >= 0.0:
 			ground_fill.position.x = half_g - gw
-			ground_fill.color = Color("5ad1eb")
+			ground_fill.color = Color("f2ede0")
+		else:
+			ground_fill.position.x = half_g
+			ground_fill.color = Color("4b84db")
 
 
 func _format_waza_pips(count: int) -> String:
-	return "Waza-ari: %s %s" % ["●" if count >= 1 else "○", "●" if count >= 2 else "○"]
+	return "%s %s" % ["●" if count >= 1 else "○", "●" if count >= 2 else "○"]
 
 
 func _apply_kuzushi_bar(fill: ColorRect, val: float, dir_sign: float) -> void:
@@ -1379,32 +1449,166 @@ func _draw_overlay() -> void:
 	_draw_out_warning(p2, _p2_out_timer)
 
 
-func _draw_ground_combat() -> void:
+func _compute_ground_targets() -> Dictionary:
 	var ox: float = ground_ctrl.origin_x
-	var s: float = sin(ground_ctrl.struggle_phase * 5.2) * (2.5 + absf(ground_ctrl.control_progress) * 4.0)
-	var shift_x: float = ground_ctrl.control_progress * 6.0
+	var prog: float = ground_ctrl.control_progress
+	var t_phase: float = ground_ctrl.struggle_phase
 	var top_id: int = ground_ctrl.top_id
 	var bot_id: int = ground_ctrl.bottom_id
+	var top_fat: float = 1.0 - clampf(ground_ctrl.get_stamina(top_id) / 100.0, 0.0, 1.0)
+	var bot_fat: float = 1.0 - clampf(ground_ctrl.get_stamina(bot_id) / 100.0, 0.0, 1.0)
+	var breath_top: float = sin(t_phase * lerpf(2.8, 6.2, top_fat)) * lerpf(1.2, 4.4, top_fat)
+	var breath_bot: float = sin(t_phase * lerpf(2.8, 6.2, bot_fat) + 1.1) * lerpf(1.0, 3.8, bot_fat)
 
-	# Soft wide contact shadow beneath grounded fighters
+	var top_dx: float = ground_ctrl.top_move_x * 14.0 + prog * 7.0
+	var bot_dx: float = ground_ctrl.bottom_move_x * 14.0
+	var press_drop: float = 9.0 if ground_ctrl.top_pressuring else 0.0
+	var pass_pulse: float = sin(ground_ctrl.top_transition_ratio * PI) if ground_ctrl.top_transition_ratio > 0.0 else 0.0
+	var sweep_pulse: float = sin(ground_ctrl.bottom_transition_ratio * PI) if ground_ctrl.bottom_transition_ratio > 0.0 else 0.0
+	var frame_ext: float = 14.0 if ground_ctrl.bottom_framing else 0.0
+	var arc_y: float = -sin(_ground_arc_lift * PI * 0.5) * 18.0 if _ground_arc_lift > 0.01 else 0.0
+
+	var bot_pose: Dictionary
+	var top_pose: Dictionary
+	if ground_ctrl.position_id == GroundController.POS_CLOSED_GUARD:
+		bot_pose = {
+			"hip": Vector2(ox - 20.0 + bot_dx, -13.0 - sweep_pulse * 18.0 + arc_y * 0.6),
+			"shoulder": Vector2(ox - 76.0 + bot_dx, -15.0 + breath_bot * 0.6 - sweep_pulse * 5.0),
+			"head": Vector2(ox - 94.0 + bot_dx, -18.0 + breath_bot * 0.8),
+			"hand_f": Vector2(ox - 12.0 + bot_dx + frame_ext, -44.0 - frame_ext * 0.8 - sweep_pulse * 12.0 + breath_bot),
+			"hand_b": Vector2(ox - 26.0 + bot_dx + frame_ext * 0.8, -34.0 - frame_ext * 0.6 + breath_bot),
+			"foot_f": Vector2(ox + 32.0 - (10.0 if ground_ctrl.bottom_framing else 0.0), -42.0 - sweep_pulse * 14.0),
+			"foot_b": Vector2(ox + 22.0 - (8.0 if ground_ctrl.bottom_framing else 0.0), -32.0 - sweep_pulse * 10.0),
+			"elbow_bend": 1.0,
+			"knee_bend": 1.0,
+		}
+		top_pose = {
+			"hip": Vector2(ox + 26.0 + top_dx - pass_pulse * 14.0, -26.0 + press_drop * 0.6 + arc_y),
+			"shoulder": Vector2(ox + 20.0 + top_dx - pass_pulse * 22.0, -76.0 + press_drop + breath_top),
+			"head": Vector2(ox + 16.0 + top_dx - pass_pulse * 26.0, -94.0 + press_drop + breath_top * 1.2),
+			"hand_f": Vector2(ox - 16.0 + top_dx * 0.5 - pass_pulse * 16.0, -24.0 + press_drop * 0.6 + breath_top * 0.5),
+			"hand_b": Vector2(ox - 30.0 + top_dx * 0.5 - pass_pulse * 12.0, -20.0 + press_drop * 0.5),
+			"foot_f": Vector2(ox + 68.0 - pass_pulse * 22.0, -6.0 - pass_pulse * 14.0),
+			"foot_b": Vector2(ox + 58.0, -5.0),
+			"elbow_bend": -1.0,
+			"knee_bend": -1.0,
+		}
+	elif ground_ctrl.position_id == GroundController.POS_SIDE_CONTROL:
+		bot_pose = {
+			"hip": Vector2(ox - 8.0 + bot_dx, -13.0 - sweep_pulse * 16.0 + arc_y * 0.5),
+			"shoulder": Vector2(ox - 62.0 + bot_dx, -15.0 + breath_bot * 0.6),
+			"head": Vector2(ox - 80.0 + bot_dx, -17.0 + breath_bot * 0.7),
+			"hand_f": Vector2(ox - 30.0 + bot_dx + frame_ext * 0.6, -38.0 - frame_ext * 0.7 - sweep_pulse * 10.0),
+			"hand_b": Vector2(ox - 46.0 + bot_dx + frame_ext * 0.5, -34.0 - frame_ext * 0.5),
+			"foot_f": Vector2(ox + 42.0 - (14.0 if ground_ctrl.bottom_framing else 0.0), -10.0 - sweep_pulse * 12.0),
+			"foot_b": Vector2(ox + 32.0 - (10.0 if ground_ctrl.bottom_framing else 0.0), -16.0 - sweep_pulse * 8.0),
+			"elbow_bend": 1.0,
+			"knee_bend": 1.0,
+		}
+		top_pose = {
+			"hip": Vector2(ox - 14.0 + top_dx - pass_pulse * 10.0, -42.0 + press_drop * 0.7 + arc_y),
+			"shoulder": Vector2(ox - 54.0 + top_dx - pass_pulse * 12.0, -40.0 + press_drop + breath_top),
+			"head": Vector2(ox - 70.0 + top_dx - pass_pulse * 14.0, -48.0 + press_drop + breath_top * 1.1),
+			"hand_f": Vector2(ox - 60.0 + top_dx * 0.4, -16.0 + press_drop * 0.3),
+			"hand_b": Vector2(ox - 20.0 + top_dx * 0.4, -16.0 + press_drop * 0.3),
+			"foot_f": Vector2(ox + 30.0 - pass_pulse * 26.0, -8.0 - pass_pulse * 18.0),
+			"foot_b": Vector2(ox + 18.0, -7.0),
+			"elbow_bend": -1.0,
+			"knee_bend": 1.0,
+		}
+	elif ground_ctrl.position_id == GroundController.POS_MOUNT:
+		bot_pose = {
+			"hip": Vector2(ox - 6.0 + bot_dx, -13.0 - sweep_pulse * 18.0 + arc_y * 0.5),
+			"shoulder": Vector2(ox - 62.0 + bot_dx, -15.0 + breath_bot * 0.6),
+			"head": Vector2(ox - 80.0 + bot_dx, -17.0 + breath_bot * 0.7),
+			"hand_f": Vector2(ox - 40.0 + bot_dx + frame_ext * 0.5, -44.0 - frame_ext * 0.7 - sweep_pulse * 10.0),
+			"hand_b": Vector2(ox - 54.0 + bot_dx + frame_ext * 0.4, -40.0 - frame_ext * 0.5),
+			"foot_f": Vector2(ox + 44.0 - (12.0 if ground_ctrl.bottom_framing else 0.0), -10.0 - sweep_pulse * 10.0),
+			"foot_b": Vector2(ox + 34.0 - (10.0 if ground_ctrl.bottom_framing else 0.0), -22.0 - sweep_pulse * 8.0),
+			"elbow_bend": 1.0,
+			"knee_bend": 1.0,
+		}
+		top_pose = {
+			"hip": Vector2(ox - 26.0 + top_dx + pass_pulse * 16.0, -38.0 + press_drop * 0.6 + arc_y),
+			"shoulder": Vector2(ox - 24.0 + top_dx + pass_pulse * 18.0, -86.0 + press_drop + breath_top),
+			"head": Vector2(ox - 26.0 + top_dx + pass_pulse * 20.0, -104.0 + press_drop + breath_top * 1.2),
+			"hand_f": Vector2(ox - 54.0 + top_dx * 0.5, -24.0 + press_drop * 0.6),
+			"hand_b": Vector2(ox - 44.0 + top_dx * 0.5, -18.0 + press_drop * 0.5),
+			"foot_f": Vector2(ox + 12.0 + pass_pulse * 18.0, -8.0 - pass_pulse * 14.0),
+			"foot_b": Vector2(ox - 6.0, -8.0),
+			"elbow_bend": -1.0,
+			"knee_bend": -1.0,
+		}
+	else:
+		bot_pose = {
+			"hip": Vector2(ox + 12.0 + bot_dx, -16.0 - sweep_pulse * 14.0 + arc_y * 0.4),
+			"shoulder": Vector2(ox + 26.0 + bot_dx, -56.0 + breath_bot * 0.7),
+			"head": Vector2(ox + 30.0 + bot_dx, -74.0 + breath_bot),
+			"hand_f": Vector2(ox + 24.0 + bot_dx, -64.0 - frame_ext * 0.4),
+			"hand_b": Vector2(ox + 18.0 + bot_dx, -54.0),
+			"foot_f": Vector2(ox + 60.0, -10.0),
+			"foot_b": Vector2(ox + 50.0, -16.0),
+			"elbow_bend": 1.0,
+			"knee_bend": 1.0,
+		}
+		top_pose = {
+			"hip": Vector2(ox - 16.0 + top_dx, -22.0 + press_drop * 0.4 + arc_y),
+			"shoulder": Vector2(ox - 4.0 + top_dx, -64.0 + press_drop * 0.5 + breath_top),
+			"head": Vector2(ox + 2.0 + top_dx, -82.0 + press_drop * 0.5 + breath_top * 1.1),
+			"hand_f": Vector2(ox + 28.0 + top_dx * 0.5, -66.0 + breath_top * 0.6),
+			"hand_b": Vector2(ox + 24.0 + top_dx * 0.5, -46.0),
+			"foot_f": Vector2(ox + 40.0, -28.0),
+			"foot_b": Vector2(ox + 32.0, -20.0),
+			"elbow_bend": 1.0,
+			"knee_bend": -1.0,
+		}
+	return {top_id: top_pose, bot_id: bot_pose}
+
+
+func _lerp_pose(cur: Dictionary, target: Dictionary, alpha: float) -> void:
+	for k: String in ["hip", "shoulder", "head", "hand_f", "hand_b", "foot_f", "foot_b"]:
+		cur[k] = Vector2(cur[k]).lerp(Vector2(target[k]), alpha)
+	cur["elbow_bend"] = lerpf(float(cur["elbow_bend"]), float(target["elbow_bend"]), alpha)
+	cur["knee_bend"] = lerpf(float(cur["knee_bend"]), float(target["knee_bend"]), alpha)
+
+
+func _update_ground_poses(dt: float) -> void:
+	if not ground_ctrl.active or dt <= 0.0:
+		return
+	_ground_arc_lift = maxf(0.0, _ground_arc_lift - dt * 3.0)
+	var targets: Dictionary = _compute_ground_targets()
+	if _ground_pose.size() < 2:
+		_ground_pose = {
+			1: (targets[1] as Dictionary).duplicate(true),
+			2: (targets[2] as Dictionary).duplicate(true),
+		}
+		return
+	var alpha: float = 1.0 - exp(-10.5 * dt)
+	_lerp_pose(_ground_pose[1], targets[1], alpha)
+	_lerp_pose(_ground_pose[2], targets[2], alpha)
+
+
+func _draw_ground_combat() -> void:
+	if _ground_pose.size() < 2:
+		return
+	var ox: float = ground_ctrl.origin_x
 	var pts := PackedVector2Array()
 	for i in range(20):
 		var a: float = TAU * float(i) / 20.0
 		pts.append(Vector2(ox + cos(a) * 92.0, 4.0 + sin(a) * 8.0))
 	grip_overlay.draw_colored_polygon(pts, Color(0.12, 0.09, 0.07, 0.30))
 
-	if ground_ctrl.position_id == GroundController.POS_CLOSED_GUARD:
-		_draw_ground_fighter(Vector2(ox - 20.0, -13.0), Vector2(ox - 76.0, -15.0), Vector2(ox - 94.0, -18.0), Vector2(ox - 12.0, -44.0 + s), Vector2(ox - 26.0, -34.0), Vector2(ox + 32.0, -42.0), Vector2(ox + 22.0, -32.0), bot_id, 1.0, 1.0)
-		_draw_ground_fighter(Vector2(ox + 26.0 + shift_x, -26.0), Vector2(ox + 20.0 + shift_x, -76.0), Vector2(ox + 16.0 + shift_x, -94.0), Vector2(ox - 16.0, -24.0 + s), Vector2(ox - 30.0, -20.0), Vector2(ox + 68.0, -6.0), Vector2(ox + 58.0, -5.0), top_id, -1.0, -1.0)
-	elif ground_ctrl.position_id == GroundController.POS_SIDE_CONTROL:
-		_draw_ground_fighter(Vector2(ox - 8.0, -13.0), Vector2(ox - 62.0, -15.0), Vector2(ox - 80.0, -17.0), Vector2(ox - 30.0, -38.0 + s), Vector2(ox - 46.0, -34.0), Vector2(ox + 42.0, -10.0), Vector2(ox + 32.0, -16.0), bot_id, 1.0, 1.0)
-		_draw_ground_fighter(Vector2(ox - 14.0 + shift_x, -42.0), Vector2(ox - 54.0 + shift_x, -40.0), Vector2(ox - 70.0 + shift_x, -48.0), Vector2(ox - 60.0, -16.0), Vector2(ox - 20.0, -16.0 + s * 0.5), Vector2(ox + 30.0, -8.0), Vector2(ox + 18.0, -7.0), top_id, -1.0, 1.0)
-	elif ground_ctrl.position_id == GroundController.POS_MOUNT:
-		_draw_ground_fighter(Vector2(ox - 6.0, -13.0), Vector2(ox - 62.0, -15.0), Vector2(ox - 80.0, -17.0), Vector2(ox - 40.0, -44.0 + s), Vector2(ox - 54.0, -40.0), Vector2(ox + 44.0, -10.0), Vector2(ox + 34.0, -22.0), bot_id, 1.0, 1.0)
-		_draw_ground_fighter(Vector2(ox - 26.0 + shift_x, -38.0), Vector2(ox - 24.0 + shift_x, -86.0), Vector2(ox - 26.0 + shift_x, -104.0), Vector2(ox - 54.0, -24.0 + s), Vector2(ox - 44.0, -18.0), Vector2(ox + 12.0, -8.0), Vector2(ox - 6.0, -8.0), top_id, -1.0, -1.0)
-	else:
-		_draw_ground_fighter(Vector2(ox + 12.0, -16.0), Vector2(ox + 26.0, -56.0), Vector2(ox + 30.0, -74.0), Vector2(ox + 24.0, -64.0 + s), Vector2(ox + 18.0, -54.0), Vector2(ox + 60.0, -10.0), Vector2(ox + 50.0, -16.0), bot_id, 1.0, 1.0)
-		_draw_ground_fighter(Vector2(ox - 16.0 + shift_x, -22.0), Vector2(ox - 4.0 + shift_x, -64.0), Vector2(ox + 2.0 + shift_x, -82.0), Vector2(ox + 28.0, -66.0 + s), Vector2(ox + 24.0, -46.0), Vector2(ox + 40.0, -28.0), Vector2(ox + 32.0, -20.0), top_id, 1.0, -1.0)
+	# Draw bottom fighter first so top fighter layers cleanly above
+	for pid: int in [ground_ctrl.bottom_id, ground_ctrl.top_id]:
+		var pose: Dictionary = _ground_pose[pid]
+		var eb: float = -1.0 if float(pose["elbow_bend"]) < 0.0 else 1.0
+		var kb: float = -1.0 if float(pose["knee_bend"]) < 0.0 else 1.0
+		_draw_ground_fighter(
+			pose["hip"], pose["shoulder"], pose["head"],
+			pose["hand_f"], pose["hand_b"],
+			pose["foot_f"], pose["foot_b"],
+			pid, eb, kb
+		)
 
 	if ground_ctrl.frame_flash > 0.0:
 		grip_overlay.draw_arc(Vector2(ox - 20.0, -34.0), 46.0, -PI, 0.0, 22, Color("72c79a", ground_ctrl.frame_flash * 2.2), 4.2)
@@ -1519,6 +1723,18 @@ func _draw_vfx() -> void:
 		var rad: float = lerpf(float(rg["r0"]), float(rg["r1"]), 1.0 - pow(1.0 - t_r, 2.2))
 		grip_overlay.draw_arc(rg["pos"], rad, 0.0, TAU, 32, col_r, lerpf(4.5, 1.2, t_r))
 
+	var font: Font = ThemeDB.fallback_font
+	for co: Dictionary in _vfx_callouts:
+		var t_c: float = clampf(float(co["life"]) / maxf(float(co["max_life"]), 0.001), 0.0, 1.0)
+		var col_c: Color = co["color"]
+		col_c.a = 1.0 - pow(t_c, 1.8)
+		var txt: String = str(co["text"])
+		var pos_c: Vector2 = co["pos"]
+		var sz: Vector2 = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+		var draw_pos: Vector2 = pos_c - Vector2(sz.x * 0.5, 0.0)
+		grip_overlay.draw_string_outline(font, draw_pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color(0.09, 0.07, 0.05, col_c.a * 0.92))
+		grip_overlay.draw_string(font, draw_pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col_c)
+
 
 func _draw_grip_link(attacker: Judoka, defender: Judoka) -> void:
 	if not attacker.is_gripping:
@@ -1553,7 +1769,7 @@ func _draw_shoot_ring(j: Judoka) -> void:
 	grip_overlay.draw_arc(center, 34.0 + (1.0 - ratio) * 18.0, -PI * 0.5, -PI * 0.5 + TAU * ratio, 24, col, 4.0)
 
 
-func _draw_kuzushi_hint(j: Judoka, attacker: Judoka) -> void:
+func _draw_kuzushi_hint(j: Judoka, _attacker: Judoka) -> void:
 	var mag: float = absf(j.kuzushi)
 	if mag < 0.28:
 		return
@@ -1564,14 +1780,6 @@ func _draw_kuzushi_hint(j: Judoka, attacker: Judoka) -> void:
 	grip_overlay.draw_line(base, tip, col, 3.0)
 	grip_overlay.draw_line(tip, tip + Vector2(-dir_x * 6.0, -5.0), col, 2.4)
 	grip_overlay.draw_line(tip, tip + Vector2(-dir_x * 6.0, 5.0), col, 2.4)
-
-	if attacker != null and attacker.is_gripping and mag >= 0.35 and round_active:
-		var tag: String = "SEOI" if j.kuzushi >= 0.35 else "OSOTO"
-		var tag_col: Color = Color("f0c45d") if tag == "SEOI" else Color("e06b4f")
-		var font: Font = ThemeDB.fallback_font
-		var text_pos: Vector2 = base + Vector2(-18.0, -10.0)
-		grip_overlay.draw_string_outline(font, text_pos, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color("1d1611"))
-		grip_overlay.draw_string(font, text_pos, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, tag_col)
 
 
 func _draw_out_warning(j: Judoka, timer_val: float) -> void:

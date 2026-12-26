@@ -201,6 +201,19 @@ func _run_checks() -> void:
 	var dl_auto_pts: int = main.p1_points
 	_assert(dl_auto_pts >= 2, "Double Leg did not score +2 automatically (got %d)" % dl_auto_pts)
 	_assert(main.ground_ctrl.active and main.ground_ctrl.position_id == GroundController.POS_CLOSED_GUARD and main.ground_ctrl.top_id == 1, "Did not transition to closed_guard with P1 on top")
+	_assert(not main.controls_bar.visible, "ControlsBar should start hidden during combat")
+
+	# Verify continuous _ground_pose interpolation (no snap, no NaN over 30 frames)
+	var pose_start_hip: Vector2 = Vector2(main._ground_pose[1]["hip"])
+	var max_step_jump: float = 0.0
+	var prev_hip: Vector2 = pose_start_hip
+	for _i in range(30):
+		main._update_ground_poses(1.0 / 60.0)
+		var cur_hip: Vector2 = Vector2(main._ground_pose[1]["hip"])
+		_assert(is_finite(cur_hip.x) and is_finite(cur_hip.y), "Ground pose NaN during interpolation")
+		max_step_jump = maxf(max_step_jump, cur_hip.distance_to(prev_hip))
+		prev_hip = cur_hip
+	_assert(pose_start_hip.distance_to(prev_hip) > 1.0 and max_step_jump < 35.0, "Ground pose interpolation did not move smoothly: delta=%.2f max_step=%.2f" % [pose_start_hip.distance_to(prev_hip), max_step_jump])
 
 	# (3) Full Ne-waza progression: closed_guard -> side_control (+3) -> mount (+4) -> back_control (+4)
 	main.ground_ctrl.frame_blocked.connect(_on_frame_blocked)
@@ -251,22 +264,30 @@ func _run_checks() -> void:
 
 	# (5) Framing block & Sweep from closed_guard (+2 pts & top_id swap)
 	gc.start(1, 0.0, "nogi", 100.0, 100.0)
+	main.banner_label.visible = false
 	_frame_count = 0
+	main._vfx_callouts.clear()
 	gc.set_player_input(2, 0.0, 0.9, false, false, false, false)
 	gc.set_player_input(1, 0.0, 0.0, false, true, false, false)
 	for _i in range(30):
 		gc.step(1.0 / 60.0)
 	_assert(_frame_count == 1 and gc.position_id == GroundController.POS_CLOSED_GUARD, "Framing did not block pass")
+	_assert(main._vfx_callouts.size() >= 1 and not main.banner_label.visible, "FRAME! should spawn floating callout without giant banner")
 
 	_sweep_count = 0
 	var p2_pts_before_sweep: int = main.p2_points
+	var hip_pre_sweep: Vector2 = Vector2(main._ground_pose[1]["hip"])
 	gc.set_player_input(2, 0.0, 0.0, false, true, false, false)
 	for _i in range(30):
 		gc.step(1.0 / 60.0)
+		main._update_ground_poses(1.0 / 60.0)
 	gc.p2_stamina = 100.0
 	gc.set_player_input(2, 0.0, 0.0, false, true, false, false)
 	for _i in range(30):
 		gc.step(1.0 / 60.0)
+		main._update_ground_poses(1.0 / 60.0)
+	var hip_post_sweep: Vector2 = Vector2(main._ground_pose[1]["hip"])
+	_assert(is_finite(hip_post_sweep.x) and hip_post_sweep.distance_to(hip_pre_sweep) > 5.0, "Sweep pose did not interpolate smoothly")
 	_assert(_sweep_count == 1 and gc.top_id == 2 and gc.position_id == GroundController.POS_SIDE_CONTROL, "Sweep did not invert top/bottom to side_control")
 	_assert(main.p2_points == p2_pts_before_sweep + 2 and int(main.stats["p2_sweep"]) == 1, "Sweep did not award +2 pts/stat")
 
@@ -290,8 +311,10 @@ func _run_checks() -> void:
 	await physics_frame
 	_assert(not gc.active and main.joints_root.get_child_count() == 0, "Stalling mate did not return cleanly to standing")
 
-	# (7) Sprawl & Sub Only draw/win + Golden Score + Pause checks
+	# (7) Sprawl (callout without giant banner) & Sub Only draw/win + Pause checks
 	main.start_match(false, 1, "grappling", "nogi")
+	main.banner_label.visible = false
+	main._vfx_callouts.clear()
 	_sprawl_count = 0
 	main.p1.sprawl_executed.connect(_on_sprawl)
 	await _walk_until_close(main, 145.0)
@@ -303,6 +326,7 @@ func _run_checks() -> void:
 		await physics_frame
 	Input.action_release("p2_down")
 	_assert(_sprawl_count >= 1, "Sprawl did not trigger")
+	_assert(main._vfx_callouts.size() >= 1 and not main.banner_label.visible, "SPRAWL! should spawn floating callout without giant banner")
 
 	main.start_match(false, 1, "sub_only", "nogi")
 	main.clock_sec = 0.0
@@ -319,8 +343,8 @@ func _run_checks() -> void:
 	_assert(not paused and is_equal_approx(Engine.time_scale, 1.0) and main.match_state == "title", "Pause/title cleanup failed")
 
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) DL_AUTO_PTS=%d NW_PROG=%d FRAME=%d SWEEP=%d SUB_HOOKS=2 SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, dl_auto_pts, nw_prog_delta, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d FRAME=%d SWEEP=%d SUB_HOOKS=2 SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, max_step_jump, dl_auto_pts, nw_prog_delta, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count]
 	)
 
 	main.queue_free()
