@@ -433,6 +433,82 @@ theme_override_colors/font_color = Color(0.96, 0.93, 0.86, 1)
 theme_override_colors/font_outline_color = Color(0.14, 0.1, 0.07, 1)
 theme_override_constants/outline_size = 4
 
+[node name="GroundHUD" type="PanelContainer" parent="HUD"]
+visible = false
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -205.0
+offset_top = 122.0
+offset_right = 205.0
+offset_bottom = 206.0
+grow_horizontal = 2
+theme_override_styles/panel = SubResource("SB_panel")
+
+[node name="VBox" type="VBoxContainer" parent="HUD/GroundHUD"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="HeaderRow" type="HBoxContainer" parent="HUD/GroundHUD/VBox"]
+layout_mode = 2
+
+[node name="PosLabel" type="Label" parent="HUD/GroundHUD/VBox/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "GUARDIA CERRADA"
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.95, 0.78, 0.36, 1)
+
+[node name="TopLabel" type="Label" parent="HUD/GroundHUD/VBox/HeaderRow"]
+layout_mode = 2
+text = "ARRIBA: BLANCO"
+theme_override_font_sizes/font_size = 11
+theme_override_colors/font_color = Color(0.92, 0.88, 0.78, 0.9)
+
+[node name="CueRow" type="HBoxContainer" parent="HUD/GroundHUD/VBox"]
+layout_mode = 2
+
+[node name="EscCue" type="Label" parent="HUD/GroundHUD/VBox/CueRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "← ESCAPE / BARRIDO"
+theme_override_font_sizes/font_size = 10
+theme_override_colors/font_color = Color(0.45, 0.8, 0.9, 0.95)
+
+[node name="AdvCue" type="Label" parent="HUD/GroundHUD/VBox/CueRow"]
+layout_mode = 2
+horizontal_alignment = 2
+text = "PASAR / AVANZAR →"
+theme_override_font_sizes/font_size = 10
+theme_override_colors/font_color = Color(0.92, 0.72, 0.34, 0.95)
+
+[node name="Track" type="ColorRect" parent="HUD/GroundHUD/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(360, 10)
+color = Color(0.22, 0.19, 0.15, 0.92)
+
+[node name="CenterMark" type="ColorRect" parent="HUD/GroundHUD/VBox/Track"]
+layout_mode = 0
+offset_left = 179.0
+offset_right = 181.0
+offset_bottom = 10.0
+color = Color(0.96, 0.94, 0.89, 0.9)
+
+[node name="Fill" type="ColorRect" parent="HUD/GroundHUD/VBox/Track"]
+layout_mode = 0
+offset_left = 180.0
+offset_top = 1.0
+offset_right = 182.0
+offset_bottom = 9.0
+color = Color(0.92, 0.72, 0.34, 1)
+
+[node name="ActionsHint" type="Label" parent="HUD/GroundHUD/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "K/I Pasar·Barrer · J/U Presión · S/↓ Framing · L/O Sumisión · H/P Pararse"
+theme_override_font_sizes/font_size = 10
+theme_override_colors/font_color = Color(0.92, 0.88, 0.78, 0.82)
+
 [node name="ControlsBar" type="PanelContainer" parent="HUD"]
 anchors_preset = 12
 anchor_top = 1.0

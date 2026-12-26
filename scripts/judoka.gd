@@ -503,6 +503,7 @@ func _physics_process(delta: float) -> void:
 	_update_downed_and_getup(delta)
 	_apply_balance_pd(delta)
 	_enforce_safety_limits()
+	_check_ground_slam()
 
 	last_torso_vel = torso.linear_velocity
 	last_head_vel = head.linear_velocity
@@ -1166,6 +1167,20 @@ func _guard_joint_anchor(limb: RigidBody2D, torso_local: Vector2, limb_local: Ve
 	var xf := Transform2D(limb.global_rotation, target_origin)
 	PhysicsServer2D.body_set_state(limb.get_rid(), PhysicsServer2D.BODY_STATE_TRANSFORM, xf)
 	limb.linear_velocity = limb.linear_velocity.lerp(torso.linear_velocity, 0.75)
+
+
+func _check_ground_slam() -> void:
+	if round_ended or age_timer < 0.45 or impact_debounce > 0.0 or thrown_timer <= 0.0 or thrown_power < 0.55:
+		return
+	var is_low: bool = torso.global_position.y >= -46.0
+	var is_down_angle: bool = absf(get_back_dot()) >= 0.40 or absf(torso.rotation) >= 0.80
+	if not (is_low and is_down_angle):
+		return
+	var speed: float = maxf(absf(last_torso_vel.y), last_torso_vel.length() * 0.65)
+	if speed < 105.0 and absf(torso.rotation) < 0.85:
+		return
+	impact_debounce = 0.55
+	impact_reported.emit(judoka_id, maxf(speed, 120.0), get_back_dot(), "torso_slam")
 
 
 func _on_torso_body_entered(body: Node) -> void:

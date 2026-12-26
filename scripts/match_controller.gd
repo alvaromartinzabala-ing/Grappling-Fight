@@ -17,6 +17,7 @@ const TAKEDOWN_RESET_REAL_SEC: float = 1.6
 const MATE_RESET_REAL_SEC: float = 1.15
 const KUZUSHI_TRACK_W: float = 276.0
 const STAMINA_TRACK_W: float = 214.0
+const GROUND_TRACK_W: float = 360.0
 const MAX_DUST_PARTICLES: int = 48
 
 const PTS_TAKEDOWN: int = 2
@@ -49,6 +50,11 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var banner_label: Label = $HUD/BannerLabel
 @onready var sub_banner_label: Label = $HUD/SubBannerLabel
 
+@onready var ground_hud: Control = $HUD/GroundHUD
+@onready var ground_pos_label: Label = $HUD/GroundHUD/VBox/HeaderRow/PosLabel
+@onready var ground_top_label: Label = $HUD/GroundHUD/VBox/HeaderRow/TopLabel
+@onready var ground_fill: ColorRect = $HUD/GroundHUD/VBox/Track/Fill
+
 @onready var title_overlay: Control = $HUD/TitleOverlay
 @onready var btn_rule_judo: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow/RuleJudo
 @onready var btn_rule_sub: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow/RuleSubOnly
@@ -80,6 +86,7 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 var p1: Judoka
 var p2: Judoka
 var ai: AiSparring = AiSparring.new()
+var ground_ctrl: GroundController = GroundController.new()
 
 var match_state: String = "title"
 var ruleset_mode: String = "judo"
@@ -106,6 +113,8 @@ var stats: Dictionary = {
 	"p1_bogyo": 0, "p2_bogyo": 0,
 	"p1_kaeshi": 0, "p2_kaeshi": 0,
 	"p1_sprawl": 0, "p2_sprawl": 0,
+	"p1_pass": 0, "p2_pass": 0,
+	"p1_sweep": 0, "p2_sweep": 0,
 }
 
 var _p1_out_timer: float = 0.0
@@ -166,9 +175,20 @@ func _ready() -> void:
 	_wire_ui()
 	backdrop.draw.connect(_draw_dojo)
 	grip_overlay.draw.connect(_draw_overlay)
+	_wire_ground_signals()
 	ai.set_difficulty(ai_difficulty)
 	return_to_title()
 	backdrop.queue_redraw()
+
+
+func _wire_ground_signals() -> void:
+	ground_ctrl.position_changed.connect(_on_ground_position_changed)
+	ground_ctrl.frame_blocked.connect(_on_ground_frame_blocked)
+	ground_ctrl.sweep_completed.connect(_on_ground_sweep)
+	ground_ctrl.escape_completed.connect(_on_ground_escape)
+	ground_ctrl.submission_window_triggered.connect(_on_submission_window)
+	ground_ctrl.stand_up_requested.connect(_on_ground_stand_up)
+	ground_ctrl.stalling_mate.connect(_on_ground_stalling_mate)
 
 
 func _exit_tree() -> void:
@@ -284,6 +304,8 @@ func _reset_stats() -> void:
 		"p1_bogyo": 0, "p2_bogyo": 0,
 		"p1_kaeshi": 0, "p2_kaeshi": 0,
 		"p1_sprawl": 0, "p2_sprawl": 0,
+		"p1_pass": 0, "p2_pass": 0,
+		"p1_sweep": 0, "p2_sweep": 0,
 	}
 
 
@@ -339,6 +361,8 @@ func return_to_title() -> void:
 	draw_result = false
 	round_active = false
 	match_state = "title"
+	ground_ctrl.stop()
+	ground_hud.visible = false
 	_vfx_particles.clear()
 	_vfx_rings.clear()
 	_destroy_judokas()
@@ -595,32 +619,60 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if round_active:
-		var p1_x: float = Input.get_axis("p1_left", "p1_right")
-		var p1_y: float = Input.get_axis("p1_up", "p1_down")
-		p1.set_input(
-			p1_x,
-			p1_y,
-			Input.is_action_just_pressed("p1_grab"),
-			Input.is_action_just_pressed("p1_seoi"),
-			Input.is_action_just_pressed("p1_osoto"),
-			Input.is_action_just_pressed("p1_shoot")
-		)
-
-		if vs_ai:
-			ai.update_controls(p2, p1, delta)
+		if ground_ctrl.active:
+			_process_ground_physics(delta)
 		else:
-			var p2_x: float = Input.get_axis("p2_left", "p2_right")
-			var p2_y: float = Input.get_axis("p2_up", "p2_down")
-			p2.set_input(
-				p2_x,
-				p2_y,
-				Input.is_action_just_pressed("p2_grab"),
-				Input.is_action_just_pressed("p2_seoi"),
-				Input.is_action_just_pressed("p2_osoto"),
-				Input.is_action_just_pressed("p2_shoot")
+			var p1_x: float = Input.get_axis("p1_left", "p1_right")
+			var p1_y: float = Input.get_axis("p1_up", "p1_down")
+			p1.set_input(
+				p1_x,
+				p1_y,
+				Input.is_action_just_pressed("p1_grab"),
+				Input.is_action_just_pressed("p1_seoi"),
+				Input.is_action_just_pressed("p1_osoto"),
+				Input.is_action_just_pressed("p1_shoot")
 			)
 
-		_check_out_of_bounds(delta)
+			if vs_ai:
+				ai.update_controls(p2, p1, delta)
+			else:
+				var p2_x: float = Input.get_axis("p2_left", "p2_right")
+				var p2_y: float = Input.get_axis("p2_up", "p2_down")
+				p2.set_input(
+					p2_x,
+					p2_y,
+					Input.is_action_just_pressed("p2_grab"),
+					Input.is_action_just_pressed("p2_seoi"),
+					Input.is_action_just_pressed("p2_osoto"),
+					Input.is_action_just_pressed("p2_shoot")
+				)
+
+			_check_out_of_bounds(delta)
+
+
+func _process_ground_physics(delta: float) -> void:
+	ground_ctrl.set_player_input(
+		1,
+		Input.get_axis("p1_left", "p1_right"),
+		Input.get_axis("p1_up", "p1_down"),
+		Input.is_action_pressed("p1_grab"),
+		Input.is_action_just_pressed("p1_seoi"),
+		Input.is_action_just_pressed("p1_osoto"),
+		Input.is_action_just_pressed("p1_shoot")
+	)
+	if vs_ai:
+		ai.update_ground_controls(2, ground_ctrl, delta)
+	else:
+		ground_ctrl.set_player_input(
+			2,
+			Input.get_axis("p2_left", "p2_right"),
+			Input.get_axis("p2_up", "p2_down"),
+			Input.is_action_pressed("p2_grab"),
+			Input.is_action_just_pressed("p2_seoi"),
+			Input.is_action_just_pressed("p2_osoto"),
+			Input.is_action_just_pressed("p2_shoot")
+		)
+	ground_ctrl.step(delta)
 
 
 func _check_out_of_bounds(delta: float) -> void:
@@ -790,54 +842,152 @@ func _on_judoka_impact(judoka_id: int, impact_speed: float, back_dot: float, _bo
 	var fallen: Judoka = p1 if judoka_id == 1 else p2
 	if fallen != null:
 		_spawn_dust(Vector2(fallen.torso.global_position.x, -2.0), int(round(lerpf(4.0, 12.0, intensity))), lerpf(0.5, 1.35, intensity), lerpf(0.8, 1.35, intensity))
-	if not round_active:
+	if not round_active or ground_ctrl.active:
 		return
 	if fallen == null or not fallen.can_score_from_fall():
+		return
+
+	var winner_id: int = 2 if judoka_id == 1 else 1
+	if ruleset_mode == "grappling" or ruleset_mode == "sub_only":
+		var valid_takedown: bool = impact_speed >= 95.0 and (absf(back_dot) >= 0.22 or absf(fallen.torso.rotation) >= 0.85)
+		if not valid_takedown:
+			return
+		var fall_x: float = fallen.torso.global_position.x
+		if ruleset_mode == "grappling":
+			award_grappling_points(winner_id, PTS_TAKEDOWN, "Takedown", true)
+			if match_state == "playing":
+				_enter_ground_combat(winner_id, fall_x)
+		else:
+			_trigger_hitstop(false)
+			sound_fx.play_signal("waza_ari")
+			var sub_txt: String = _last_technique_name if _last_technique_name != "" else "Ne-waza"
+			_show_banner("TAKEDOWN", sub_txt, Color("5ad1eb"), 1.0)
+			_enter_ground_combat(winner_id, fall_x)
 		return
 
 	var result: String = evaluate_fall_score(impact_speed, back_dot)
 	if result == "":
 		return
-	var winner_id: int = 2 if judoka_id == 1 else 1
-	if ruleset_mode == "grappling":
-		award_grappling_points(winner_id, PTS_TAKEDOWN, "Takedown")
-	elif ruleset_mode == "sub_only":
-		round_active = false
-		_reset_remaining = TAKEDOWN_RESET_REAL_SEC
-		_trigger_hitstop(false)
-		sound_fx.play_signal("waza_ari")
-		var sub_txt: String = _last_technique_name if _last_technique_name != "" else "Sin puntos en Sub Only"
-		_show_banner("TAKEDOWN", sub_txt, Color("5ad1eb"), 1.45)
+	if result == "ippon":
+		_award_ippon(winner_id, "IPPON")
+	elif result == "waza_ari":
+		_award_waza_ari(winner_id, impact_speed)
+
+
+func _enter_ground_combat(top_id: int, world_x: float) -> void:
+	_clear_all_grips()
+	var s1: float = p1.stamina if p1 != null else 100.0
+	var s2: float = p2.stamina if p2 != null else 100.0
+	for j: Judoka in [p1, p2]:
+		if j == null:
+			continue
+		j.visible = false
+		j.set_controls_enabled(false)
+		j.release_grip(false)
+		for part: RigidBody2D in j._get_all_parts():
+			part.collision_layer = 0
+			part.collision_mask = 0
+			part.linear_velocity = Vector2.ZERO
+			part.angular_velocity = 0.0
+			part.freeze = true
+	ground_ctrl.start(top_id, world_x, attire_mode, s1, s2)
+	round_active = true
+	_reset_remaining = 0.0
+	ground_hud.visible = true
+	_spawn_dust(Vector2(ground_ctrl.origin_x, -2.0), 10, 1.1, 1.15)
+	_spawn_ring(Vector2(ground_ctrl.origin_x, -10.0), 82.0, Color("f0c45d"), 0.40)
+
+
+func _exit_ground_to_standing(banner_title: String, banner_sub: String) -> void:
+	var s1: float = ground_ctrl.p1_stamina
+	var s2: float = ground_ctrl.p2_stamina
+	ground_ctrl.stop()
+	ground_hud.visible = false
+	Engine.time_scale = 1.0
+	_saved_time_scale = 1.0
+	_hitstop_remaining = 0.0
+	_pending_slowmo_sec = 0.0
+	_slowmo_remaining = 0.0
+	_p1_out_timer = 0.0
+	_p2_out_timer = 0.0
+	_destroy_judokas()
+	_spawn_judokas()
+	p1.stamina = clampf(s1, 20.0, 100.0)
+	p2.stamina = clampf(s2, 20.0, 100.0)
+	round_active = true
+	sound_fx.play_signal("start")
+	_show_banner(banner_title, banner_sub, Color("f4ead4"), 0.95)
+	_update_hud()
+
+
+func _on_ground_position_changed(new_pos: String, top_id: int, _bottom_id: int, pts: int, reason: String) -> void:
+	_spawn_ring(Vector2(ground_ctrl.origin_x, -18.0), 74.0, Color("f5c556"), 0.36)
+	sound_fx.play_signal("waza_ari")
+	_shake_power = maxf(_shake_power, 7.5)
+	if reason == "Pasaje de Guardia":
+		var pk: String = "p1_pass" if top_id == 1 else "p2_pass"
+		stats[pk] = int(stats[pk]) + 1
+	elif reason == "Barrido":
+		var sk: String = "p1_sweep" if top_id == 1 else "p2_sweep"
+		stats[sk] = int(stats[sk]) + 1
+	if pts > 0 and ruleset_mode == "grappling":
+		award_grappling_points(top_id, pts, reason, true)
 	else:
-		if result == "ippon":
-			_award_ippon(winner_id, "IPPON")
-		elif result == "waza_ari":
-			_award_waza_ari(winner_id, impact_speed)
+		_show_banner(GroundController.get_position_label(new_pos), reason, Color("f0c45d"), 0.85)
+	_update_hud()
 
 
-func award_grappling_points(winner_id: int, pts: int, reason: String) -> void:
+func _on_ground_frame_blocked(_defender_id: int, _attacker_id: int) -> void:
+	sound_fx.play_block()
+	_shake_power = maxf(_shake_power, 4.5)
+	_spawn_ring(Vector2(ground_ctrl.origin_x, -26.0), 56.0, Color("72c79a"), 0.30)
+	_show_banner("FRAME!", "Pase bloqueado", Color("8cd6ad"), 0.65)
+
+
+func _on_ground_sweep(_new_top_id: int, _new_bottom_id: int) -> void:
+	_shake_power = maxf(_shake_power, 9.0)
+
+
+func _on_ground_escape(_escaper_id: int, new_pos: String) -> void:
+	_show_banner("ESCAPE!", GroundController.get_position_label(new_pos), Color("5ad1eb"), 0.72)
+
+
+func _on_submission_window(_attacker_id: int, _defender_id: int, sub_id: String) -> void:
+	sound_fx.play_entry()
+	_show_banner("SUMISIÓN LISTA", "%s (Fase 3)" % sub_id, Color("f5b942"), 0.85)
+
+
+func _on_ground_stand_up(_player_id: int) -> void:
+	_exit_ground_to_standing("DE PIE", "Vuelta a Tachi-waza")
+
+
+func _on_ground_stalling_mate() -> void:
+	_exit_ground_to_standing("MATE — DE PIE", "Sin actividad en suelo")
+
+
+func award_grappling_points(winner_id: int, pts: int, reason: String, keep_ground: bool = false) -> void:
 	if winner_id == 1:
 		p1_points += pts
 	else:
 		p2_points += pts
-	round_active = false
-	var fallen: Judoka = p2 if winner_id == 1 else p1
-	if fallen != null:
-		_spawn_ring(Vector2(fallen.torso.global_position.x, -8.0), 92.0, Color("f0c45d"), 0.45)
-	if p1 != null and p2 != null:
-		p1.set_round_ended(winner_id)
-		p2.set_round_ended(winner_id)
-	_clear_all_grips()
 	sound_fx.play_signal("waza_ari")
-	_shake_power = maxf(_shake_power, 14.0)
+	_shake_power = maxf(_shake_power, 11.0)
 	if golden_score:
+		ground_ctrl.stop()
+		ground_hud.visible = false
 		_finish_match(winner_id, reason)
 		return
-	_trigger_hitstop(false)
-	_reset_remaining = TAKEDOWN_RESET_REAL_SEC
 	var side_name: String = "BLANCO" if winner_id == 1 else "AZUL"
 	var tech_suffix: String = "" if _last_technique_name == "" else " · %s" % _last_technique_name
-	_show_banner("+%d PTS" % pts, "%s · %s%s" % [side_name, reason, tech_suffix], Color("f5c556"), 1.5)
+	_show_banner("+%d PTS" % pts, "%s · %s%s" % [side_name, reason, tech_suffix], Color("f5c556"), 1.2)
+	if not keep_ground:
+		round_active = false
+		if p1 != null and p2 != null:
+			p1.set_round_ended(winner_id)
+			p2.set_round_ended(winner_id)
+		_clear_all_grips()
+		_trigger_hitstop(false)
+		_reset_remaining = TAKEDOWN_RESET_REAL_SEC
 	_update_hud()
 
 
@@ -917,6 +1067,8 @@ func _award_ippon(winner_id: int, title: String) -> void:
 
 
 func _finish_draw() -> void:
+	ground_ctrl.stop()
+	ground_hud.visible = false
 	round_active = false
 	winner_side = 0
 	draw_result = true
@@ -942,6 +1094,8 @@ func _finish_draw() -> void:
 
 
 func _finish_match(win_id: int, reason: String) -> void:
+	ground_ctrl.stop()
+	ground_hud.visible = false
 	round_active = false
 	winner_side = win_id
 	draw_result = false
@@ -976,12 +1130,14 @@ func _finish_match(win_id: int, reason: String) -> void:
 
 
 func _write_stats_text() -> void:
-	stats_label.text = "BLANCO  vs  AZUL\nIppon: %d — %d   ·   Waza-ari: %d — %d\nBogyo: %d — %d   ·   Kaeshi: %d — %d\nSprawl: %d — %d" % [
+	stats_label.text = "BLANCO  vs  AZUL\nIppon: %d — %d   ·   Waza-ari: %d — %d\nBogyo: %d — %d   ·   Kaeshi: %d — %d\nSprawl: %d — %d   ·   Pasajes: %d — %d   ·   Barridos: %d — %d" % [
 		int(stats["p1_ippon"]), int(stats["p2_ippon"]),
 		int(stats["p1_waza"]), int(stats["p2_waza"]),
 		int(stats["p1_bogyo"]), int(stats["p2_bogyo"]),
 		int(stats["p1_kaeshi"]), int(stats["p2_kaeshi"]),
 		int(stats["p1_sprawl"]), int(stats["p2_sprawl"]),
+		int(stats["p1_pass"]), int(stats["p2_pass"]),
+		int(stats["p1_sweep"]), int(stats["p2_sweep"]),
 	]
 
 
@@ -998,6 +1154,8 @@ func trigger_mate() -> void:
 
 
 func reset_round() -> void:
+	ground_ctrl.stop()
+	ground_hud.visible = false
 	Engine.time_scale = 1.0
 	_saved_time_scale = 1.0
 	_hitstop_remaining = 0.0
@@ -1037,7 +1195,10 @@ func _update_camera(real_dt: float) -> void:
 		return
 	var target_pos: Vector2
 	var desired_zoom: float
-	if _ippon_focus_active and match_state == "playing":
+	if ground_ctrl.active and match_state == "playing":
+		target_pos = Vector2(clampf(ground_ctrl.origin_x, -260.0, 260.0), -48.0)
+		desired_zoom = 1.22
+	elif _ippon_focus_active and match_state == "playing":
 		target_pos = Vector2(clampf(_ippon_focus_pos.x, -300.0, 300.0), clampf(_ippon_focus_pos.y - 38.0, -190.0, -68.0))
 		desired_zoom = 1.24
 	else:
@@ -1094,8 +1255,25 @@ func _update_hud() -> void:
 
 	_apply_kuzushi_bar(p1_kuzushi_bar, p1.kuzushi, 1.0)
 	_apply_kuzushi_bar(p2_kuzushi_bar, p2.kuzushi, -1.0)
-	p1_stamina_bar.size.x = STAMINA_TRACK_W * clampf(p1.stamina / Judoka.MAX_STAMINA, 0.0, 1.0)
-	p2_stamina_bar.size.x = STAMINA_TRACK_W * clampf(p2.stamina / Judoka.MAX_STAMINA, 0.0, 1.0)
+	var s1_disp: float = ground_ctrl.p1_stamina if ground_ctrl.active else p1.stamina
+	var s2_disp: float = ground_ctrl.p2_stamina if ground_ctrl.active else p2.stamina
+	p1_stamina_bar.size.x = STAMINA_TRACK_W * clampf(s1_disp / Judoka.MAX_STAMINA, 0.0, 1.0)
+	p2_stamina_bar.size.x = STAMINA_TRACK_W * clampf(s2_disp / Judoka.MAX_STAMINA, 0.0, 1.0)
+
+	ground_hud.visible = ground_ctrl.active and match_state == "playing"
+	if ground_ctrl.active:
+		ground_pos_label.text = GroundController.get_position_label(ground_ctrl.position_id)
+		ground_top_label.text = "ARRIBA: %s" % ("BLANCO" if ground_ctrl.top_id == 1 else "AZUL")
+		var half_g: float = GROUND_TRACK_W * 0.5
+		var mag_g: float = clampf(absf(ground_ctrl.control_progress), 0.0, 1.0)
+		var gw: float = maxf(2.0, mag_g * half_g)
+		ground_fill.size.x = gw
+		if ground_ctrl.control_progress >= 0.0:
+			ground_fill.position.x = half_g
+			ground_fill.color = Color("f0c45d")
+		else:
+			ground_fill.position.x = half_g - gw
+			ground_fill.color = Color("5ad1eb")
 
 
 func _format_waza_pips(count: int) -> String:
@@ -1164,9 +1342,9 @@ func _draw_dojo() -> void:
 	backdrop.draw_rect(Rect2(SPAWN_OFFSET_X - 24.0, 1.0, 48.0, 6.0), Color("2859ad"))
 	backdrop.draw_line(Vector2(-TATAMI_OUTER_X, 42.0), Vector2(TATAMI_OUTER_X, 42.0), Color("2e2016"), 3.0)
 	backdrop.draw_line(Vector2(-TATAMI_OUTER_X, 0.0), Vector2(TATAMI_OUTER_X, 0.0), Color("454c33"), 2.0)
-	if p1 != null:
+	if p1 != null and not ground_ctrl.active:
 		_draw_shadow(p1)
-	if p2 != null:
+	if p2 != null and not ground_ctrl.active:
 		_draw_shadow(p2)
 
 
@@ -1184,8 +1362,10 @@ func _draw_shadow(j: Judoka) -> void:
 
 
 func _draw_overlay() -> void:
+	if ground_ctrl.active:
+		_draw_ground_combat()
 	_draw_vfx()
-	if p1 == null or p2 == null:
+	if p1 == null or p2 == null or ground_ctrl.active:
 		return
 	_draw_grip_link(p1, p2)
 	_draw_grip_link(p2, p1)
@@ -1197,6 +1377,132 @@ func _draw_overlay() -> void:
 	_draw_kuzushi_hint(p2, p1)
 	_draw_out_warning(p1, _p1_out_timer)
 	_draw_out_warning(p2, _p2_out_timer)
+
+
+func _draw_ground_combat() -> void:
+	var ox: float = ground_ctrl.origin_x
+	var s: float = sin(ground_ctrl.struggle_phase * 5.2) * (2.5 + absf(ground_ctrl.control_progress) * 4.0)
+	var shift_x: float = ground_ctrl.control_progress * 6.0
+	var top_id: int = ground_ctrl.top_id
+	var bot_id: int = ground_ctrl.bottom_id
+
+	# Soft wide contact shadow beneath grounded fighters
+	var pts := PackedVector2Array()
+	for i in range(20):
+		var a: float = TAU * float(i) / 20.0
+		pts.append(Vector2(ox + cos(a) * 92.0, 4.0 + sin(a) * 8.0))
+	grip_overlay.draw_colored_polygon(pts, Color(0.12, 0.09, 0.07, 0.30))
+
+	if ground_ctrl.position_id == GroundController.POS_CLOSED_GUARD:
+		_draw_ground_fighter(Vector2(ox - 20.0, -13.0), Vector2(ox - 76.0, -15.0), Vector2(ox - 94.0, -18.0), Vector2(ox - 12.0, -44.0 + s), Vector2(ox - 26.0, -34.0), Vector2(ox + 32.0, -42.0), Vector2(ox + 22.0, -32.0), bot_id, 1.0, 1.0)
+		_draw_ground_fighter(Vector2(ox + 26.0 + shift_x, -26.0), Vector2(ox + 20.0 + shift_x, -76.0), Vector2(ox + 16.0 + shift_x, -94.0), Vector2(ox - 16.0, -24.0 + s), Vector2(ox - 30.0, -20.0), Vector2(ox + 68.0, -6.0), Vector2(ox + 58.0, -5.0), top_id, -1.0, -1.0)
+	elif ground_ctrl.position_id == GroundController.POS_SIDE_CONTROL:
+		_draw_ground_fighter(Vector2(ox - 8.0, -13.0), Vector2(ox - 62.0, -15.0), Vector2(ox - 80.0, -17.0), Vector2(ox - 30.0, -38.0 + s), Vector2(ox - 46.0, -34.0), Vector2(ox + 42.0, -10.0), Vector2(ox + 32.0, -16.0), bot_id, 1.0, 1.0)
+		_draw_ground_fighter(Vector2(ox - 14.0 + shift_x, -42.0), Vector2(ox - 54.0 + shift_x, -40.0), Vector2(ox - 70.0 + shift_x, -48.0), Vector2(ox - 60.0, -16.0), Vector2(ox - 20.0, -16.0 + s * 0.5), Vector2(ox + 30.0, -8.0), Vector2(ox + 18.0, -7.0), top_id, -1.0, 1.0)
+	elif ground_ctrl.position_id == GroundController.POS_MOUNT:
+		_draw_ground_fighter(Vector2(ox - 6.0, -13.0), Vector2(ox - 62.0, -15.0), Vector2(ox - 80.0, -17.0), Vector2(ox - 40.0, -44.0 + s), Vector2(ox - 54.0, -40.0), Vector2(ox + 44.0, -10.0), Vector2(ox + 34.0, -22.0), bot_id, 1.0, 1.0)
+		_draw_ground_fighter(Vector2(ox - 26.0 + shift_x, -38.0), Vector2(ox - 24.0 + shift_x, -86.0), Vector2(ox - 26.0 + shift_x, -104.0), Vector2(ox - 54.0, -24.0 + s), Vector2(ox - 44.0, -18.0), Vector2(ox + 12.0, -8.0), Vector2(ox - 6.0, -8.0), top_id, -1.0, -1.0)
+	else:
+		_draw_ground_fighter(Vector2(ox + 12.0, -16.0), Vector2(ox + 26.0, -56.0), Vector2(ox + 30.0, -74.0), Vector2(ox + 24.0, -64.0 + s), Vector2(ox + 18.0, -54.0), Vector2(ox + 60.0, -10.0), Vector2(ox + 50.0, -16.0), bot_id, 1.0, 1.0)
+		_draw_ground_fighter(Vector2(ox - 16.0 + shift_x, -22.0), Vector2(ox - 4.0 + shift_x, -64.0), Vector2(ox + 2.0 + shift_x, -82.0), Vector2(ox + 28.0, -66.0 + s), Vector2(ox + 24.0, -46.0), Vector2(ox + 40.0, -28.0), Vector2(ox + 32.0, -20.0), top_id, 1.0, -1.0)
+
+	if ground_ctrl.frame_flash > 0.0:
+		grip_overlay.draw_arc(Vector2(ox - 20.0, -34.0), 46.0, -PI, 0.0, 22, Color("72c79a", ground_ctrl.frame_flash * 2.2), 4.2)
+	if ground_ctrl.advance_flash > 0.0 or ground_ctrl.sweep_flash > 0.0:
+		var fl: float = maxf(ground_ctrl.advance_flash, ground_ctrl.sweep_flash)
+		var fcol: Color = Color("f5c556") if ground_ctrl.advance_flash >= ground_ctrl.sweep_flash else Color("5ad1eb")
+		grip_overlay.draw_arc(Vector2(ox, -36.0), 58.0, 0.0, TAU, 28, Color(fcol, fl * 2.0), 4.0)
+
+
+func _draw_ground_fighter(
+	hip: Vector2,
+	shoulder: Vector2,
+	head_pos: Vector2,
+	hand_front: Vector2,
+	hand_back: Vector2,
+	foot_front: Vector2,
+	foot_back: Vector2,
+	pid: int,
+	elbow_bend: float,
+	knee_bend: float
+) -> void:
+	var is_nogi: bool = ground_ctrl.attire_mode == "nogi"
+	var main_col: Color
+	var shade_col: Color
+	var accent_col: Color
+	var shorts_col: Color
+	var outline_col: Color
+	if pid == 1:
+		main_col = Color("f0eee8") if is_nogi else Color("f6f2e8")
+		shade_col = Color("343942") if is_nogi else Color("d8d0bd")
+		accent_col = Color("2b3038") if is_nogi else Color("b9ae97")
+		shorts_col = Color("22262e") if is_nogi else Color("f6f2e8")
+		outline_col = Color("1f2329") if is_nogi else Color("463d33")
+	else:
+		main_col = Color("1b325c") if is_nogi else Color("2859ad")
+		shade_col = Color("122342") if is_nogi else Color("1b3f7d")
+		accent_col = Color("2aa0c4") if is_nogi else Color("122c59")
+		shorts_col = Color("13213b") if is_nogi else Color("2859ad")
+		outline_col = Color("0d172b") if is_nogi else Color("0f1d38")
+	var skin := Color("e3b992")
+	var skin_dark := Color("c5936b")
+
+	_draw_ik_seg(shoulder, hand_back, Judoka.ARM_UPPER_LEN, Judoka.ARM_LOWER_LEN, elbow_bend, shade_col if not is_nogi else skin_dark, outline_col, 7.2, skin_dark, is_nogi, accent_col.darkened(0.2))
+	_draw_ik_seg(hip, foot_back, Judoka.LEG_UPPER_LEN, Judoka.LEG_LOWER_LEN, knee_bend, shade_col if not is_nogi else skin_dark, outline_col, 8.6, skin_dark, is_nogi, shorts_col.darkened(0.2))
+	_draw_seg_poly(hip, shoulder, 14.5, 16.0, main_col, outline_col)
+	if not is_nogi:
+		var belt_pt: Vector2 = hip.lerp(shoulder, 0.32)
+		var bdir: Vector2 = (shoulder - hip).normalized()
+		var bperp := Vector2(-bdir.y, bdir.x)
+		grip_overlay.draw_line(belt_pt - bperp * 15.0, belt_pt + bperp * 15.0, Color("1f1d1a"), 6.5)
+	else:
+		var sdir: Vector2 = (shoulder - hip).normalized()
+		var sperp := Vector2(-sdir.y, sdir.x)
+		_draw_seg_poly(hip, hip + sdir * 20.0, 14.2, 13.8, shorts_col, outline_col)
+		grip_overlay.draw_line(hip + sdir * 20.0 - sperp * 13.5, hip + sdir * 20.0 + sperp * 13.5, accent_col, 3.0)
+
+	grip_overlay.draw_circle(head_pos, 13.5, skin)
+	grip_overlay.draw_arc(head_pos, 13.5, 0.0, TAU, 18, skin_dark, 1.5)
+	grip_overlay.draw_arc(head_pos, 13.2, PI * 0.9, TAU * 0.92, 12, Color("1f1915"), 5.2)
+
+	_draw_ik_seg(hip, foot_front, Judoka.LEG_UPPER_LEN, Judoka.LEG_LOWER_LEN, knee_bend, main_col if not is_nogi else skin, outline_col, 9.2, skin, is_nogi, shorts_col)
+	_draw_ik_seg(shoulder, hand_front, Judoka.ARM_UPPER_LEN, Judoka.ARM_LOWER_LEN, elbow_bend, main_col if not is_nogi else skin, outline_col, 7.6, skin, is_nogi, accent_col)
+	grip_overlay.draw_circle(hand_front, 5.8, skin)
+
+
+func _draw_ik_seg(
+	root_pt: Vector2,
+	target_pt: Vector2,
+	l1: float,
+	l2: float,
+	bend_s: float,
+	fill: Color,
+	outline: Color,
+	width_base: float,
+	skin_tip: Color,
+	nogi_short: bool,
+	sleeve_col: Color
+) -> void:
+	var clamped: Vector2 = Judoka._clamp_ik_target(root_pt, target_pt, l1 + l2 - 0.5)
+	var mid: Vector2 = Judoka._solve_2bone_ik(root_pt, clamped, l1, l2, bend_s)
+	if nogi_short:
+		var cut: Vector2 = root_pt.lerp(mid, 0.62)
+		_draw_seg_poly(root_pt, cut, width_base, width_base * 0.88, sleeve_col, outline)
+		_draw_seg_poly(cut, mid, width_base * 0.72, width_base * 0.64, fill, skin_tip.darkened(0.22))
+		_draw_seg_poly(mid, clamped, width_base * 0.64, width_base * 0.50, fill, skin_tip.darkened(0.22))
+	else:
+		_draw_seg_poly(root_pt, mid, width_base, width_base * 0.86, fill, outline)
+		_draw_seg_poly(mid, clamped, width_base * 0.86, width_base * 0.72, fill, outline)
+	grip_overlay.draw_circle(clamped, 4.8, skin_tip)
+
+
+func _draw_seg_poly(a: Vector2, b: Vector2, wa: float, wb: float, fill: Color, outline: Color) -> void:
+	var d: Vector2 = b - a
+	var dir: Vector2 = d.normalized() if d.length_squared() > 0.001 else Vector2.DOWN
+	var perp := Vector2(-dir.y, dir.x)
+	var poly := PackedVector2Array([a + perp * wa, a - perp * wa, b - perp * wb, b + perp * wb])
+	grip_overlay.draw_colored_polygon(poly, fill)
+	grip_overlay.draw_polyline(PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[0]]), outline, 1.4)
 
 
 func _draw_vfx() -> void:

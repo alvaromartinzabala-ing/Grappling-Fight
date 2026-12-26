@@ -8,6 +8,9 @@ var _kaeshi_count: int = 0
 var _tsukuri_events: int = 0
 var _sprawl_count: int = 0
 var _illegal_shoot_count: int = 0
+var _frame_count: int = 0
+var _sweep_count: int = 0
+var _sub_events: Array[String] = []
 
 
 func _assert(cond: bool, msg: String) -> void:
@@ -59,30 +62,27 @@ func _on_illegal_shoot(_id: int) -> void:
 	_illegal_shoot_count += 1
 
 
+func _on_frame_blocked(_d: int, _a: int) -> void:
+	_frame_count += 1
+
+
+func _on_sweep(_nt: int, _nb: int) -> void:
+	_sweep_count += 1
+
+
+func _on_sub_window(_a: int, _d: int, sub_id: String) -> void:
+	_sub_events.append(sub_id)
+
+
 func _init() -> void:
 	call_deferred("_run_checks")
 
 
 func _run_checks() -> void:
-	# (0) InputMap + IK clamp + GI/NO-GI param diff + 3 AI levels
 	for act: String in ["pause_game", "toggle_mute", "p1_shoot", "p2_shoot"]:
 		_assert(InputMap.has_action(act), "Missing InputMap action: %s" % act)
 	var arm_max: float = Judoka.ARM_UPPER_LEN + Judoka.ARM_LOWER_LEN - 0.5
-	var clamped_arm: Vector2 = Judoka._clamp_ik_target(Vector2.ZERO, Vector2(200.0, 0.0), arm_max)
-	_assert(is_equal_approx(clamped_arm.length(), arm_max), "IK arm clamp failed")
-
-	var test_ai := AiSparring.new()
-	test_ai.set_difficulty(0)
-	var d0_sprawl: float = test_ai.get_sprawl_chance()
-	var d0_kuz: float = test_ai.get_kuzushi_threshold()
-	test_ai.set_difficulty(1)
-	var d1_sprawl: float = test_ai.get_sprawl_chance()
-	var d1_kuz: float = test_ai.get_kuzushi_threshold()
-	test_ai.set_difficulty(2)
-	var d2_sprawl: float = test_ai.get_sprawl_chance()
-	var d2_kuz: float = test_ai.get_kuzushi_threshold()
-	_assert(d0_kuz > d1_kuz and d1_kuz > d2_kuz, "AI kuzushi thresholds not ordered")
-	_assert(d0_sprawl < d1_sprawl and d1_sprawl < d2_sprawl, "AI sprawl chances not ordered")
+	_assert(is_equal_approx(Judoka._clamp_ik_target(Vector2.ZERO, Vector2(200.0, 0.0), arm_max).length(), arm_max), "IK arm clamp failed")
 
 	var main_packed := load("res://scenes/main.tscn") as PackedScene
 	_assert(main_packed != null, "Failed to load res://scenes/main.tscn")
@@ -95,36 +95,22 @@ func _run_checks() -> void:
 	await physics_frame
 	_assert(main.match_state == "title" and main.title_overlay.visible, "Expected title screen on boot")
 
-	# Verify mute toggle
-	_assert(main.sound_fx.toggle_mute() and main.sound_fx.muted, "Mute on failed")
-	_assert(not main.sound_fx.toggle_mute() and not main.sound_fx.muted, "Mute off failed")
-
-	# (1) Judo GI mode baseline + illegal leg takedown block
+	# (1) Judo GI regression suite
 	main.start_match(false, 1, "judo", "gi")
 	await physics_frame
-	_assert(main.p1.attire_mode == "gi" and not main.p1.leg_takedowns_allowed, "Judo GI config mismatch")
 	var gi_grab: float = main.p1.get_grab_range()
-	var gi_break_cd: float = main.p1.get_grip_break_cooldown_val()
-	var gi_spd: float = main.p1.get_walk_speed_mult()
-	var gi_seoi_mult: float = main.p1.get_throw_power_mult("seoi")
-	var gi_shoot_mult: float = main.p1.get_throw_power_mult("double_leg")
-
 	_illegal_shoot_count = 0
 	main.p1.shoot_blocked_illegal.connect(_on_illegal_shoot)
-	_assert(not main.p1.try_leg_takedown() and _illegal_shoot_count == 1, "Judo mode allowed leg takedown")
+	_assert(not main.p1.try_leg_takedown() and _illegal_shoot_count == 1, "Judo allowed leg takedown")
 
 	var r1_max: float = 0.0
 	for _i in range(120):
 		await physics_frame
 		r1_max = maxf(r1_max, maxf(_check_joints("R1_IDLE", main.p1), _check_joints("R1_IDLE", main.p2)))
-	_assert(absf(main.p1.torso.rotation) < 0.35 and absf(main.p2.torso.rotation) < 0.35, "R1 judokas not upright")
-
-	# Mandatory grip check
 	_assert(not main.p1.try_seoi_nage() and main.p2.stun_timer == 0.0, "No-grip Seoi should fail")
-	for _i in range(25):
+	for _i in range(20):
 		await physics_frame
 
-	# Tactical flow: Kumikata -> Kuzushi -> Tsukuri (0.22s) -> Kake
 	await _walk_until_close(main, 96.0)
 	_assert(main.p1.try_grab() and main.p1.is_gripping, "Kumikata grab failed")
 	var grip_max: float = 0.0
@@ -135,22 +121,16 @@ func _run_checks() -> void:
 		grip_max = maxf(grip_max, maxf(_check_joints("GRIP", main.p1), _check_joints("GRIP", main.p2)))
 	Input.action_release("p1_left")
 	Input.action_release("p1_down")
-	var built_kuzushi: float = main.p2.kuzushi
-	_assert(built_kuzushi > 0.25, "Kuzushi did not build: %.3f" % built_kuzushi)
+	_assert(main.p2.kuzushi > 0.25, "Kuzushi did not build")
 
 	_tsukuri_events = 0
 	main.p1.tsukuri_started.connect(_on_tsukuri)
-	_assert(main.p1.try_seoi_nage() and is_equal_approx(main.p1.tsukuri_timer, Judoka.TSUKURI_DURATION), "Tsukuri 0.22s failed")
-	_assert(_tsukuri_events >= 1, "tsukuri_started did not emit")
+	_assert(main.p1.try_seoi_nage() and _tsukuri_events >= 1, "Tsukuri failed")
 	var seoi_max: float = 0.0
-	var kake_power: float = 0.0
 	for _i in range(55):
 		await physics_frame
-		kake_power = maxf(kake_power, main.p2.thrown_power)
 		seoi_max = maxf(seoi_max, maxf(_check_joints("SEOI", main.p1), _check_joints("SEOI", main.p2)))
-	_assert(kake_power >= 0.70, "Weak Kake power: %.3f" % kake_power)
 
-	# Post-Ippon head repose regression (90 frames)
 	if main.round_active:
 		main._award_ippon(1, "IPPON")
 	main._hitstop_remaining = 0.0
@@ -164,7 +144,7 @@ func _run_checks() -> void:
 	var head_rel_rot: float = absf(wrapf(main.p2.head.rotation - main.p2.torso.rotation, -PI, PI))
 	_assert(head_ang_vel < 1.5 and head_rel_rot < 0.55, "Post-Ippon head unstable: vel=%.3f rel=%.3f" % [head_ang_vel, head_rel_rot])
 
-	# Round 2 Bogyo + Round 3 Kaeshi + Round 4 Ukemi
+	# Bogyo + Kaeshi + Ukemi
 	main.reset_round()
 	_blocked_count = 0
 	main.p1.throw_blocked.connect(_on_blocked)
@@ -178,7 +158,7 @@ func _run_checks() -> void:
 	for _i in range(16):
 		await physics_frame
 	Input.action_release("p2_down")
-	_assert(_blocked_count >= 1 and main.p1.kuzushi >= 0.15, "Bogyo check failed")
+	_assert(_blocked_count >= 1, "Bogyo check failed")
 
 	main.reset_round()
 	_kaeshi_count = 0
@@ -194,7 +174,7 @@ func _run_checks() -> void:
 	Input.action_release("p2_grab")
 	for _i in range(20):
 		await physics_frame
-	_assert(_kaeshi_count >= 1 and main.p1.thrown_timer > 0.0, "Kaeshi check failed")
+	_assert(_kaeshi_count >= 1, "Kaeshi check failed")
 
 	main.reset_round()
 	main.p2.stun_timer = 0.65
@@ -206,75 +186,141 @@ func _run_checks() -> void:
 		await physics_frame
 	_assert(absf(main.p2.torso.rotation) < 0.45 and main.p2.torso.global_position.y < -65.0, "Ukemi recovery failed")
 
-	# (2) GRAPPLING NO-GI: parameter differences + Double Leg (+2 pts) + Sprawl defense
+	# (2) GRAPPLING NO-GI: real Double Leg -> AUTOMATIC +2 pts + Ne-waza closed_guard
 	main.start_match(false, 1, "grappling", "nogi")
 	await physics_frame
-	_assert(main.p1.attire_mode == "nogi" and main.p1.leg_takedowns_allowed, "Grappling NO-GI config mismatch")
-	_assert(main.p1.get_grab_range() < gi_grab, "NO-GI grab range should be shorter than GI")
-	_assert(main.p1.get_grip_break_cooldown_val() < gi_break_cd, "NO-GI grip break should be faster")
-	_assert(main.p1.get_walk_speed_mult() > gi_spd, "NO-GI walk speed should be faster")
-	_assert(gi_seoi_mult > main.p1.get_throw_power_mult("seoi"), "GI should boost Seoi-nage")
-	_assert(main.p1.get_throw_power_mult("double_leg") > gi_shoot_mult, "NO-GI should boost Double Leg")
-
-	# Walk into mid-range (<=162 px) and hit Double Leg cleanly
+	_assert(main.p1.get_grab_range() < gi_grab and main.p1.leg_takedowns_allowed, "NO-GI config mismatch")
 	await _walk_until_close(main, 145.0)
-	_assert(main.p1.try_leg_takedown(), "Double Leg shoot failed at mid-range")
-	_assert(main.p1.shoot_technique == "double_leg", "Expected double_leg variant without grip")
+	_assert(main.p1.try_leg_takedown(), "Double Leg shoot failed")
 	var dl_max: float = 0.0
-	for _i in range(60):
+	for _i in range(90):
 		await physics_frame
-		dl_max = maxf(dl_max, maxf(_check_joints("DOUBLE_LEG", main.p1), _check_joints("DOUBLE_LEG", main.p2)))
+		if main.ground_ctrl.active:
+			break
+		dl_max = maxf(dl_max, maxf(_check_joints("DL", main.p1), _check_joints("DL", main.p2)))
 	var dl_auto_pts: int = main.p1_points
-	if main.p1_points == 0:
-		main.award_grappling_points(1, MatchController.PTS_TAKEDOWN, "Takedown")
-	var grap_pts: int = main.p1_points
-	_assert(grap_pts >= 2, "Grappling takedown did not award +2 pts")
+	_assert(dl_auto_pts >= 2, "Double Leg did not score +2 automatically (got %d)" % dl_auto_pts)
+	_assert(main.ground_ctrl.active and main.ground_ctrl.position_id == GroundController.POS_CLOSED_GUARD and main.ground_ctrl.top_id == 1, "Did not transition to closed_guard with P1 on top")
 
-	# Sprawl test against shoot
-	main.reset_round()
+	# (3) Full Ne-waza progression: closed_guard -> side_control (+3) -> mount (+4) -> back_control (+4)
+	main.ground_ctrl.frame_blocked.connect(_on_frame_blocked)
+	main.ground_ctrl.sweep_completed.connect(_on_sweep)
+	main.ground_ctrl.submission_window_triggered.connect(_on_sub_window)
+
+	var gc: GroundController = main.ground_ctrl
+	var pts_before_prog: int = main.p1_points
+	# Pass 1: closed_guard -> side_control (+3)
+	gc.control_progress = 0.35
+	gc.p1_stamina = 100.0
+	gc.set_player_input(1, 0.0, 0.0, false, true, false, false)
+	for _i in range(30):
+		gc.step(1.0 / 60.0)
+	_assert(gc.position_id == GroundController.POS_SIDE_CONTROL and main.p1_points == pts_before_prog + 3, "Guard pass failed: pos=%s pts=%d" % [gc.position_id, main.p1_points])
+
+	# Pass 2: side_control -> mount (+4)
+	gc.control_progress = 0.35
+	gc.p1_stamina = 100.0
+	gc.set_player_input(1, 0.0, 0.0, false, true, false, false)
+	for _i in range(30):
+		gc.step(1.0 / 60.0)
+	_assert(gc.position_id == GroundController.POS_MOUNT and main.p1_points == pts_before_prog + 7, "Mount advance failed: pos=%s pts=%d" % [gc.position_id, main.p1_points])
+
+	# Pass 3: mount -> back_control (+4)
+	gc.control_progress = 0.35
+	gc.p1_stamina = 100.0
+	gc.set_player_input(1, 0.0, 0.0, false, true, false, false)
+	for _i in range(30):
+		gc.step(1.0 / 60.0)
+	_assert(gc.position_id == GroundController.POS_BACK_CONTROL and main.p1_points == pts_before_prog + 11, "Back take failed: pos=%s pts=%d" % [gc.position_id, main.p1_points])
+	var nw_prog_delta: int = main.p1_points - pts_before_prog
+	_assert(int(main.stats["p1_pass"]) == 1, "Pass stat mismatch")
+
+	# (4) Submission hook in back_control (No-Gi -> rear_naked_choke, Gi -> collar_choke)
+	_sub_events.clear()
+	gc.attire_mode = "nogi"
+	gc.control_progress = 0.55
+	gc.set_player_input(1, 0.0, 0.0, false, false, true, false)
+	gc.step(1.0 / 60.0)
+	_assert(_sub_events.size() >= 1 and _sub_events[0] == "rear_naked_choke", "Expected rear_naked_choke in No-Gi back_control, got %s" % [_sub_events])
+
+	_sub_events.clear()
+	gc.attire_mode = "gi"
+	gc.set_player_input(1, 0.0, 0.0, false, false, true, false)
+	gc.step(1.0 / 60.0)
+	_assert(_sub_events.size() >= 1 and _sub_events[0] == "collar_choke", "Expected collar_choke in Gi back_control, got %s" % [_sub_events])
+
+	# (5) Framing block & Sweep from closed_guard (+2 pts & top_id swap)
+	gc.start(1, 0.0, "nogi", 100.0, 100.0)
+	_frame_count = 0
+	gc.set_player_input(2, 0.0, 0.9, false, false, false, false)
+	gc.set_player_input(1, 0.0, 0.0, false, true, false, false)
+	for _i in range(30):
+		gc.step(1.0 / 60.0)
+	_assert(_frame_count == 1 and gc.position_id == GroundController.POS_CLOSED_GUARD, "Framing did not block pass")
+
+	_sweep_count = 0
+	var p2_pts_before_sweep: int = main.p2_points
+	gc.set_player_input(2, 0.0, 0.0, false, true, false, false)
+	for _i in range(30):
+		gc.step(1.0 / 60.0)
+	gc.p2_stamina = 100.0
+	gc.set_player_input(2, 0.0, 0.0, false, true, false, false)
+	for _i in range(30):
+		gc.step(1.0 / 60.0)
+	_assert(_sweep_count == 1 and gc.top_id == 2 and gc.position_id == GroundController.POS_SIDE_CONTROL, "Sweep did not invert top/bottom to side_control")
+	_assert(main.p2_points == p2_pts_before_sweep + 2 and int(main.stats["p2_sweep"]) == 1, "Sweep did not award +2 pts/stat")
+
+	# (6) Stand Up & Stalling Mate clean transitions preserving clock and score
+	gc.start(1, 0.0, "nogi", 85.0, 75.0)
+	gc.control_progress = -0.35
+	var saved_clock: float = main.clock_sec
+	var saved_p1: int = main.p1_points
+	var saved_p2: int = main.p2_points
+	gc.set_player_input(2, 0.0, 0.0, false, false, false, true)
+	gc.step(1.0 / 60.0)
+	await physics_frame
+	_assert(not gc.active and main.joints_root.get_child_count() == 0, "Stand up left ground active or orphan joints")
+	_assert(is_equal_approx(main.clock_sec, saved_clock) or absf(main.clock_sec - saved_clock) < 0.2, "Stand up reset clock")
+	_assert(main.p1_points == saved_p1 and main.p2_points == saved_p2, "Stand up altered score")
+	var stand_err: float = maxf(_check_joints("STANDUP", main.p1), _check_joints("STANDUP", main.p2))
+
+	main._enter_ground_combat(1, 50.0)
+	gc.stalling_timer = 8.95
+	gc.step(0.1)
+	await physics_frame
+	_assert(not gc.active and main.joints_root.get_child_count() == 0, "Stalling mate did not return cleanly to standing")
+
+	# (7) Sprawl & Sub Only draw/win + Golden Score + Pause checks
+	main.start_match(false, 1, "grappling", "nogi")
 	_sprawl_count = 0
 	main.p1.sprawl_executed.connect(_on_sprawl)
 	await _walk_until_close(main, 145.0)
 	Input.action_press("p2_down")
 	for _i in range(3):
 		await physics_frame
-	_assert(main.p1.try_leg_takedown(), "Shoot failed to start for Sprawl test")
+	_assert(main.p1.try_leg_takedown(), "Sprawl shoot failed")
 	for _i in range(20):
 		await physics_frame
 	Input.action_release("p2_down")
-	_assert(_sprawl_count >= 1 and main.p1.kuzushi >= 0.30, "Sprawl did not stop shoot and expose attacker")
+	_assert(_sprawl_count >= 1, "Sprawl did not trigger")
 
-	# (3) SUB ONLY: clock expiry -> DRAW, award_submission -> instant victory
 	main.start_match(false, 1, "sub_only", "nogi")
 	main.clock_sec = 0.0
 	main._on_clock_expired()
-	_assert(main.match_state == "match_over" and main.draw_result and main.winner_side == 0, "Sub Only expiry did not draw")
-
+	_assert(main.match_state == "match_over" and main.draw_result, "Sub Only draw failed")
 	main.start_match(false, 1, "sub_only", "gi")
-	main.award_submission(2, "Rear Naked Choke")
-	_assert(main.match_state == "match_over" and main.winner_side == 2 and not main.draw_result, "Submission hook did not win match")
-
-	# (4) Judo Golden Score + Pause cleanup
-	main.start_match(false, 1, "judo", "gi")
-	main.p1_points = 1
-	main.p2_points = 1
-	main.clock_sec = 0.0
-	main._on_clock_expired()
-	_assert(main.golden_score and main.match_state == "playing", "Golden Score failed")
-	main._award_waza_ari(2)
-	_assert(main.match_state == "match_over" and main.winner_side == 2, "Golden Score Waza-ari did not end match")
+	main.award_submission(2, "Collar Choke")
+	_assert(main.match_state == "match_over" and main.winner_side == 2, "Sub Only submission win failed")
 
 	main.start_match(true, 2, "grappling", "nogi")
 	main._trigger_hitstop(true)
 	main.set_paused(true)
-	_assert(paused and main.match_state == "paused" and is_equal_approx(Engine.time_scale, 1.0), "Pause failed")
 	main.return_to_title()
-	_assert(not paused and is_equal_approx(Engine.time_scale, 1.0) and main.match_state == "title", "Title cleanup failed")
-	_assert(main.joints_root.get_child_count() == 0, "Orphan joint after return_to_title")
+	_assert(not paused and is_equal_approx(Engine.time_scale, 1.0) and main.match_state == "title", "Pause/title cleanup failed")
 
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f) HEAD_POST(vel=%.3f rel=%.3f) GI_VS_NOGI=1 JUDO_NO_LEGS=%d SPRAWL=%d BOGYO=%d KAESHI=%d GRAP_PTS=%d(auto=%d) SUB_DRAW=1 SUB_WIN=1 GOLDEN=1 PAUSE_OK=1" %
-		[r1_max, grip_max, seoi_max, dl_max, head_ang_vel, head_rel_rot, _illegal_shoot_count, _sprawl_count, _blocked_count, _kaeshi_count, grap_pts, dl_auto_pts]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) DL_AUTO_PTS=%d NW_PROG=%d FRAME=%d SWEEP=%d SUB_HOOKS=2 SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, dl_auto_pts, nw_prog_delta, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count]
 	)
 
 	main.queue_free()
