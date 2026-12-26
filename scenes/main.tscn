@@ -488,22 +488,27 @@ theme_override_colors/font_color = Color(0.85, 0.8, 0.7, 0.75)
 [node name="RulesetRow" type="HBoxContainer" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
 layout_mode = 2
 alignment = 1
-theme_override_constants/separation = 8
+theme_override_constants/separation = 6
 
 [node name="RuleJudo" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow"]
 layout_mode = 2
-custom_minimum_size = Vector2(140, 31)
+custom_minimum_size = Vector2(96, 30)
 text = "JUDO"
 
 [node name="RuleSubOnly" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow"]
 layout_mode = 2
-custom_minimum_size = Vector2(140, 31)
+custom_minimum_size = Vector2(104, 30)
 text = "SUB ONLY"
 
 [node name="RuleGrappling" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow"]
 layout_mode = 2
-custom_minimum_size = Vector2(140, 31)
+custom_minimum_size = Vector2(114, 30)
 text = "GRAPPLING"
+
+[node name="RuleWrestling" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(114, 30)
+text = "WRESTLING"
 
 [node name="AttireLabel" type="Label" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
 layout_mode = 2
@@ -587,8 +592,20 @@ text = "COMENZAR COMBATE"
 theme_override_font_sizes/font_size = 16
 theme_override_styles/normal = SubResource("SB_primary_btn")
 
-[node name="QuitBtn" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
+[node name="TitleActionsRow" type="HBoxContainer" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
 layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 8
+
+[node name="GuideBtn" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox/TitleActionsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 30)
+text = "GUÍA"
+
+[node name="QuitBtn" type="Button" parent="HUD/TitleOverlay/Center/TitleCard/VBox/TitleActionsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
 custom_minimum_size = Vector2(0, 30)
 text = "SALIR"
 
@@ -673,6 +690,11 @@ layout_mode = 2
 custom_minimum_size = Vector2(0, 36)
 text = "SONIDO: ON"
 
+[node name="PauseGuideBtn" type="Button" parent="HUD/PauseOverlay/Center/PauseCard/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 36)
+text = "GUÍA"
+
 [node name="MenuBtn" type="Button" parent="HUD/PauseOverlay/Center/PauseCard/VBox"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 36)
@@ -744,3 +766,72 @@ theme_override_styles/normal = SubResource("SB_primary_btn")
 layout_mode = 2
 custom_minimum_size = Vector2(0, 34)
 text = "MENÚ PRINCIPAL"
+
+[node name="GuideOverlay" type="Control" parent="HUD"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="HUD/GuideOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.04, 0.03, 0.025, 0.72)
+
+[node name="Center" type="CenterContainer" parent="HUD/GuideOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="GuideCard" type="PanelContainer" parent="HUD/GuideOverlay/Center"]
+layout_mode = 2
+custom_minimum_size = Vector2(600, 0)
+theme_override_styles/panel = SubResource("SB_modal")
+
+[node name="VBox" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="GuideTitle" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "GUÍA RÁPIDA"
+theme_override_font_sizes/font_size = 24
+theme_override_colors/font_color = Color(0.95, 0.79, 0.36, 1)
+
+[node name="GuideBody" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox"]
+layout_mode = 2
+text = "DE PIE (TACHI-WAZA)
+A/D Mover · W/S Postura / Bogyo / Sprawl · J Agarre (atrás+J rompe)
+K Seoi-nage · L Osoto-gari · H Piernas (Double / Single Leg)
+
+EN SUELO (NE-WAZA)
+A/D Peso / Palanca · J Presión / Apretar · K Pasar / Barrer / Escapar
+S Framing / Defensa · L Sumisión / Pin · H Pararse
+
+4 MODOS OFICIALES
+JUDO (02:00): Ippon / 2 Waza-ari, a 3 pts, Golden Score, sin piernas.
+SUB ONLY (03:00): Solo sumisión (tap-out); empate si termina el reloj.
+GRAPPLING (03:00): +2 Derribo/Sweep · +3 Pase · +4 Montada/Espalda · Sumisión.
+WRESTLING (02:00): Pin (2.2 s), Tech Fall (+10), +2 Derribo/Near Fall, +1 Escape.
+
+P2 LOCAL: ←/→ ↑/↓ · U Agarre · I Pasar/Seoi · O Osoto/Sum./Pin · P Piernas/Pararse
+ATAJOS: F1 Guía en combate · M Sonido · R Ronda · Esc Pausa / Cerrar"
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.94, 0.9, 0.82, 0.95)
+
+[node name="CloseGuideBtn" type="Button" parent="HUD/GuideOverlay/Center/GuideCard/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 36)
+text = "CERRAR"
+theme_override_styles/normal = SubResource("SB_primary_btn")

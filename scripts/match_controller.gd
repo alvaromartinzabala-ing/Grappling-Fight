@@ -8,6 +8,9 @@ const SPAWN_OFFSET_X: float = 128.0
 const MATE_TIME_LIMIT: float = 1.5
 const JUDO_DURATION_SEC: float = 120.0
 const GRAPPLING_DURATION_SEC: float = 180.0
+const WRESTLING_DURATION_SEC: float = 120.0
+const WRESTLING_TECH_FALL_DIFF: int = 10
+const MATCH_OVER_DELAY_REAL_SEC: float = 0.85
 const HITSTOP_SCALE: float = 0.04
 const HITSTOP_REAL_SEC: float = 0.065
 const IPPON_SLOWMO_SCALE: float = 0.25
@@ -24,6 +27,8 @@ const CALLOUT_DURATION: float = 0.75
 
 const PTS_TAKEDOWN: int = 2
 const PTS_SWEEP: int = 2
+const PTS_ESCAPE: int = 1
+const PTS_NEAR_FALL: int = 2
 const PTS_GUARD_PASS: int = 3
 const PTS_MOUNT: int = 4
 const PTS_BACK: int = 4
@@ -60,6 +65,7 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var btn_rule_judo: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow/RuleJudo
 @onready var btn_rule_sub: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow/RuleSubOnly
 @onready var btn_rule_grappling: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow/RuleGrappling
+@onready var btn_rule_wrestling: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow/RuleWrestling
 @onready var btn_attire_gi: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/AttireRow/AttireGi
 @onready var btn_attire_nogi: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/AttireRow/AttireNoGi
 @onready var btn_mode_ai: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/ModeRow/ModeVSAI
@@ -69,13 +75,18 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var btn_diff_1: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection/DiffRow/Diff1
 @onready var btn_diff_2: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection/DiffRow/Diff2
 @onready var btn_start: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/StartBtn
-@onready var btn_quit: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/QuitBtn
+@onready var btn_title_guide: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/TitleActionsRow/GuideBtn
+@onready var btn_quit: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/TitleActionsRow/QuitBtn
 
 @onready var pause_overlay: Control = $HUD/PauseOverlay
 @onready var btn_resume: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/ResumeBtn
 @onready var btn_restart_match: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/RestartMatchBtn
 @onready var btn_mute: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/MuteBtn
+@onready var btn_pause_guide: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/PauseGuideBtn
 @onready var btn_menu: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/MenuBtn
+
+@onready var guide_overlay: Control = $HUD/GuideOverlay
+@onready var btn_close_guide: Button = $HUD/GuideOverlay/Center/GuideCard/VBox/CloseGuideBtn
 
 @onready var over_overlay: Control = $HUD/MatchOverOverlay
 @onready var winner_label: Label = $HUD/MatchOverOverlay/Center/OverCard/VBox/WinnerLabel
@@ -117,6 +128,7 @@ var stats: Dictionary = {
 	"p1_pass": 0, "p2_pass": 0,
 	"p1_sweep": 0, "p2_sweep": 0,
 	"p1_sub": 0, "p2_sub": 0,
+	"p1_pin": 0, "p2_pin": 0,
 }
 
 var _p1_out_timer: float = 0.0
@@ -126,6 +138,8 @@ var _pending_slowmo_sec: float = 0.0
 var _slowmo_remaining: float = 0.0
 var _saved_time_scale: float = 1.0
 var _reset_remaining: float = 0.0
+var _match_over_delay_remaining: float = 0.0
+var _match_over_overlay_pending: bool = false
 var _banner_remaining: float = 0.0
 var _shake_power: float = 0.0
 var _ippon_focus_active: bool = false
@@ -194,6 +208,8 @@ func _wire_ground_signals() -> void:
 	ground_ctrl.submission_window_triggered.connect(_on_submission_window)
 	ground_ctrl.submission_completed.connect(_on_submission_completed)
 	ground_ctrl.submission_escaped.connect(_on_submission_escaped)
+	ground_ctrl.pin_count_tick.connect(_on_pin_count_tick)
+	ground_ctrl.pin_completed.connect(_on_pin_completed)
 	ground_ctrl.stand_up_requested.connect(_on_ground_stand_up)
 	ground_ctrl.stalling_mate.connect(_on_ground_stalling_mate)
 
@@ -233,6 +249,7 @@ func _wire_ui() -> void:
 	btn_rule_judo.pressed.connect(_on_select_ruleset.bind("judo"))
 	btn_rule_sub.pressed.connect(_on_select_ruleset.bind("sub_only"))
 	btn_rule_grappling.pressed.connect(_on_select_ruleset.bind("grappling"))
+	btn_rule_wrestling.pressed.connect(_on_select_ruleset.bind("wrestling"))
 	btn_attire_gi.pressed.connect(_on_select_attire.bind("gi"))
 	btn_attire_nogi.pressed.connect(_on_select_attire.bind("nogi"))
 	btn_mode_ai.pressed.connect(_on_select_mode.bind(true))
@@ -241,20 +258,34 @@ func _wire_ui() -> void:
 	btn_diff_1.pressed.connect(_on_select_diff.bind(1))
 	btn_diff_2.pressed.connect(_on_select_diff.bind(2))
 	btn_start.pressed.connect(_on_start_pressed)
+	btn_title_guide.pressed.connect(set_guide_open.bind(true))
 	btn_quit.pressed.connect(_on_quit_pressed)
 
 	btn_resume.pressed.connect(_on_resume_pressed)
 	btn_restart_match.pressed.connect(_on_start_pressed)
 	btn_mute.pressed.connect(_on_toggle_mute)
+	btn_pause_guide.pressed.connect(set_guide_open.bind(true))
 	btn_menu.pressed.connect(return_to_title)
 
 	btn_rematch.pressed.connect(_on_start_pressed)
 	btn_over_menu.pressed.connect(return_to_title)
+	btn_close_guide.pressed.connect(set_guide_open.bind(false))
+
+
+func set_guide_open(open: bool) -> void:
+	guide_overlay.visible = open
 
 
 func _on_select_ruleset(mode: String) -> void:
 	ruleset_mode = mode
+	if mode == "wrestling":
+		attire_mode = "nogi"
 	_refresh_title_buttons()
+	if match_state == "title":
+		_destroy_judokas()
+		_spawn_judokas()
+		p1.set_controls_enabled(false)
+		p2.set_controls_enabled(false)
 
 
 func _on_select_attire(attire: String) -> void:
@@ -294,6 +325,7 @@ func _refresh_title_buttons() -> void:
 	btn_rule_judo.add_theme_stylebox_override("normal", _style_selected if ruleset_mode == "judo" else _style_normal)
 	btn_rule_sub.add_theme_stylebox_override("normal", _style_selected if ruleset_mode == "sub_only" else _style_normal)
 	btn_rule_grappling.add_theme_stylebox_override("normal", _style_selected if ruleset_mode == "grappling" else _style_normal)
+	btn_rule_wrestling.add_theme_stylebox_override("normal", _style_selected if ruleset_mode == "wrestling" else _style_normal)
 	btn_attire_gi.add_theme_stylebox_override("normal", _style_selected if attire_mode == "gi" else _style_normal)
 	btn_attire_nogi.add_theme_stylebox_override("normal", _style_selected if attire_mode == "nogi" else _style_normal)
 	btn_mode_ai.add_theme_stylebox_override("normal", _style_selected if vs_ai else _style_normal)
@@ -314,6 +346,7 @@ func _reset_stats() -> void:
 		"p1_pass": 0, "p2_pass": 0,
 		"p1_sweep": 0, "p2_sweep": 0,
 		"p1_sub": 0, "p2_sub": 0,
+		"p1_pin": 0, "p2_pin": 0,
 	}
 
 
@@ -325,19 +358,21 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 	_pending_slowmo_sec = 0.0
 	_slowmo_remaining = 0.0
 	_reset_remaining = 0.0
+	_match_over_delay_remaining = 0.0
+	_match_over_overlay_pending = false
 	_ippon_focus_active = false
 
 	vs_ai = use_ai
 	ai_difficulty = clampi(ai_diff, 0, 2)
 	ai.set_difficulty(ai_difficulty)
-	ruleset_mode = ruleset if ruleset in ["judo", "sub_only", "grappling"] else "judo"
+	ruleset_mode = ruleset if ruleset in ["judo", "sub_only", "grappling", "wrestling"] else "judo"
 	attire_mode = "nogi" if attire == "nogi" else "gi"
 	target_points = 3 if ruleset_mode == "judo" else 0
 	golden_score = false
 	draw_result = false
 	winner_side = 0
 	win_reason = ""
-	clock_sec = JUDO_DURATION_SEC if ruleset_mode == "judo" else GRAPPLING_DURATION_SEC
+	clock_sec = JUDO_DURATION_SEC if ruleset_mode == "judo" else (WRESTLING_DURATION_SEC if ruleset_mode == "wrestling" else GRAPPLING_DURATION_SEC)
 	p1_points = 0
 	p2_points = 0
 	p1_waza_ari = 0
@@ -349,6 +384,7 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 	title_overlay.visible = false
 	pause_overlay.visible = false
 	over_overlay.visible = false
+	guide_overlay.visible = false
 	top_bar.visible = true
 	controls_bar.visible = false
 	reset_round()
@@ -363,6 +399,8 @@ func return_to_title() -> void:
 	_slowmo_remaining = 0.0
 	_reset_remaining = 0.0
 	_banner_remaining = 0.0
+	_match_over_delay_remaining = 0.0
+	_match_over_overlay_pending = false
 	_ippon_focus_active = false
 	_last_technique_name = ""
 	golden_score = false
@@ -371,6 +409,7 @@ func return_to_title() -> void:
 	match_state = "title"
 	ground_ctrl.stop()
 	ground_hud.visible = false
+	guide_overlay.visible = false
 	_vfx_particles.clear()
 	_vfx_rings.clear()
 	_vfx_callouts.clear()
@@ -440,6 +479,7 @@ func _spawn_judokas() -> void:
 	p1.judoka_id = 1
 	p1.facing = 1
 	p1.attire_mode = attire_mode
+	p1.wrestling_singlet = ruleset_mode == "wrestling"
 	p1.leg_takedowns_allowed = allow_legs
 	p1.opponent = p2
 	p1.joint_container = joints_root
@@ -447,6 +487,7 @@ func _spawn_judokas() -> void:
 	p2.judoka_id = 2
 	p2.facing = -1
 	p2.attire_mode = attire_mode
+	p2.wrestling_singlet = ruleset_mode == "wrestling"
 	p2.leg_takedowns_allowed = allow_legs
 	p2.opponent = p1
 	p2.joint_container = joints_root
@@ -531,12 +572,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		_on_toggle_mute()
 		return
 	if event.is_action_pressed("pause_game"):
+		if guide_overlay.visible:
+			set_guide_open(false)
+			return
 		if match_state == "playing":
 			set_paused(true)
 		elif match_state == "paused":
 			set_paused(false)
 		return
-	if match_state == "title" and event.is_action_pressed("ui_accept"):
+	if match_state == "title" and not guide_overlay.visible and event.is_action_pressed("ui_accept"):
 		start_match(vs_ai, ai_difficulty, ruleset_mode, attire_mode)
 		return
 	if match_state != "playing":
@@ -560,7 +604,7 @@ func _process(_delta: float) -> void:
 	var real_dt: float = clampf(float(now_us - _last_usec) / 1000000.0, 0.0, 0.1)
 	_last_usec = now_us
 
-	if match_state == "playing":
+	if match_state == "playing" or _match_over_overlay_pending:
 		if _hitstop_remaining > 0.0:
 			_hitstop_remaining -= real_dt
 			if _hitstop_remaining <= 0.0:
@@ -575,6 +619,12 @@ func _process(_delta: float) -> void:
 			if _slowmo_remaining <= 0.0:
 				Engine.time_scale = 1.0
 
+	if _match_over_overlay_pending:
+		_match_over_delay_remaining -= real_dt
+		if _match_over_delay_remaining <= 0.0:
+			flush_match_over_overlay()
+
+	if match_state == "playing":
 		if round_active:
 			_tick_clock(real_dt)
 
@@ -889,12 +939,12 @@ func _on_judoka_impact(judoka_id: int, impact_speed: float, back_dot: float, _bo
 		return
 
 	var winner_id: int = 2 if judoka_id == 1 else 1
-	if ruleset_mode == "grappling" or ruleset_mode == "sub_only":
+	if ruleset_mode == "grappling" or ruleset_mode == "sub_only" or ruleset_mode == "wrestling":
 		var valid_takedown: bool = impact_speed >= 95.0 and (absf(back_dot) >= 0.22 or absf(fallen.torso.rotation) >= 0.85)
 		if not valid_takedown:
 			return
 		var fall_x: float = fallen.torso.global_position.x
-		if ruleset_mode == "grappling":
+		if ruleset_mode == "grappling" or ruleset_mode == "wrestling":
 			award_grappling_points(winner_id, PTS_TAKEDOWN, "Takedown", true)
 			if match_state == "playing":
 				_enter_ground_combat(winner_id, fall_x)
@@ -950,7 +1000,11 @@ func _enter_ground_combat(top_id: int, world_x: float) -> void:
 			part.linear_velocity = Vector2.ZERO
 			part.angular_velocity = 0.0
 			part.freeze = true
-	ground_ctrl.start(top_id, world_x, attire_mode, s1, s2)
+	ground_ctrl.submissions_allowed = ruleset_mode != "wrestling"
+	ground_ctrl.pin_enabled = ruleset_mode == "wrestling"
+	ground_ctrl.wrestling_singlet = ruleset_mode == "wrestling" and attire_mode == "nogi"
+	var start_pos: String = GroundController.POS_SIDE_CONTROL if ruleset_mode == "wrestling" else GroundController.POS_CLOSED_GUARD
+	ground_ctrl.start(top_id, world_x, attire_mode, s1, s2, start_pos)
 	round_active = true
 	_reset_remaining = 0.0
 	ground_hud.visible = true
@@ -998,8 +1052,13 @@ func _on_ground_position_changed(new_pos: String, top_id: int, _bottom_id: int, 
 	elif reason == "Barrido":
 		var sk: String = "p1_sweep" if top_id == 1 else "p2_sweep"
 		stats[sk] = int(stats[sk]) + 1
-	if pts > 0 and ruleset_mode == "grappling":
-		award_grappling_points(top_id, pts, reason, true)
+	if pts > 0 and (ruleset_mode == "grappling" or ruleset_mode == "wrestling"):
+		var award_pts: int = pts
+		var award_reason: String = reason
+		if ruleset_mode == "wrestling" and (new_pos == GroundController.POS_MOUNT or new_pos == GroundController.POS_BACK_CONTROL):
+			award_pts = PTS_NEAR_FALL
+			award_reason = "Near Fall"
+		award_grappling_points(top_id, award_pts, award_reason, true)
 	else:
 		var lbl: String = GroundController.get_position_label(new_pos)
 		_spawn_callout(Vector2(ground_ctrl.origin_x, -108.0), lbl, Color("f0c45d"))
@@ -1048,7 +1107,28 @@ func _on_submission_escaped(_defender_id: int, _attacker_id: int, _sub_id: Strin
 	_spawn_callout(Vector2(ground_ctrl.origin_x, -102.0), "ESCAPA!", Color("8cd6ad"))
 
 
-func _on_ground_stand_up(_player_id: int) -> void:
+func _on_pin_count_tick(count: int) -> void:
+	sound_fx.play_block()
+	_shake_power = maxf(_shake_power, 6.0)
+	_spawn_callout(Vector2(ground_ctrl.origin_x, -112.0), "%d!" % count, Color("f56c54"))
+
+
+func _on_pin_completed(top_id: int, _bottom_id: int) -> void:
+	var key: String = "p1_pin" if top_id == 1 else "p2_pin"
+	stats[key] = int(stats[key]) + 1
+	sound_fx.play_tap()
+	sound_fx.play_signal("ippon")
+	_spawn_dust(Vector2(ground_ctrl.origin_x, -2.0), 12, 1.15, 1.15)
+	_spawn_ring(Vector2(ground_ctrl.origin_x, -14.0), 104.0, Color("f56c54"), 0.50)
+	_trigger_hitstop(false)
+	_finish_match(top_id, "PIN — TOQUE DE ESPALDA")
+
+
+func _on_ground_stand_up(player_id: int) -> void:
+	if ruleset_mode == "wrestling":
+		award_grappling_points(player_id, PTS_ESCAPE, "Escape", true)
+		if match_state != "playing":
+			return
 	_exit_ground_to_standing("DE PIE", false)
 
 
@@ -1067,6 +1147,11 @@ func award_grappling_points(winner_id: int, pts: int, reason: String, keep_groun
 		ground_ctrl.stop()
 		ground_hud.visible = false
 		_finish_match(winner_id, reason)
+		return
+	if ruleset_mode == "wrestling" and abs(p1_points - p2_points) >= WRESTLING_TECH_FALL_DIFF:
+		sound_fx.play_signal("ippon")
+		_trigger_hitstop(false)
+		_finish_match(1 if p1_points > p2_points else 2, "TECH FALL — +%d PTS" % abs(p1_points - p2_points))
 		return
 	var cx: float = ground_ctrl.origin_x if keep_ground else (p2.torso.global_position.x if winner_id == 1 else p1.torso.global_position.x)
 	_spawn_callout(Vector2(cx, -112.0), "+%d %s" % [pts, reason.to_upper()], Color("f5c556"))
@@ -1191,23 +1276,22 @@ func _finish_match(win_id: int, reason: String) -> void:
 	draw_result = false
 	win_reason = reason
 	match_state = "match_over"
-	Engine.time_scale = 1.0
-	_saved_time_scale = 1.0
-	_hitstop_remaining = 0.0
-	_pending_slowmo_sec = 0.0
-	_slowmo_remaining = 0.0
 	_reset_remaining = 0.0
 	if p1 != null and p2 != null:
 		p1.set_round_ended(win_id)
 		p2.set_round_ended(win_id)
 	_clear_all_grips()
 
-	banner_label.visible = false
-	sub_banner_label.visible = false
 	var win_name: String = "BLANCO" if win_id == 1 else "AZUL"
 	if reason.begins_with("SUMISIÓN"):
 		winner_label.text = "VICTORIA POR SUMISIÓN — %s" % win_name
 		final_score_label.text = reason
+	elif reason.begins_with("PIN"):
+		winner_label.text = "VICTORIA POR PIN — %s" % win_name
+		final_score_label.text = reason
+	elif reason.begins_with("TECH FALL"):
+		winner_label.text = "VICTORIA POR TECH FALL — %s" % win_name
+		final_score_label.text = "%d — %d  ·  %s" % [p1_points, p2_points, reason]
 	else:
 		winner_label.text = "VICTORIA — %s" % win_name
 		var score_line: String = "%d — %d" % [p1_points, p2_points]
@@ -1215,13 +1299,36 @@ func _finish_match(win_id: int, reason: String) -> void:
 			score_line += "  ·  GOLDEN SCORE"
 		final_score_label.text = score_line
 	_write_stats_text()
-	over_overlay.visible = true
 	_update_hud()
+
+	var dramatic_finish: bool = reason.begins_with("SUMISIÓN") or reason.begins_with("PIN") or reason.begins_with("TECH FALL")
+	if dramatic_finish:
+		var title_txt: String = "SUMISIÓN" if reason.begins_with("SUMISIÓN") else ("PIN!" if reason.begins_with("PIN") else "TECH FALL")
+		_show_banner(title_txt, "%s · %s" % [win_name, reason], Color("f5c556"), MATCH_OVER_DELAY_REAL_SEC)
+		over_overlay.visible = false
+		_match_over_delay_remaining = MATCH_OVER_DELAY_REAL_SEC
+		_match_over_overlay_pending = true
+	else:
+		flush_match_over_overlay()
+
+
+func flush_match_over_overlay() -> void:
+	_match_over_delay_remaining = 0.0
+	_match_over_overlay_pending = false
+	_hitstop_remaining = 0.0
+	_pending_slowmo_sec = 0.0
+	_slowmo_remaining = 0.0
+	_saved_time_scale = 1.0
+	Engine.time_scale = 1.0
+	banner_label.visible = false
+	sub_banner_label.visible = false
+	over_overlay.visible = true
 
 
 func _write_stats_text() -> void:
-	stats_label.text = "BLANCO  vs  AZUL\nSumisiones: %d — %d   ·   Ippon: %d — %d\nWaza-ari: %d — %d   ·   Sprawl: %d — %d\nBogyo: %d — %d   ·   Kaeshi: %d — %d\nPasajes: %d — %d   ·   Barridos: %d — %d" % [
+	stats_label.text = "BLANCO  vs  AZUL\nSumisiones: %d — %d   ·   Pin: %d — %d\nIppon: %d — %d   ·   Waza-ari: %d — %d\nSprawl: %d — %d   ·   Bogyo: %d — %d\nKaeshi: %d — %d   ·   Pasajes: %d — %d   ·   Barridos: %d — %d" % [
 		int(stats["p1_sub"]), int(stats["p2_sub"]),
+		int(stats["p1_pin"]), int(stats["p2_pin"]),
 		int(stats["p1_ippon"]), int(stats["p2_ippon"]),
 		int(stats["p1_waza"]), int(stats["p2_waza"]),
 		int(stats["p1_sprawl"]), int(stats["p2_sprawl"]),
@@ -1335,7 +1442,7 @@ func _update_hud() -> void:
 	p1_waza_label.text = _format_waza_pips(p1_waza_ari)
 	p2_waza_label.text = _format_waza_pips(p2_waza_ari)
 
-	var rule_tag: String = "JUDO" if ruleset_mode == "judo" else ("SUB ONLY" if ruleset_mode == "sub_only" else "GRAPPLING")
+	var rule_tag: String = "JUDO" if ruleset_mode == "judo" else ("SUB ONLY" if ruleset_mode == "sub_only" else ("WRESTLING" if ruleset_mode == "wrestling" else "GRAPPLING"))
 	var att_tag: String = "NO-GI" if attire_mode == "nogi" else "GI"
 	mode_label.text = "%s · %s" % [rule_tag, att_tag]
 	round_label.text = "R%d" % round_number
@@ -1363,6 +1470,13 @@ func _update_hud() -> void:
 			ground_fill.position.x = 0.0
 			ground_fill.size.x = maxf(2.0, GROUND_TRACK_W * danger)
 			ground_fill.color = Color("f2b84b").lerp(Color("d94532"), danger)
+		elif ground_ctrl.pin_enabled and ground_ctrl.pin_timer > 0.0:
+			var p_ratio: float = clampf(ground_ctrl.pin_timer / GroundController.PIN_DURATION, 0.0, 1.0)
+			ground_pos_label.text = "PIN!"
+			ground_pos_label.add_theme_color_override("font_color", Color("f26f55") if p_ratio > 0.55 else Color("f5c556"))
+			ground_fill.position.x = 0.0
+			ground_fill.size.x = maxf(2.0, GROUND_TRACK_W * p_ratio)
+			ground_fill.color = Color("f2b84b").lerp(Color("c93b2e"), p_ratio)
 		else:
 			ground_pos_label.text = GroundController.get_position_label(ground_ctrl.position_id)
 			ground_pos_label.add_theme_color_override("font_color", Color("f2c75c"))
@@ -1785,27 +1899,43 @@ func _draw_ground_fighter(
 	knee_bend: float
 ) -> void:
 	var is_nogi: bool = ground_ctrl.attire_mode == "nogi"
+	var is_singlet: bool = is_nogi and ground_ctrl.wrestling_singlet
 	var main_col: Color
 	var shade_col: Color
 	var accent_col: Color
 	var shorts_col: Color
 	var outline_col: Color
 	if pid == 1:
-		main_col = Color("f0eee8") if is_nogi else Color("f6f2e8")
-		shade_col = Color("343942") if is_nogi else Color("d8d0bd")
-		accent_col = Color("2b3038") if is_nogi else Color("b9ae97")
-		shorts_col = Color("22262e") if is_nogi else Color("f6f2e8")
-		outline_col = Color("1f2329") if is_nogi else Color("463d33")
+		if is_singlet:
+			main_col = Color("f4f1ea")
+			shade_col = Color("d4cec1")
+			accent_col = Color("b83227")
+			shorts_col = Color("b83227")
+			outline_col = Color("3a1916")
+		else:
+			main_col = Color("f0eee8") if is_nogi else Color("f6f2e8")
+			shade_col = Color("343942") if is_nogi else Color("d8d0bd")
+			accent_col = Color("2b3038") if is_nogi else Color("b9ae97")
+			shorts_col = Color("22262e") if is_nogi else Color("f6f2e8")
+			outline_col = Color("1f2329") if is_nogi else Color("463d33")
 	else:
-		main_col = Color("1b325c") if is_nogi else Color("2859ad")
-		shade_col = Color("122342") if is_nogi else Color("1b3f7d")
-		accent_col = Color("2aa0c4") if is_nogi else Color("122c59")
-		shorts_col = Color("13213b") if is_nogi else Color("2859ad")
-		outline_col = Color("0d172b") if is_nogi else Color("0f1d38")
+		if is_singlet:
+			main_col = Color("234c96")
+			shade_col = Color("163469")
+			accent_col = Color("122447")
+			shorts_col = Color("122447")
+			outline_col = Color("0b162b")
+		else:
+			main_col = Color("1b325c") if is_nogi else Color("2859ad")
+			shade_col = Color("122342") if is_nogi else Color("1b3f7d")
+			accent_col = Color("2aa0c4") if is_nogi else Color("122c59")
+			shorts_col = Color("13213b") if is_nogi else Color("2859ad")
+			outline_col = Color("0d172b") if is_nogi else Color("0f1d38")
 	var skin := Color("e3b992")
 	var skin_dark := Color("c5936b")
 
-	_draw_ik_seg(shoulder, hand_back, Judoka.ARM_UPPER_LEN, Judoka.ARM_LOWER_LEN, elbow_bend, shade_col if not is_nogi else skin_dark, outline_col, 7.2, skin_dark, is_nogi, accent_col.darkened(0.2))
+	var arm_sleeve_col: Color = skin_dark if is_singlet else accent_col.darkened(0.2)
+	_draw_ik_seg(shoulder, hand_back, Judoka.ARM_UPPER_LEN, Judoka.ARM_LOWER_LEN, elbow_bend, shade_col if not is_nogi else skin_dark, outline_col, 7.2, skin_dark, is_nogi, arm_sleeve_col)
 	_draw_ik_seg(hip, foot_back, Judoka.LEG_UPPER_LEN, Judoka.LEG_LOWER_LEN, knee_bend, shade_col if not is_nogi else skin_dark, outline_col, 8.6, skin_dark, is_nogi, shorts_col.darkened(0.2))
 	_draw_seg_poly(hip, shoulder, 14.5, 16.0, main_col, outline_col)
 	if not is_nogi:
@@ -1818,13 +1948,16 @@ func _draw_ground_fighter(
 		var sperp := Vector2(-sdir.y, sdir.x)
 		_draw_seg_poly(hip, hip + sdir * 20.0, 14.2, 13.8, shorts_col, outline_col)
 		grip_overlay.draw_line(hip + sdir * 20.0 - sperp * 13.5, hip + sdir * 20.0 + sperp * 13.5, accent_col, 3.0)
+		if is_singlet:
+			grip_overlay.draw_line(shoulder - sperp * 9.0, hip.lerp(shoulder, 0.65) - sperp * 9.0, accent_col, 4.5)
+			grip_overlay.draw_line(shoulder + sperp * 9.0, hip.lerp(shoulder, 0.65) + sperp * 9.0, accent_col, 4.5)
 
 	grip_overlay.draw_circle(head_pos, 13.5, skin)
 	grip_overlay.draw_arc(head_pos, 13.5, 0.0, TAU, 18, skin_dark, 1.5)
 	grip_overlay.draw_arc(head_pos, 13.2, PI * 0.9, TAU * 0.92, 12, Color("1f1915"), 5.2)
 
 	_draw_ik_seg(hip, foot_front, Judoka.LEG_UPPER_LEN, Judoka.LEG_LOWER_LEN, knee_bend, main_col if not is_nogi else skin, outline_col, 9.2, skin, is_nogi, shorts_col)
-	_draw_ik_seg(shoulder, hand_front, Judoka.ARM_UPPER_LEN, Judoka.ARM_LOWER_LEN, elbow_bend, main_col if not is_nogi else skin, outline_col, 7.6, skin, is_nogi, accent_col)
+	_draw_ik_seg(shoulder, hand_front, Judoka.ARM_UPPER_LEN, Judoka.ARM_LOWER_LEN, elbow_bend, main_col if not is_nogi else skin, outline_col, 7.6, skin, is_nogi, skin if is_singlet else accent_col)
 	grip_overlay.draw_circle(hand_front, 5.8, skin)
 
 

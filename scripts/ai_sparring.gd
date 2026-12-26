@@ -126,7 +126,8 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float) -> void:
 	if opp.shoot_timer > 0.0:
 		if not _react_rolled:
 			_react_rolled = true
-			_react_action = "sprawl" if _rng.randf() < _sprawl_chance else "none"
+			var sp_chance: float = minf(0.94, _sprawl_chance + (0.08 if self_j.wrestling_singlet else 0.0))
+			_react_action = "sprawl" if _rng.randf() < sp_chance else "none"
 		if _react_action == "sprawl":
 			self_j.set_input(0.0, 0.90, false, false, false, false)
 			return
@@ -158,7 +159,8 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float) -> void:
 
 	var grab_dist: float = self_j.get_grab_range() - 8.0
 	if not self_j.is_gripping:
-		if self_j.leg_takedowns_allowed and dist >= 98.0 and dist <= Judoka.SHOOT_MAX_DIST - 6.0 and not opp.is_low_posture() and _attack_cooldown <= 0.0 and self_j.throw_cooldown <= 0.0 and self_j.stamina >= Judoka.SHOOT_COST and _rng.randf() < (0.04 if difficulty == 0 else (0.07 if difficulty == 1 else 0.12)):
+		var shoot_prob: float = (0.04 if difficulty == 0 else (0.07 if difficulty == 1 else 0.12)) * (2.2 if self_j.wrestling_singlet else 1.0)
+		if self_j.leg_takedowns_allowed and dist >= 98.0 and dist <= Judoka.SHOOT_MAX_DIST - 6.0 and not opp.is_low_posture() and _attack_cooldown <= 0.0 and self_j.throw_cooldown <= 0.0 and self_j.stamina >= Judoka.SHOOT_COST and _rng.randf() < shoot_prob:
 			shoot = true
 			_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
 		elif dist > grab_dist:
@@ -248,16 +250,25 @@ func update_ground_controls(self_id: int, gc: GroundController, delta: float) ->
 	if self_id == gc.top_id:
 		_ground_frame_rolled = false
 		_ground_framing = false
-		if gc.control_progress < 0.72 and stamina > 30.0:
+		var want_pin: bool = gc.pin_enabled and (gc.position_id == GroundController.POS_SIDE_CONTROL or gc.position_id == GroundController.POS_MOUNT) and gc.control_progress >= 0.50 and stamina > 12.0
+		if want_pin:
 			grab = true
-		if gc.can_attempt_submission(self_id) and _ground_cd <= 0.0 and _rng.randf() < (0.04 if difficulty == 0 else (0.09 if difficulty == 1 else 0.15)):
+			sub = true
+		elif gc.control_progress < 0.72 and stamina > 30.0:
+			grab = true
+		if not gc.pin_enabled and gc.can_attempt_submission(self_id) and _ground_cd <= 0.0 and _rng.randf() < (0.04 if difficulty == 0 else (0.09 if difficulty == 1 else 0.15)):
 			sub = true
 			_ground_cd = _rng.randf_range(0.8, 1.4)
-		elif _ground_cd <= 0.0 and stamina >= (44.0 if difficulty == 0 else (36.0 if difficulty == 1 else 30.0)):
+		elif not want_pin and _ground_cd <= 0.0 and stamina >= (44.0 if difficulty == 0 else (36.0 if difficulty == 1 else 30.0)):
 			adv = true
 			_ground_cd = _rng.randf_range(_attack_cd_min * 0.75, _attack_cd_max * 0.8)
 	else:
-		if gc.top_transition_timer > 0.0:
+		if gc.pin_enabled and gc.pin_timer > 0.25:
+			posture_y = 0.90
+			if _ground_cd <= 0.0 and stamina >= GroundController.ADVANCE_COST:
+				adv = true
+				_ground_cd = _rng.randf_range(0.55, 0.95)
+		elif gc.top_transition_timer > 0.0:
 			if not _ground_frame_rolled:
 				_ground_frame_rolled = true
 				_ground_framing = _rng.randf() < _sprawl_chance
@@ -266,12 +277,12 @@ func update_ground_controls(self_id: int, gc: GroundController, delta: float) ->
 		else:
 			_ground_frame_rolled = false
 			_ground_framing = false
-			if gc.can_attempt_submission(self_id) and _ground_cd <= 0.0 and _rng.randf() < (0.05 if difficulty == 0 else (0.10 if difficulty == 1 else 0.18)):
-				sub = true
-				_ground_cd = _rng.randf_range(0.75, 1.25)
-			elif gc.can_stand_up(self_id) and _ground_cd <= 0.0 and stamina >= 28.0 and _rng.randf() < (0.35 if difficulty < 2 else 0.18):
+			if gc.can_stand_up(self_id) and _ground_cd <= 0.0 and stamina >= 24.0 and _rng.randf() < (0.45 if gc.pin_enabled else (0.35 if difficulty < 2 else 0.18)):
 				stand = true
 				_ground_cd = 0.6
+			elif gc.can_attempt_submission(self_id) and _ground_cd <= 0.0 and _rng.randf() < (0.05 if difficulty == 0 else (0.10 if difficulty == 1 else 0.18)):
+				sub = true
+				_ground_cd = _rng.randf_range(0.75, 1.25)
 			elif _ground_cd <= 0.0 and stamina >= (42.0 if difficulty == 0 else (34.0 if difficulty == 1 else 28.0)):
 				adv = true
 				_ground_cd = _rng.randf_range(_attack_cd_min * 0.75, _attack_cd_max * 0.8)

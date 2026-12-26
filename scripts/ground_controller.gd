@@ -8,6 +8,8 @@ signal escape_completed(escaper_id: int, new_pos: String)
 signal submission_window_triggered(attacker_id: int, defender_id: int, sub_id: String)
 signal submission_completed(attacker_id: int, defender_id: int, sub_id: String)
 signal submission_escaped(defender_id: int, attacker_id: int, sub_id: String)
+signal pin_count_tick(count: int)
+signal pin_completed(top_id: int, bottom_id: int)
 signal stand_up_requested(player_id: int)
 signal stalling_mate()
 
@@ -37,6 +39,10 @@ const SUB_SQUEEZE_DRAIN: float = 16.0
 const SUB_ESCAPE_COST: float = 18.0
 const SUB_ESCAPE_COOLDOWN: float = 0.65
 
+const PIN_DURATION: float = 2.2
+const PIN_TICK_1: float = 0.75
+const PIN_TICK_2: float = 1.50
+
 const PTS_GUARD_PASS: int = 3
 const PTS_MOUNT: int = 4
 const PTS_BACK: int = 4
@@ -50,6 +56,11 @@ var origin_x: float = 0.0
 var control_progress: float = 0.0
 var stalling_timer: float = 0.0
 var attire_mode: String = "gi"
+var wrestling_singlet: bool = false
+var submissions_allowed: bool = true
+var pin_enabled: bool = false
+var pin_timer: float = 0.0
+var _pin_ticks_sent: int = 0
 var p1_stamina: float = 100.0
 var p2_stamina: float = 100.0
 
@@ -133,9 +144,9 @@ func _clear_inputs() -> void:
 	}
 
 
-func start(initial_top_id: int, world_x: float, attire: String, s1: float, s2: float) -> void:
+func start(initial_top_id: int, world_x: float, attire: String, s1: float, s2: float, initial_pos: String = POS_CLOSED_GUARD) -> void:
 	active = true
-	position_id = POS_CLOSED_GUARD
+	position_id = initial_pos
 	top_id = 1 if initial_top_id == 1 else 2
 	bottom_id = 2 if top_id == 1 else 1
 	origin_x = clampf(world_x, -320.0, 320.0)
@@ -144,6 +155,8 @@ func start(initial_top_id: int, world_x: float, attire: String, s1: float, s2: f
 	p2_stamina = clampf(s2, 0.0, 100.0)
 	control_progress = 0.0
 	stalling_timer = 0.0
+	pin_timer = 0.0
+	_pin_ticks_sent = 0
 	top_transition_timer = 0.0
 	bottom_transition_timer = 0.0
 	top_pressuring = false
@@ -184,6 +197,8 @@ func stop() -> void:
 	sub_active = false
 	sub_id = ""
 	sub_progress = 0.0
+	pin_timer = 0.0
+	_pin_ticks_sent = 0
 	_bottom_framed_during_pass = false
 	_clear_inputs()
 
@@ -232,7 +247,7 @@ func set_player_input(
 
 
 func can_attempt_submission(pid: int) -> bool:
-	if not active or sub_active or get_stamina(pid) < SUB_ENTRY_COST:
+	if not active or not submissions_allowed or sub_active or get_stamina(pid) < SUB_ENTRY_COST:
 		return false
 	if pid == top_id:
 		if position_id == POS_MOUNT or position_id == POS_BACK_CONTROL:
@@ -246,7 +261,13 @@ func can_attempt_submission(pid: int) -> bool:
 
 
 func can_stand_up(pid: int) -> bool:
-	return active and not sub_active and pid == bottom_id and position_id == POS_CLOSED_GUARD and control_progress <= -0.25 and get_stamina(pid) >= STANDUP_COST
+	if not active or sub_active or pid != bottom_id or get_stamina(pid) < STANDUP_COST:
+		return false
+	if position_id == POS_CLOSED_GUARD and control_progress <= -0.25:
+		return true
+	if pin_enabled and position_id == POS_SIDE_CONTROL and control_progress <= -0.15:
+		return true
+	return false
 
 
 func step(delta: float) -> void:
@@ -287,13 +308,18 @@ func step(delta: float) -> void:
 	top_move_x = float(top_in["mx"])
 	bottom_move_x = float(bot_in["mx"])
 	bottom_framing = bot_posture > 0.35
-	top_pressuring = top_grab and get_stamina(top_id) > 6.0 and top_transition_timer <= 0.0
+	var top_pin_press: bool = pin_enabled and top_sub and not top_grab
+	top_pressuring = (top_grab or top_pin_press) and get_stamina(top_id) > 6.0 and top_transition_timer <= 0.0
 	if top_pressuring:
 		_set_stamina(top_id, get_stamina(top_id) - PRESSURE_COST_PER_SEC * delta)
 		var rate: float = 0.68 if attire_mode == "gi" else 0.55
 		if bottom_framing:
 			rate *= 0.55
 		control_progress = minf(0.95, control_progress + rate * delta)
+
+	if pin_enabled:
+		if _step_pin(delta, top_pressuring):
+			return
 
 	if top_transition_timer > 0.0 and bot_posture > 0.35:
 		_bottom_framed_during_pass = true
@@ -451,9 +477,43 @@ func _resolve_top_advance() -> void:
 		advance_position()
 
 
-func _resolve_bottom_action(top_pressuring: bool) -> void:
+func _step_pin(delta: float, top_holding: bool) -> bool:
+	var valid_pos: bool = position_id == POS_SIDE_CONTROL or position_id == POS_MOUNT
+	if not valid_pos or control_progress < 0.40:
+		pin_timer = 0.0
+		_pin_ticks_sent = 0
+		return false
+	if control_progress >= 0.55 and top_holding:
+		pin_timer += delta
+	else:
+		pin_timer = maxf(0.0, pin_timer - 1.2 * delta)
+	if bottom_framing:
+		pin_timer = maxf(0.0, pin_timer - 0.65 * delta)
+	if pin_timer > 0.25:
+		stalling_timer = maxf(0.0, stalling_timer - delta)
+	if pin_timer < PIN_TICK_1:
+		_pin_ticks_sent = 0
+	elif pin_timer >= PIN_TICK_1 and _pin_ticks_sent < 1:
+		_pin_ticks_sent = 1
+		pin_count_tick.emit(1)
+	elif pin_timer >= PIN_TICK_2 and _pin_ticks_sent < 2:
+		_pin_ticks_sent = 2
+		pin_count_tick.emit(2)
+	if pin_timer >= PIN_DURATION:
+		var t_win: int = top_id
+		var b_lose: int = bottom_id
+		pin_timer = PIN_DURATION
+		active = false
+		pin_completed.emit(t_win, b_lose)
+		return true
+	return false
+
+
+func _resolve_bottom_action(top_pressuring_now: bool) -> void:
+	if pin_enabled:
+		pin_timer = maxf(0.0, pin_timer - 0.90)
 	var push: float
-	if top_pressuring:
+	if top_pressuring_now:
 		push = 0.36 if attire_mode == "gi" else 0.42
 	else:
 		push = 0.74

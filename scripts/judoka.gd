@@ -102,6 +102,7 @@ const ARM_LOWER_LEN: float = 26.0
 var opponent: Judoka
 var joint_container: Node2D
 var attire_mode: String = "gi"
+var wrestling_singlet: bool = false
 var leg_takedowns_allowed: bool = false
 var _spawn_facing: int = 1
 
@@ -219,7 +220,14 @@ func get_throw_power_mult(tech: String) -> float:
 
 func _setup_palette() -> void:
 	if judoka_id == 1:
-		if attire_mode == "nogi":
+		if attire_mode == "nogi" and wrestling_singlet:
+			_gi_main = Color("f4f1ea")
+			_gi_shade = Color("d4cec1")
+			_gi_lapel = Color("c93b2e")
+			_gi_outline = Color("3a1916")
+			_accent_col = Color("b83227")
+			_shorts_col = Color("b83227")
+		elif attire_mode == "nogi":
 			_gi_main = Color("f0eee8")
 			_gi_shade = Color("343942")
 			_gi_lapel = Color("5c636e")
@@ -234,7 +242,14 @@ func _setup_palette() -> void:
 			_accent_col = Color("d8d0bd")
 			_shorts_col = Color("f6f2e8")
 	else:
-		if attire_mode == "nogi":
+		if attire_mode == "nogi" and wrestling_singlet:
+			_gi_main = Color("234c96")
+			_gi_shade = Color("163469")
+			_gi_lapel = Color("6ea8ff")
+			_gi_outline = Color("0b162b")
+			_accent_col = Color("122447")
+			_shorts_col = Color("122447")
+		elif attire_mode == "nogi":
 			_gi_main = Color("1b325c")
 			_gi_shade = Color("122342")
 			_gi_lapel = Color("2aa0c4")
@@ -1227,7 +1242,24 @@ func _draw_tapered_limb(vis: Node2D, a: Vector2, b: Vector2, wa: float, wb: floa
 func _draw_torso() -> void:
 	var vis: Node2D = torso.get_node("Visual") as Node2D
 	var f: float = float(facing)
-	if attire_mode == "nogi":
+	if attire_mode == "nogi" and wrestling_singlet:
+		vis.draw_rect(Rect2(-16.5, -30.0, 33.0, 14.0), _skin_color)
+		var singlet := PackedVector2Array([
+			Vector2(-17.0, -18.0), Vector2(17.0, -18.0),
+			Vector2(18.0, 38.0), Vector2(-18.0, 38.0),
+		])
+		vis.draw_colored_polygon(singlet, _gi_main)
+		var stripe := PackedVector2Array([
+			Vector2(f * 6.0, -18.0), Vector2(f * 17.0, -18.0),
+			Vector2(f * 18.0, 38.0), Vector2(f * 8.0, 38.0),
+		])
+		vis.draw_colored_polygon(stripe, _accent_col)
+		vis.draw_rect(Rect2(-13.5, -32.0, 5.5, 16.0), _accent_col)
+		vis.draw_rect(Rect2(8.0, -32.0, 5.5, 16.0), _accent_col)
+		vis.draw_rect(Rect2(-18.0, 14.0, 36.0, 24.0), _shorts_col)
+		vis.draw_line(Vector2(-18.0, 14.0), Vector2(18.0, 14.0), _gi_lapel, 2.5)
+		vis.draw_polyline(PackedVector2Array([singlet[0], singlet[1], singlet[2], singlet[3], singlet[0]]), _gi_outline, 1.8)
+	elif attire_mode == "nogi":
 		var rash := PackedVector2Array([
 			Vector2(-18.5, -31.0),
 			Vector2(18.5, -31.0),
@@ -1417,7 +1449,11 @@ func _draw_arm(body: RigidBody2D) -> void:
 	hand = _clamp_ik_target(shoulder, hand, ARM_UPPER_LEN + ARM_LOWER_LEN - 0.5)
 	var elbow: Vector2 = _solve_2bone_ik(shoulder, hand, ARM_UPPER_LEN, ARM_LOWER_LEN, f)
 
-	if attire_mode == "nogi":
+	if attire_mode == "nogi" and wrestling_singlet:
+		_draw_tapered_limb(vis, shoulder, elbow, 7.6, 6.2, skin_col, _skin_shade.darkened(0.24))
+		_draw_tapered_limb(vis, elbow, hand, 5.8, 4.6, skin_col, _skin_shade.darkened(0.24))
+		vis.draw_circle(elbow, 5.4, skin_col)
+	elif attire_mode == "nogi":
 		var rash_col: Color = _accent_col if is_lead else _accent_col.darkened(0.22)
 		var short_sleeve_end: Vector2 = shoulder.lerp(elbow, 0.58)
 		_draw_tapered_limb(vis, shoulder, short_sleeve_end, 8.8, 7.6, rash_col, _gi_outline)

@@ -13,6 +13,8 @@ var _sweep_count: int = 0
 var _sub_events: Array[String] = []
 var _sub_done_count: int = 0
 var _sub_escape_count: int = 0
+var _pin_ticks: Array[int] = []
+var _pin_done_count: int = 0
 
 
 func _assert(cond: bool, msg: String) -> void:
@@ -82,6 +84,14 @@ func _on_sub_completed(_a: int, _d: int, _sub_id: String) -> void:
 
 func _on_sub_escaped(_d: int, _a: int, _sub_id: String) -> void:
 	_sub_escape_count += 1
+
+
+func _on_pin_tick(count: int) -> void:
+	_pin_ticks.append(count)
+
+
+func _on_pin_done(_top_id: int, _bottom_id: int) -> void:
+	_pin_done_count += 1
 
 
 func _init() -> void:
@@ -400,9 +410,64 @@ func _run_checks() -> void:
 	main.return_to_title()
 	_assert(not paused and is_equal_approx(Engine.time_scale, 1.0) and main.match_state == "title", "Pause/title cleanup failed")
 
+	# (8) Fase 4: Wrestling mode (singlet, escape +1, Pin 2.2s, Tech Fall +10, finish beat, GuideOverlay)
+	main.start_match(false, 1, "wrestling", "nogi")
+	gc = main.ground_ctrl
+	_assert(main.p1.leg_takedowns_allowed and main.p1.wrestling_singlet, "Wrestling config flags not applied to fighters")
+	main._enter_ground_combat(1, 0.0)
+	_assert(not gc.submissions_allowed and gc.pin_enabled and gc.wrestling_singlet, "Wrestling ground rules not configured")
+	_assert(gc.position_id == GroundController.POS_SIDE_CONTROL, "Wrestling takedown should enter side_control")
+	gc.control_progress = 0.80
+	gc.set_player_input(1, 0.0, 0.0, false, false, true, false)
+	gc.step(1.0 / 60.0)
+	_assert(not gc.sub_active, "Submissions must stay blocked in Wrestling")
+
+	gc.control_progress = -0.20
+	gc.p2_stamina = 100.0
+	gc.set_player_input(2, 0.0, 0.0, false, false, false, true)
+	gc.step(1.0 / 60.0)
+	await physics_frame
+	_assert(not gc.active and main.joints_root.get_child_count() == 0, "Wrestling stand up did not return cleanly to standing")
+	_assert(main.p2_points == 1, "Wrestling stand up escape did not award +1 pt (got %d)" % main.p2_points)
+
+	_pin_ticks.clear()
+	_pin_done_count = 0
+	if not gc.pin_count_tick.is_connected(_on_pin_tick):
+		gc.pin_count_tick.connect(_on_pin_tick)
+	if not gc.pin_completed.is_connected(_on_pin_done):
+		gc.pin_completed.connect(_on_pin_done)
+	main._enter_ground_combat(1, 0.0)
+	gc.control_progress = 0.65
+	gc.p1_stamina = 100.0
+	gc.p2_stamina = 100.0
+	for _i in range(150):
+		if not gc.active:
+			break
+		gc.set_player_input(1, 0.0, 0.0, true, false, false, false)
+		gc.set_player_input(2, 0.0, 0.0, false, false, false, false)
+		gc.step(1.0 / 60.0)
+	_assert(_pin_ticks.size() == 2 and _pin_ticks[0] == 1 and _pin_ticks[1] == 2, "Pin ticks expected [1, 2], got %s" % str(_pin_ticks))
+	_assert(_pin_done_count == 1 and int(main.stats["p1_pin"]) == 1, "Pin completion or stat failed")
+	_assert(main.match_state == "match_over" and main.winner_side == 1, "Pin did not end match for P1")
+	_assert(not main.over_overlay.visible, "Dramatic finish beat should defer MatchOverOverlay")
+	main.flush_match_over_overlay()
+	_assert(main.over_overlay.visible and is_equal_approx(Engine.time_scale, 1.0), "flush_match_over_overlay did not open overlay cleanly")
+
+	main.start_match(false, 1, "wrestling", "nogi")
+	main.award_grappling_points(1, 10, "Near Fall", true)
+	_assert(main.match_state == "match_over" and main.winner_side == 1 and main.win_reason.contains("TECH FALL"), "Tech Fall did not close match cleanly")
+	_assert(not main.over_overlay.visible, "Tech Fall should defer MatchOverOverlay")
+	main.flush_match_over_overlay()
+	_assert(main.over_overlay.visible and is_equal_approx(Engine.time_scale, 1.0), "Tech Fall flush did not restore overlay/time_scale")
+
+	main.set_guide_open(true)
+	_assert(main.guide_overlay.visible, "GuideOverlay did not open")
+	main.set_guide_open(false)
+	_assert(not main.guide_overlay.visible, "GuideOverlay did not close")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, max_step_jump, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, max_step_jump, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()
