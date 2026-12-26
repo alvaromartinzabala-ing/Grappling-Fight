@@ -12,6 +12,7 @@ var _attack_cd_min: float = 1.10
 var _attack_cd_max: float = 1.75
 var _grip_break_kuz: float = 0.52
 var _def_posture_kuz: float = 0.28
+var _sprawl_chance: float = 0.62
 var _punish_low_stamina: bool = false
 
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -40,6 +41,7 @@ func set_difficulty(level: int) -> void:
 		_attack_cd_max = 2.45
 		_grip_break_kuz = 0.65
 		_def_posture_kuz = 0.42
+		_sprawl_chance = 0.30
 		_punish_low_stamina = false
 	elif difficulty == 1:
 		_think_min = 0.32
@@ -51,6 +53,7 @@ func set_difficulty(level: int) -> void:
 		_attack_cd_max = 1.75
 		_grip_break_kuz = 0.52
 		_def_posture_kuz = 0.28
+		_sprawl_chance = 0.62
 		_punish_low_stamina = false
 	else:
 		_think_min = 0.16
@@ -62,6 +65,7 @@ func set_difficulty(level: int) -> void:
 		_attack_cd_max = 1.12
 		_grip_break_kuz = 0.40
 		_def_posture_kuz = 0.24
+		_sprawl_chance = 0.84
 		_punish_low_stamina = true
 
 
@@ -75,6 +79,10 @@ func get_bogyo_chance() -> float:
 
 func get_kaeshi_chance() -> float:
 	return _kaeshi_chance
+
+
+func get_sprawl_chance() -> float:
+	return _sprawl_chance
 
 
 func reset() -> void:
@@ -100,6 +108,7 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float) -> void:
 	var grab: bool = false
 	var seoi: bool = false
 	var osoto: bool = false
+	var shoot: bool = false
 
 	var near_edge: bool = absf(self_j.torso.global_position.x) > 345.0
 	var center_dir: float = -signf(self_j.torso.global_position.x)
@@ -108,7 +117,14 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float) -> void:
 		self_j.set_input(0.0, 0.0, false, false, false)
 		return
 
-	if opp.tsukuri_timer > 0.0:
+	if opp.shoot_timer > 0.0:
+		if not _react_rolled:
+			_react_rolled = true
+			_react_action = "sprawl" if _rng.randf() < _sprawl_chance else "none"
+		if _react_action == "sprawl":
+			self_j.set_input(0.0, 0.90, false, false, false, false)
+			return
+	elif opp.tsukuri_timer > 0.0:
 		if not _react_rolled:
 			_react_rolled = true
 			var roll: float = _rng.randf()
@@ -134,8 +150,12 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float) -> void:
 		_phase_timer = _rng.randf_range(phase_min, phase_max)
 		_tactic = "pull" if _rng.randf() < 0.54 else "push"
 
+	var grab_dist: float = self_j.get_grab_range() - 8.0
 	if not self_j.is_gripping:
-		if dist > 102.0:
+		if self_j.leg_takedowns_allowed and dist >= 98.0 and dist <= Judoka.SHOOT_MAX_DIST - 6.0 and not opp.is_low_posture() and _attack_cooldown <= 0.0 and self_j.throw_cooldown <= 0.0 and self_j.stamina >= Judoka.SHOOT_COST and _rng.randf() < (0.04 if difficulty == 0 else (0.07 if difficulty == 1 else 0.12)):
+			shoot = true
+			_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
+		elif dist > grab_dist:
 			move_x = dir_to_opp
 		elif dist < 64.0:
 			move_x = -dir_to_opp * 0.45
@@ -179,4 +199,4 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float) -> void:
 				osoto = true
 				_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
 
-	self_j.set_input(move_x, posture_y, grab, seoi, osoto)
+	self_j.set_input(move_x, posture_y, grab, seoi, osoto, shoot)

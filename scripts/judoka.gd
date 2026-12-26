@@ -5,6 +5,9 @@ signal impact_reported(judoka_id: int, impact_speed: float, back_dot: float, bod
 signal grip_changed(judoka_id: int, active: bool)
 signal grip_broken(breaker_id: int)
 signal tsukuri_started(judoka_id: int, technique: String)
+signal shoot_started(judoka_id: int, technique: String)
+signal shoot_blocked_illegal(judoka_id: int)
+signal sprawl_executed(defender_id: int, attacker_id: int)
 signal throw_executed(judoka_id: int, technique: String, power: float)
 signal throw_blocked(attacker_id: int, defender_id: int, technique: String)
 signal kaeshi_executed(defender_id: int, attacker_id: int, technique: String)
@@ -22,15 +25,23 @@ const LOW_POSTURE_KUZUSHI_RESIST: float = 0.55
 
 const MAX_STAMINA: float = 100.0
 const STAMINA_REGEN: float = 22.0
-const GRAB_RANGE: float = 112.0
-const GRIP_REST_LEN: float = 44.0
-const GRIP_BREAK_DIST: float = 175.0
-const GRIP_BREAK_COOLDOWN: float = 0.55
+const GI_GRAB_RANGE: float = 112.0
+const GI_GRIP_REST_LEN: float = 44.0
+const GI_GRIP_BREAK_DIST: float = 175.0
+const GI_GRIP_BREAK_COOLDOWN: float = 0.55
+const NOGI_GRAB_RANGE: float = 96.0
+const NOGI_GRIP_REST_LEN: float = 38.0
+const NOGI_GRIP_BREAK_DIST: float = 148.0
+const NOGI_GRIP_BREAK_COOLDOWN: float = 0.42
 const GRIP_STIFFNESS: float = 22.0
 const GRIP_DAMPING: float = 6.0
 
 const THROW_MAX_DIST: float = 128.0
 const TSUKURI_DURATION: float = 0.22
+const SHOOT_MAX_DIST: float = 162.0
+const SHOOT_ENTRY_DURATION: float = 0.24
+const SHOOT_COST: float = 28.0
+const SHOOT_COOLDOWN: float = 0.85
 const GETUP_DURATION: float = 0.65
 const SEOI_COST: float = 30.0
 const OSOTO_COST: float = 26.0
@@ -90,6 +101,8 @@ const ARM_LOWER_LEN: float = 26.0
 
 var opponent: Judoka
 var joint_container: Node2D
+var attire_mode: String = "gi"
+var leg_takedowns_allowed: bool = false
 var _spawn_facing: int = 1
 
 var move_input: float = 0.0
@@ -97,6 +110,7 @@ var posture_input: float = 0.0
 var _grab_queued: bool = false
 var _seoi_queued: bool = false
 var _osoto_queued: bool = false
+var _shoot_queued: bool = false
 
 var stamina: float = MAX_STAMINA
 var kuzushi: float = 0.0
@@ -108,6 +122,9 @@ var getup_timer: float = 0.0
 var _throw_pass_timer: float = 0.0
 var tsukuri_timer: float = 0.0
 var tsukuri_technique: String = ""
+var shoot_timer: float = 0.0
+var shoot_technique: String = ""
+var _opp_sprawled_during_shoot: bool = false
 var action_timer: float = 0.0
 var feint_timer: float = 0.0
 var active_technique: String = ""
@@ -121,6 +138,7 @@ var impact_debounce: float = 0.0
 var grip_break_flash: float = 0.0
 var bogyo_flash: float = 0.0
 var kaeshi_flash: float = 0.0
+var sprawl_flash: float = 0.0
 var last_torso_vel: Vector2 = Vector2.ZERO
 var last_head_vel: Vector2 = Vector2.ZERO
 
@@ -135,6 +153,8 @@ var _gi_main: Color = Color("f5f2ea")
 var _gi_shade: Color = Color("d8d1c0")
 var _gi_lapel: Color = Color("bdb49f")
 var _gi_outline: Color = Color("433c34")
+var _accent_col: Color = Color("3a3f47")
+var _shorts_col: Color = Color("242830")
 var _belt_color: Color = Color("1f1d1a")
 var _skin_color: Color = Color("e3b992")
 var _skin_shade: Color = Color("c5936b")
@@ -169,17 +189,65 @@ func _ready() -> void:
 	_update_limb_z_indices()
 
 
+func get_grab_range() -> float:
+	return NOGI_GRAB_RANGE if attire_mode == "nogi" else GI_GRAB_RANGE
+
+
+func get_grip_rest_len() -> float:
+	return NOGI_GRIP_REST_LEN if attire_mode == "nogi" else GI_GRIP_REST_LEN
+
+
+func get_grip_break_dist() -> float:
+	return NOGI_GRIP_BREAK_DIST if attire_mode == "nogi" else GI_GRIP_BREAK_DIST
+
+
+func get_grip_break_cooldown_val() -> float:
+	return NOGI_GRIP_BREAK_COOLDOWN if attire_mode == "nogi" else GI_GRIP_BREAK_COOLDOWN
+
+
+func get_walk_speed_mult() -> float:
+	return 1.08 if attire_mode == "nogi" else 1.0
+
+
+func get_throw_power_mult(tech: String) -> float:
+	if tech == "seoi" or tech == "osoto":
+		return 1.12 if attire_mode == "gi" else 1.0
+	if tech == "double_leg" or tech == "single_leg":
+		return 1.15 if attire_mode == "nogi" else 1.0
+	return 1.0
+
+
 func _setup_palette() -> void:
 	if judoka_id == 1:
-		_gi_main = Color("f6f2e8")
-		_gi_shade = Color("d8d0bd")
-		_gi_lapel = Color("b9ae97")
-		_gi_outline = Color("463d33")
+		if attire_mode == "nogi":
+			_gi_main = Color("f0eee8")
+			_gi_shade = Color("343942")
+			_gi_lapel = Color("5c636e")
+			_gi_outline = Color("1f2329")
+			_accent_col = Color("2b3038")
+			_shorts_col = Color("22262e")
+		else:
+			_gi_main = Color("f6f2e8")
+			_gi_shade = Color("d8d0bd")
+			_gi_lapel = Color("b9ae97")
+			_gi_outline = Color("463d33")
+			_accent_col = Color("d8d0bd")
+			_shorts_col = Color("f6f2e8")
 	else:
-		_gi_main = Color("2859ad")
-		_gi_shade = Color("1b3f7d")
-		_gi_lapel = Color("122c59")
-		_gi_outline = Color("0f1d38")
+		if attire_mode == "nogi":
+			_gi_main = Color("1b325c")
+			_gi_shade = Color("122342")
+			_gi_lapel = Color("2aa0c4")
+			_gi_outline = Color("0d172b")
+			_accent_col = Color("2aa0c4")
+			_shorts_col = Color("13213b")
+		else:
+			_gi_main = Color("2859ad")
+			_gi_shade = Color("1b3f7d")
+			_gi_lapel = Color("122c59")
+			_gi_outline = Color("0f1d38")
+			_accent_col = Color("1b3f7d")
+			_shorts_col = Color("2859ad")
 
 
 func _get_all_parts() -> Array[RigidBody2D]:
@@ -327,6 +395,8 @@ func set_round_ended(winner_id: int) -> void:
 	set_controls_enabled(false)
 	tsukuri_timer = 0.0
 	tsukuri_technique = ""
+	shoot_timer = 0.0
+	shoot_technique = ""
 	getup_timer = 0.0
 	release_grip(false)
 	if not is_winner:
@@ -360,9 +430,10 @@ func set_controls_enabled(enabled: bool) -> void:
 		_grab_queued = false
 		_seoi_queued = false
 		_osoto_queued = false
+		_shoot_queued = false
 
 
-func set_input(move_x: float, posture_y: float, grab_just: bool, seoi_just: bool, osoto_just: bool) -> void:
+func set_input(move_x: float, posture_y: float, grab_just: bool, seoi_just: bool, osoto_just: bool, shoot_just: bool = false) -> void:
 	if not _controls_enabled or round_ended:
 		return
 	move_input = clampf(move_x, -1.0, 1.0)
@@ -373,6 +444,8 @@ func set_input(move_x: float, posture_y: float, grab_just: bool, seoi_just: bool
 		_seoi_queued = true
 	if osoto_just:
 		_osoto_queued = true
+	if shoot_just:
+		_shoot_queued = true
 
 
 func is_low_posture() -> bool:
@@ -413,7 +486,7 @@ func _physics_process(delta: float) -> void:
 
 	stamina = minf(MAX_STAMINA, stamina + STAMINA_REGEN * delta)
 
-	if not round_ended and opponent != null and stun_timer <= 0.0 and tsukuri_timer <= 0.0 and action_timer <= 0.0 and absf(torso.rotation) < 0.72:
+	if not round_ended and opponent != null and stun_timer <= 0.0 and tsukuri_timer <= 0.0 and shoot_timer <= 0.0 and action_timer <= 0.0 and absf(torso.rotation) < 0.72:
 		var dx: float = opponent.torso.global_position.x - torso.global_position.x
 		if absf(dx) > 42.0:
 			var next_facing: int = 1 if dx >= 0.0 else -1
@@ -424,6 +497,7 @@ func _physics_process(delta: float) -> void:
 	_update_limb_z_indices()
 	_process_actions()
 	_tick_tsukuri(delta)
+	_tick_shoot(delta)
 	_update_kuzushi(delta)
 	_update_grip(delta)
 	_update_downed_and_getup(delta)
@@ -455,7 +529,7 @@ func _tick_timers(delta: float) -> void:
 			thrown_power = 0.0
 	if action_timer > 0.0:
 		action_timer = maxf(0.0, action_timer - delta)
-		if action_timer <= 0.0 and tsukuri_timer <= 0.0:
+		if action_timer <= 0.0 and tsukuri_timer <= 0.0 and shoot_timer <= 0.0:
 			active_technique = ""
 	if impact_debounce > 0.0:
 		impact_debounce = maxf(0.0, impact_debounce - delta)
@@ -465,6 +539,8 @@ func _tick_timers(delta: float) -> void:
 		bogyo_flash = maxf(0.0, bogyo_flash - delta)
 	if kaeshi_flash > 0.0:
 		kaeshi_flash = maxf(0.0, kaeshi_flash - delta)
+	if sprawl_flash > 0.0:
+		sprawl_flash = maxf(0.0, sprawl_flash - delta)
 	if _throw_pass_timer > 0.0:
 		_throw_pass_timer = maxf(0.0, _throw_pass_timer - delta)
 		if _throw_pass_timer <= 0.0:
@@ -510,6 +586,7 @@ func _process_actions() -> void:
 		_grab_queued = false
 		_seoi_queued = false
 		_osoto_queued = false
+		_shoot_queued = false
 		return
 
 	var can_kaeshi: bool = opponent != null and opponent.tsukuri_timer > 0.0 and absf(kuzushi) < 0.28
@@ -518,19 +595,23 @@ func _process_actions() -> void:
 		_grab_queued = false
 		_seoi_queued = false
 		_osoto_queued = false
+		_shoot_queued = false
 		_execute_kaeshi(counter_tech)
 		return
 
 	if _grab_queued:
 		_grab_queued = false
 		_handle_grab_action()
+	if _shoot_queued:
+		_shoot_queued = false
+		try_leg_takedown()
 	if _seoi_queued:
 		_seoi_queued = false
-		if throw_cooldown <= 0.0 and tsukuri_timer <= 0.0:
+		if throw_cooldown <= 0.0 and tsukuri_timer <= 0.0 and shoot_timer <= 0.0:
 			try_seoi_nage()
 	if _osoto_queued:
 		_osoto_queued = false
-		if throw_cooldown <= 0.0 and tsukuri_timer <= 0.0:
+		if throw_cooldown <= 0.0 and tsukuri_timer <= 0.0 and shoot_timer <= 0.0:
 			try_osoto_gari()
 
 
@@ -565,7 +646,7 @@ func try_grip_break() -> bool:
 	if opponent == null or not opponent.is_gripping or grip_break_cooldown > 0.0:
 		return false
 	opponent.release_grip(true)
-	grip_break_cooldown = GRIP_BREAK_COOLDOWN
+	grip_break_cooldown = get_grip_break_cooldown_val()
 	grip_break_flash = 0.30
 	kuzushi = move_toward(kuzushi, 0.0, 0.22)
 	var f: float = float(facing)
@@ -580,10 +661,12 @@ func try_grab() -> bool:
 	if opponent == null or is_gripping or stun_timer > 0.0 or round_ended:
 		return false
 	var lead_arm: RigidBody2D = _get_lead_arm()
+	var grab_rng: float = get_grab_range()
+	var rest_len: float = get_grip_rest_len()
 	var hand_pos: Vector2 = lead_arm.to_global(Vector2(0.0, 24.0))
 	var lapel_pos: Vector2 = opponent.get_lapel_world_pos()
 	var torso_dist: float = torso.global_position.distance_to(opponent.torso.global_position)
-	if hand_pos.distance_to(lapel_pos) > GRAB_RANGE and torso_dist > GRAB_RANGE + 14.0:
+	if hand_pos.distance_to(lapel_pos) > grab_rng and torso_dist > grab_rng + 14.0:
 		return false
 	if joint_container == null:
 		return false
@@ -594,8 +677,8 @@ func try_grab() -> bool:
 	if dir_vec.length_squared() < 1.0:
 		dir_vec = Vector2(float(facing), 0.0)
 	joint.rotation = dir_vec.angle() - PI * 0.5
-	joint.length = clampf(dir_vec.length(), GRIP_REST_LEN, GRAB_RANGE)
-	joint.rest_length = GRIP_REST_LEN
+	joint.length = clampf(dir_vec.length(), rest_len, grab_rng)
+	joint.rest_length = rest_len
 	joint.stiffness = GRIP_STIFFNESS
 	joint.damping = GRIP_DAMPING
 	joint.disable_collision = true
@@ -647,14 +730,14 @@ func _update_grip(delta: float) -> void:
 	var hand_pos: Vector2 = _get_lead_arm().to_global(Vector2(0.0, 24.0))
 	var lapel_pos: Vector2 = opponent.get_lapel_world_pos()
 	var dist: float = hand_pos.distance_to(lapel_pos)
-	if dist > GRIP_BREAK_DIST:
+	if dist > get_grip_break_dist():
 		release_grip(true)
 		return
 	var leverage: float = _get_grip_leverage()
 	var resist: float = LOW_POSTURE_KUZUSHI_RESIST if opponent.is_low_posture() else 1.0
 	var toward_me: Vector2 = (torso.global_position - opponent.torso.global_position).normalized()
 	var pull_strength: float = move_input * float(-facing)
-	var target_tension: float = clampf((dist - GRIP_REST_LEN) / 90.0, 0.15, 0.55)
+	var target_tension: float = clampf((dist - get_grip_rest_len()) / 90.0, 0.15, 0.55)
 	if pull_strength > 0.2:
 		opponent.torso.apply_central_force(toward_me * 1050.0 * pull_strength * leverage)
 		opponent.kuzushi = clampf(opponent.kuzushi + 1.15 * pull_strength * leverage * resist * delta, -1.0, 1.0)
@@ -687,8 +770,35 @@ func try_osoto_gari() -> bool:
 	return _start_throw("osoto", OSOTO_COST, OSOTO_COOLDOWN)
 
 
+func try_leg_takedown() -> bool:
+	if not leg_takedowns_allowed:
+		shoot_blocked_illegal.emit(judoka_id)
+		return false
+	if opponent == null or round_ended or stun_timer > 0.0 or throw_cooldown > 0.0 or tsukuri_timer > 0.0 or shoot_timer > 0.0:
+		return false
+	if stamina < SHOOT_COST:
+		return false
+	var dist: float = torso.global_position.distance_to(opponent.torso.global_position)
+	if dist > SHOOT_MAX_DIST:
+		stamina = maxf(0.0, stamina - FEINT_COST)
+		throw_cooldown = FEINT_COOLDOWN
+		torso.apply_central_impulse(Vector2(float(facing) * 460.0, 80.0))
+		throw_executed.emit(judoka_id, "shoot_feint", 0.0)
+		return false
+	stamina -= SHOOT_COST
+	throw_cooldown = SHOOT_COOLDOWN
+	shoot_timer = SHOOT_ENTRY_DURATION
+	_opp_sprawled_during_shoot = opponent.is_low_posture()
+	shoot_technique = "single_leg" if (is_gripping or dist < 98.0) else "double_leg"
+	active_technique = shoot_technique
+	action_timer = 0.52
+	torso.apply_central_impulse(Vector2(float(facing) * 780.0, 220.0))
+	shoot_started.emit(judoka_id, shoot_technique)
+	return true
+
+
 func _start_throw(tech: String, cost: float, cd: float) -> bool:
-	if opponent == null or round_ended or stun_timer > 0.0 or throw_cooldown > 0.0 or tsukuri_timer > 0.0:
+	if opponent == null or round_ended or stun_timer > 0.0 or throw_cooldown > 0.0 or tsukuri_timer > 0.0 or shoot_timer > 0.0:
 		return false
 	var dist: float = torso.global_position.distance_to(opponent.torso.global_position)
 	if not is_gripping or dist > THROW_MAX_DIST:
@@ -746,6 +856,79 @@ func _tick_tsukuri(delta: float) -> void:
 	_execute_kake(opponent, tech, fav_kuzushi, false)
 
 
+func _tick_shoot(delta: float) -> void:
+	if shoot_timer <= 0.0:
+		return
+	if opponent != null and opponent.is_low_posture() and opponent.stun_timer <= 0.0:
+		_opp_sprawled_during_shoot = true
+	shoot_timer -= delta
+	if shoot_timer > 0.0:
+		return
+	var tech: String = shoot_technique
+	shoot_technique = ""
+	if opponent == null or round_ended or stun_timer > 0.0:
+		return
+
+	if _opp_sprawled_during_shoot and opponent.stun_timer <= 0.0:
+		_opp_sprawled_during_shoot = false
+		active_technique = ""
+		action_timer = 0.28
+		kuzushi = 0.35
+		throw_cooldown = 0.55
+		var f_s: float = float(facing)
+		torso.apply_central_impulse(Vector2(-f_s * 680.0, 260.0))
+		opponent.torso.apply_central_impulse(Vector2(f_s * 260.0, -40.0))
+		opponent.sprawl_flash = 0.48
+		sprawl_executed.emit(opponent.judoka_id, judoka_id)
+		return
+
+	_opp_sprawled_during_shoot = false
+	var dist: float = torso.global_position.distance_to(opponent.torso.global_position)
+	if dist > SHOOT_MAX_DIST + 26.0:
+		return
+	_execute_leg_kake(opponent, tech)
+
+
+func _execute_leg_kake(target: Judoka, tech: String) -> void:
+	var base_power: float = 1.10 if tech == "double_leg" else 1.02
+	var power: float = base_power * get_throw_power_mult(tech)
+	var f: float = float(facing)
+	target.stun_timer = maxf(target.stun_timer, 1.08)
+	target.getup_timer = 0.0
+	target._set_throw_passthrough(0.32)
+	target.kuzushi = -1.0
+	target.mark_thrown(power)
+	target.release_grip(false)
+	release_grip(false)
+
+	var lead_l: RigidBody2D = target._get_lead_leg()
+	var trail_l: RigidBody2D = target._get_trail_leg()
+	if tech == "double_leg":
+		var base_dv := Vector2(f * 365.0, -135.0) * power
+		var torque_imp: float = clampf(f * 5400.0 * power, -9500.0, 9500.0)
+		target.torso.apply_central_impulse(base_dv * target.torso.mass)
+		target.head.apply_central_impulse(base_dv * target.head.mass)
+		target.front_arm.apply_central_impulse(base_dv * target.front_arm.mass)
+		target.back_arm.apply_central_impulse(base_dv * target.back_arm.mass)
+		lead_l.apply_central_impulse(Vector2(-f * 180.0, -240.0) * power * lead_l.mass)
+		trail_l.apply_central_impulse(Vector2(-f * 165.0, -225.0) * power * trail_l.mass)
+		target.torso.apply_torque_impulse(torque_imp)
+		target.head.apply_torque_impulse(clampf(torque_imp * 0.12, -1100.0, 1100.0))
+	else:
+		var base_dv := Vector2(f * 290.0, -140.0) * power
+		var torque_imp: float = clampf(f * 5100.0 * power, -9200.0, 9200.0)
+		target.torso.apply_central_impulse(base_dv * target.torso.mass)
+		target.head.apply_central_impulse(base_dv * target.head.mass)
+		target.front_arm.apply_central_impulse(base_dv * target.front_arm.mass)
+		target.back_arm.apply_central_impulse(base_dv * target.back_arm.mass)
+		lead_l.apply_central_impulse(Vector2(-f * 200.0, -300.0) * power * lead_l.mass)
+		trail_l.apply_central_impulse(Vector2(-f * 120.0, -140.0) * power * trail_l.mass)
+		target.torso.apply_torque_impulse(torque_imp)
+		target.head.apply_torque_impulse(clampf(torque_imp * 0.12, -1100.0, 1100.0))
+
+	throw_executed.emit(judoka_id, tech, power)
+
+
 func _execute_kake(target: Judoka, tech: String, fav_kuzushi: float, is_kaeshi: bool) -> void:
 	var power: float
 	var stun_dur: float
@@ -763,6 +946,7 @@ func _execute_kake(target: Judoka, tech: String, fav_kuzushi: float, is_kaeshi: 
 		stun_dur = 1.25
 		pass_dur = 0.45 if tech == "seoi" else 0.35
 
+	power *= get_throw_power_mult(tech)
 	var f: float = float(facing)
 	target.stun_timer = maxf(target.stun_timer, stun_dur)
 	target.getup_timer = 0.0
@@ -835,6 +1019,7 @@ func _apply_balance_pd(delta: float) -> void:
 	_restore_active_damping()
 	var f: float = float(facing)
 	var is_getting_up: bool = getup_timer > 0.0 and not round_ended
+	var is_shooting: bool = active_technique == "double_leg" or active_technique == "single_leg"
 	var tilt: float = absf(torso.rotation)
 	var kuzushi_mult: float = clampf(1.0 - absf(kuzushi) * 0.30, 0.58, 1.0)
 	var tilt_mult: float = 1.0 if is_getting_up else clampf(1.0 - maxf(0.0, tilt - 0.55) / 0.85, 0.0, 1.0)
@@ -846,7 +1031,9 @@ func _apply_balance_pd(delta: float) -> void:
 	var crouch_offset: float = posture_input * 20.0
 	if active_technique == "seoi":
 		crouch_offset = 30.0
-	var target_y: float = TARGET_TORSO_Y + clampf(crouch_offset, -10.0, 32.0)
+	elif is_shooting:
+		crouch_offset = 34.0
+	var target_y: float = TARGET_TORSO_Y + clampf(crouch_offset, -10.0, 36.0)
 
 	if grounded and posture_factor > 0.05:
 		var height_err: float = target_y - torso.global_position.y
@@ -857,7 +1044,9 @@ func _apply_balance_pd(delta: float) -> void:
 		torso.apply_central_force(Vector2(0.0, fy))
 
 		if not is_getting_up and not round_ended and absf(move_input) > 0.05:
-			var speed_mult: float = LOW_POSTURE_SPEED_MULT if is_low_posture() else 1.0
+			var speed_mult: float = get_walk_speed_mult()
+			if is_low_posture():
+				speed_mult *= LOW_POSTURE_SPEED_MULT
 			if is_gripping:
 				speed_mult *= 0.78
 			var desired_vx: float = move_input * WALK_SPEED * speed_mult
@@ -882,6 +1071,8 @@ func _apply_balance_pd(delta: float) -> void:
 		target_torso_rot = f * 0.44
 	elif not is_getting_up and active_technique == "osoto":
 		target_torso_rot = f * 0.22
+	elif not is_getting_up and is_shooting:
+		target_torso_rot = f * 0.62
 	var torso_err: float = wrapf(target_torso_rot - torso.rotation, -PI, PI)
 	var kp_t: float = KP_GETUP if is_getting_up else KP_TORSO
 	var kd_t: float = KD_GETUP if is_getting_up else KD_TORSO
@@ -900,6 +1091,9 @@ func _apply_balance_pd(delta: float) -> void:
 	elif not is_getting_up and active_technique == "seoi":
 		lead_leg_rel = -f * 0.32
 		trail_leg_rel = f * 0.32
+	elif not is_getting_up and is_shooting:
+		lead_leg_rel = -f * 0.55
+		trail_leg_rel = f * 0.68
 	_apply_relative_limb_pd(lead_leg, lead_leg_rel, KP_LEG, KD_LEG, MAX_LEG_TORQUE, posture_factor)
 	_apply_relative_limb_pd(trail_leg, trail_leg_rel, KP_LEG, KD_LEG, MAX_LEG_TORQUE, posture_factor)
 
@@ -913,6 +1107,9 @@ func _apply_balance_pd(delta: float) -> void:
 	elif not is_getting_up and active_technique == "osoto":
 		lead_arm_rel = -f * 1.15
 		trail_arm_rel = -f * 0.90
+	elif not is_getting_up and is_shooting:
+		lead_arm_rel = -f * 1.25
+		trail_arm_rel = -f * 1.10
 	elif not is_getting_up and is_gripping and opponent != null:
 		var aim_vec: Vector2 = opponent.get_lapel_world_pos() - lead_arm.global_position
 		var global_aim: float = aim_vec.angle() - PI * 0.5
@@ -1015,81 +1212,85 @@ func _draw_tapered_limb(vis: Node2D, a: Vector2, b: Vector2, wa: float, wb: floa
 func _draw_torso() -> void:
 	var vis: Node2D = torso.get_node("Visual") as Node2D
 	var f: float = float(facing)
-	var jacket := PackedVector2Array([
-		Vector2(-19.5, -32.0),
-		Vector2(19.5, -32.0),
-		Vector2(21.5, 16.0),
-		Vector2(18.0, 38.0),
-		Vector2(-18.0, 38.0),
-		Vector2(-21.5, 16.0),
-	])
-	vis.draw_colored_polygon(jacket, _gi_main)
-
-	var chest_shade := PackedVector2Array([
-		Vector2(f * 3.0, -32.0),
-		Vector2(f * 19.5, -32.0),
-		Vector2(f * 21.5, 14.0),
-		Vector2(f * 18.0, 38.0),
-		Vector2(-f * 4.0, 38.0),
-		Vector2(f * 2.0, 0.0),
-	])
-	vis.draw_colored_polygon(chest_shade, _gi_shade)
-
-	# Gi woven texture subtle diagonal stitching lines
-	vis.draw_line(Vector2(-14.0, -18.0), Vector2(14.0, -18.0), _gi_lapel.lerp(_gi_main, 0.55), 1.0)
-	vis.draw_line(Vector2(-16.0, -6.0), Vector2(16.0, -6.0), _gi_lapel.lerp(_gi_main, 0.55), 1.0)
-
-	# Under-lapel (right side over chest) and outer-lapel (left over right)
-	var collar_back := PackedVector2Array([
-		Vector2(-f * 10.0, -32.0),
-		Vector2(f * 0.5, -32.0),
-		Vector2(f * 9.0, 4.0),
-		Vector2(f * 1.5, 8.0),
-	])
-	vis.draw_colored_polygon(collar_back, _gi_lapel)
-
-	var collar_front := PackedVector2Array([
-		Vector2(f * 12.5, -32.0),
-		Vector2(f * 2.5, -32.0),
-		Vector2(-f * 6.0, 3.5),
-		Vector2(f * 2.5, 8.0),
-	])
-	vis.draw_colored_polygon(collar_front, _gi_main)
-	vis.draw_line(Vector2(f * 12.5, -32.0), Vector2(-f * 5.0, 5.5), _gi_outline, 2.0)
-	vis.draw_line(Vector2(-f * 10.0, -32.0), Vector2(f * 8.5, 5.5), _gi_lapel.darkened(0.2), 2.0)
-
-	var skirt_seam := Vector2(f * 3.0, 14.0)
-	vis.draw_line(skirt_seam, Vector2(f * 5.0, 37.5), _gi_lapel.darkened(0.15), 1.6)
-	vis.draw_polyline(PackedVector2Array([
-		Vector2(-19.5, -32.0), Vector2(19.5, -32.0), Vector2(21.5, 16.0), Vector2(18.0, 38.0),
-		Vector2(-18.0, 38.0), Vector2(-21.5, 16.0), Vector2(-19.5, -32.0)
-	]), _gi_outline, 1.8)
-
-	# Black belt (obi) with structured knot and swaying tails
-	vis.draw_rect(Rect2(-21.5, 5.5, 43.0, 8.5), _belt_color)
-	vis.draw_line(Vector2(-21.5, 9.75), Vector2(21.5, 9.75), _belt_color.lightened(0.14), 1.0)
-	var knot_x: float = f * 7.0
-	var tail_a := PackedVector2Array([
-		Vector2(knot_x - 2.0, 13.0),
-		Vector2(knot_x - 8.5 + _belt_sway * 0.6, 30.0),
-		Vector2(knot_x - 2.5 + _belt_sway * 0.6, 31.0),
-		Vector2(knot_x + 2.0, 13.0),
-	])
-	var tail_b := PackedVector2Array([
-		Vector2(knot_x + 1.0, 13.0),
-		Vector2(knot_x + 5.0 + _belt_sway * 0.8, 28.0),
-		Vector2(knot_x + 10.5 + _belt_sway * 0.8, 27.0),
-		Vector2(knot_x + 4.5, 13.0),
-	])
-	vis.draw_colored_polygon(tail_a, _belt_color)
-	vis.draw_colored_polygon(tail_b, _belt_color)
-	vis.draw_rect(Rect2(knot_x - 5.0, 4.5, 10.0, 11.0), _belt_color.lightened(0.08))
-	vis.draw_rect(Rect2(knot_x - 5.0, 4.5, 10.0, 11.0), Color("0e0c0a"), false, 1.3)
+	if attire_mode == "nogi":
+		var rash := PackedVector2Array([
+			Vector2(-18.5, -31.0),
+			Vector2(18.5, -31.0),
+			Vector2(17.5, 16.0),
+			Vector2(-17.5, 16.0),
+		])
+		vis.draw_colored_polygon(rash, _gi_main)
+		var side_panel := PackedVector2Array([
+			Vector2(f * 3.0, -31.0),
+			Vector2(f * 18.5, -31.0),
+			Vector2(f * 17.5, 16.0),
+			Vector2(f * 4.5, 16.0),
+		])
+		vis.draw_colored_polygon(side_panel, _accent_col)
+		vis.draw_line(Vector2(-18.0, -28.0), Vector2(18.0, -28.0), _gi_lapel, 3.2)
+		vis.draw_polyline(PackedVector2Array([rash[0], rash[1], rash[2], rash[3], rash[0]]), _gi_outline, 1.8)
+		# Grappling shorts waistband and hip block
+		vis.draw_rect(Rect2(-18.5, 12.0, 37.0, 26.0), _shorts_col)
+		vis.draw_rect(Rect2(-18.5, 12.0, 37.0, 5.0), _gi_lapel)
+		vis.draw_rect(Rect2(-18.5, 12.0, 37.0, 26.0), _gi_outline, false, 1.8)
+	else:
+		var jacket := PackedVector2Array([
+			Vector2(-19.5, -32.0),
+			Vector2(19.5, -32.0),
+			Vector2(21.5, 16.0),
+			Vector2(18.0, 38.0),
+			Vector2(-18.0, 38.0),
+			Vector2(-21.5, 16.0),
+		])
+		vis.draw_colored_polygon(jacket, _gi_main)
+		var chest_shade := PackedVector2Array([
+			Vector2(f * 3.0, -32.0),
+			Vector2(f * 19.5, -32.0),
+			Vector2(f * 21.5, 14.0),
+			Vector2(f * 18.0, 38.0),
+			Vector2(-f * 4.0, 38.0),
+			Vector2(f * 2.0, 0.0),
+		])
+		vis.draw_colored_polygon(chest_shade, _gi_shade)
+		vis.draw_line(Vector2(-14.0, -18.0), Vector2(14.0, -18.0), _gi_lapel.lerp(_gi_main, 0.55), 1.0)
+		vis.draw_line(Vector2(-16.0, -6.0), Vector2(16.0, -6.0), _gi_lapel.lerp(_gi_main, 0.55), 1.0)
+		var collar_back := PackedVector2Array([
+			Vector2(-f * 10.0, -32.0), Vector2(f * 0.5, -32.0), Vector2(f * 9.0, 4.0), Vector2(f * 1.5, 8.0),
+		])
+		vis.draw_colored_polygon(collar_back, _gi_lapel)
+		var collar_front := PackedVector2Array([
+			Vector2(f * 12.5, -32.0), Vector2(f * 2.5, -32.0), Vector2(-f * 6.0, 3.5), Vector2(f * 2.5, 8.0),
+		])
+		vis.draw_colored_polygon(collar_front, _gi_main)
+		vis.draw_line(Vector2(f * 12.5, -32.0), Vector2(-f * 5.0, 5.5), _gi_outline, 2.0)
+		vis.draw_line(Vector2(-f * 10.0, -32.0), Vector2(f * 8.5, 5.5), _gi_lapel.darkened(0.2), 2.0)
+		vis.draw_line(Vector2(f * 3.0, 14.0), Vector2(f * 5.0, 37.5), _gi_lapel.darkened(0.15), 1.6)
+		vis.draw_polyline(PackedVector2Array([
+			Vector2(-19.5, -32.0), Vector2(19.5, -32.0), Vector2(21.5, 16.0), Vector2(18.0, 38.0),
+			Vector2(-18.0, 38.0), Vector2(-21.5, 16.0), Vector2(-19.5, -32.0)
+		]), _gi_outline, 1.8)
+		vis.draw_rect(Rect2(-21.5, 5.5, 43.0, 8.5), _belt_color)
+		vis.draw_line(Vector2(-21.5, 9.75), Vector2(21.5, 9.75), _belt_color.lightened(0.14), 1.0)
+		var knot_x: float = f * 7.0
+		var tail_a := PackedVector2Array([
+			Vector2(knot_x - 2.0, 13.0), Vector2(knot_x - 8.5 + _belt_sway * 0.6, 30.0),
+			Vector2(knot_x - 2.5 + _belt_sway * 0.6, 31.0), Vector2(knot_x + 2.0, 13.0),
+		])
+		var tail_b := PackedVector2Array([
+			Vector2(knot_x + 1.0, 13.0), Vector2(knot_x + 5.0 + _belt_sway * 0.8, 28.0),
+			Vector2(knot_x + 10.5 + _belt_sway * 0.8, 27.0), Vector2(knot_x + 4.5, 13.0),
+		])
+		vis.draw_colored_polygon(tail_a, _belt_color)
+		vis.draw_colored_polygon(tail_b, _belt_color)
+		vis.draw_rect(Rect2(knot_x - 5.0, 4.5, 10.0, 11.0), _belt_color.lightened(0.08))
+		vis.draw_rect(Rect2(knot_x - 5.0, 4.5, 10.0, 11.0), Color("0e0c0a"), false, 1.3)
 
 	if is_low_posture() and not round_ended:
 		vis.draw_arc(Vector2(0.0, 12.0), 28.0, 0.28, PI - 0.28, 16, Color("6ca3d6", 0.55), 2.4)
 	if bogyo_flash > 0.0:
 		vis.draw_arc(Vector2(f * 14.0, -4.0), 25.0, -1.1, 1.1, 14, Color("72c79a", bogyo_flash * 2.4), 3.8)
+	if sprawl_flash > 0.0:
+		vis.draw_arc(Vector2(f * 10.0, 16.0), 34.0, -0.4, PI + 0.4, 20, Color("48c2e0", minf(1.0, sprawl_flash * 2.2)), 4.2)
 	if kaeshi_flash > 0.0:
 		vis.draw_arc(Vector2.ZERO, 35.0, 0.0, TAU, 24, Color("f5b942", minf(1.0, kaeshi_flash * 2.0)), 4.0)
 
@@ -1097,12 +1298,9 @@ func _draw_torso() -> void:
 func _draw_head() -> void:
 	var vis: Node2D = head.get_node("Visual") as Node2D
 	var f: float = float(facing)
-	# Neck stub for cleaner torso connection
 	vis.draw_rect(Rect2(-5.5, 10.0, 11.0, 8.0), _skin_shade)
 	vis.draw_circle(Vector2.ZERO, 14.8, _skin_color)
 	vis.draw_arc(Vector2.ZERO, 14.8, 0.0, TAU, 24, _skin_shade.darkened(0.18), 1.5)
-
-	# Short traditional hair cap
 	var hair_pts := PackedVector2Array()
 	for i in range(13):
 		var a: float = lerpf(PI * 0.88, TAU * 0.96, float(i) / 12.0)
@@ -1113,11 +1311,8 @@ func _draw_head() -> void:
 		hair_pts.append(pt)
 	hair_pts.append(Vector2(-f * 13.5, 3.0))
 	vis.draw_colored_polygon(hair_pts, _hair_color)
-
-	# Ear & subtle jaw shadow
 	vis.draw_circle(Vector2(-f * 2.8, 2.0), 3.1, _skin_shade)
 	vis.draw_line(Vector2(f * 3.0, 10.5), Vector2(f * 11.0, 8.0), _skin_shade.darkened(0.12), 1.5)
-	# Serious focused brow, eye and nose bridge
 	vis.draw_line(Vector2(f * 4.0, -3.2), Vector2(f * 11.8, -1.3), _hair_color, 2.1)
 	vis.draw_line(Vector2(f * 6.5, 0.8), Vector2(f * 10.4, 0.8), _hair_color, 1.8)
 	vis.draw_line(Vector2(f * 13.5, 0.5), Vector2(f * 14.7, 3.6), _skin_shade.darkened(0.25), 1.4)
@@ -1133,12 +1328,13 @@ func _draw_leg(body: RigidBody2D) -> void:
 	var hip := Vector2(0.0, -32.0)
 
 	var ankle := Vector2(0.0, 26.0)
+	var is_shooting: bool = active_technique == "double_leg" or active_technique == "single_leg"
 	var grounded_ik: bool = stun_timer <= 0.0 and not is_downed and absf(torso.rotation) < 0.72 and active_technique != "osoto"
 	if grounded_ik:
 		var hip_world: Vector2 = body.to_global(hip)
 		var stance_x: float = f * (6.0 if is_lead else -5.0)
-		if is_low_posture() or active_technique == "seoi":
-			stance_x = f * (13.0 if is_lead else -11.0)
+		if is_low_posture() or active_technique == "seoi" or is_shooting:
+			stance_x = f * (13.0 if is_lead else -14.0)
 		var ankle_world := Vector2(hip_world.x + stance_x, -9.0)
 		if absf(move_input) > 0.08 and not round_ended:
 			var swing_val: float = sin(walk_phase) * (1.0 if is_lead else -1.0)
@@ -1151,17 +1347,26 @@ func _draw_leg(body: RigidBody2D) -> void:
 	ankle = _clamp_ik_target(hip, ankle, LEG_UPPER_LEN + LEG_LOWER_LEN - 0.5)
 	var knee: Vector2 = _solve_2bone_ik(hip, ankle, LEG_UPPER_LEN, LEG_LOWER_LEN, -f)
 
-	# Thigh + calf gi pants with knee crease
-	_draw_tapered_limb(vis, hip, knee, 11.2, 9.6, col, _gi_outline)
-	_draw_tapered_limb(vis, knee, ankle, 9.6, 8.2, col, _gi_outline)
-	vis.draw_circle(knee, 8.8, col)
-	vis.draw_line(knee + Vector2(-f * 4.5, 0.0), knee + Vector2(f * 3.5, 2.0), _gi_lapel.darkened(0.25), 1.6)
-	# Hem cuff
-	var shin_dir: Vector2 = (ankle - knee).normalized()
-	var shin_perp := Vector2(-shin_dir.y, shin_dir.x)
-	vis.draw_line(ankle - shin_dir * 3.5 - shin_perp * 8.0, ankle - shin_dir * 3.5 + shin_perp * 8.0, _gi_lapel.darkened(0.18), 2.0)
+	if attire_mode == "nogi":
+		var shorts_col: Color = _shorts_col if is_lead else _shorts_col.darkened(0.22)
+		var mid_thigh: Vector2 = hip.lerp(knee, 0.72)
+		_draw_tapered_limb(vis, hip, mid_thigh, 10.6, 9.2, shorts_col, _gi_outline)
+		_draw_tapered_limb(vis, mid_thigh, knee, 7.6, 6.8, skin_col, _skin_shade.darkened(0.22))
+		_draw_tapered_limb(vis, knee, ankle, 6.8, 5.2, skin_col, _skin_shade.darkened(0.22))
+		vis.draw_circle(knee, 6.4, skin_col)
+		vis.draw_arc(knee, 6.4, -0.8, 0.8, 8, _skin_shade.darkened(0.2), 1.2)
+		var s_dir: Vector2 = (mid_thigh - hip).normalized()
+		var s_perp := Vector2(-s_dir.y, s_dir.x)
+		vis.draw_line(mid_thigh - s_perp * 9.0, mid_thigh + s_perp * 9.0, _gi_lapel, 2.0)
+	else:
+		_draw_tapered_limb(vis, hip, knee, 11.2, 9.6, col, _gi_outline)
+		_draw_tapered_limb(vis, knee, ankle, 9.6, 8.2, col, _gi_outline)
+		vis.draw_circle(knee, 8.8, col)
+		vis.draw_line(knee + Vector2(-f * 4.5, 0.0), knee + Vector2(f * 3.5, 2.0), _gi_lapel.darkened(0.25), 1.6)
+		var shin_dir: Vector2 = (ankle - knee).normalized()
+		var shin_perp := Vector2(-shin_dir.y, shin_dir.x)
+		vis.draw_line(ankle - shin_dir * 3.5 - shin_perp * 8.0, ankle - shin_dir * 3.5 + shin_perp * 8.0, _gi_lapel.darkened(0.18), 2.0)
 
-	# Grounded bare foot oriented toward facing
 	var foot_poly := PackedVector2Array([
 		ankle + Vector2(-f * 5.8, -1.0),
 		ankle + Vector2(f * 5.5, -1.0),
@@ -1186,28 +1391,33 @@ func _draw_arm(body: RigidBody2D) -> void:
 		hand = body.to_local(opponent.get_lapel_world_pos())
 	elif stun_timer <= 0.0 and not is_downed:
 		if active_technique == "seoi":
-			var target_w: Vector2 = torso.to_global(Vector2(f * (16.0 if is_lead else 7.0), -44.0))
-			hand = body.to_local(target_w)
+			hand = body.to_local(torso.to_global(Vector2(f * (16.0 if is_lead else 7.0), -44.0)))
 		elif active_technique == "osoto":
-			var target_w: Vector2 = torso.to_global(Vector2(f * (34.0 if is_lead else 26.0), -20.0))
-			hand = body.to_local(target_w)
+			hand = body.to_local(torso.to_global(Vector2(f * (34.0 if is_lead else 26.0), -20.0)))
+		elif active_technique == "double_leg" or active_technique == "single_leg":
+			hand = body.to_local(torso.to_global(Vector2(f * (38.0 if is_lead else 30.0), 16.0)))
 		elif not round_ended:
-			var guard_w: Vector2 = torso.to_global(Vector2(f * (29.0 if is_lead else 18.0), -10.0 if is_lead else -2.0))
-			hand = body.to_local(guard_w)
+			hand = body.to_local(torso.to_global(Vector2(f * (29.0 if is_lead else 18.0), -10.0 if is_lead else -2.0)))
 
 	hand = _clamp_ik_target(shoulder, hand, ARM_UPPER_LEN + ARM_LOWER_LEN - 0.5)
 	var elbow: Vector2 = _solve_2bone_ik(shoulder, hand, ARM_UPPER_LEN, ARM_LOWER_LEN, f)
 
-	# Upper gi sleeve + forearm gi sleeve + skin wrist/hand
-	_draw_tapered_limb(vis, shoulder, elbow, 9.5, 8.2, col, _gi_outline)
-	var forearm_vec: Vector2 = hand - elbow
-	var cuff_pt: Vector2 = elbow + forearm_vec * 0.72
-	_draw_tapered_limb(vis, elbow, cuff_pt, 8.2, 7.0, col, _gi_outline)
-	vis.draw_circle(elbow, 7.6, col)
-	vis.draw_line(elbow - Vector2(f * 3.0, 2.0), elbow + Vector2(f * 3.0, 2.0), _gi_lapel.darkened(0.25), 1.5)
-	_draw_tapered_limb(vis, cuff_pt, hand, 5.2, 4.6, skin_col, _skin_shade.darkened(0.25))
+	if attire_mode == "nogi":
+		var rash_col: Color = _accent_col if is_lead else _accent_col.darkened(0.22)
+		var short_sleeve_end: Vector2 = shoulder.lerp(elbow, 0.58)
+		_draw_tapered_limb(vis, shoulder, short_sleeve_end, 8.8, 7.6, rash_col, _gi_outline)
+		_draw_tapered_limb(vis, short_sleeve_end, elbow, 6.2, 5.4, skin_col, _skin_shade.darkened(0.22))
+		_draw_tapered_limb(vis, elbow, hand, 5.4, 4.4, skin_col, _skin_shade.darkened(0.22))
+		vis.draw_circle(elbow, 5.2, skin_col)
+	else:
+		_draw_tapered_limb(vis, shoulder, elbow, 9.5, 8.2, col, _gi_outline)
+		var forearm_vec: Vector2 = hand - elbow
+		var cuff_pt: Vector2 = elbow + forearm_vec * 0.72
+		_draw_tapered_limb(vis, elbow, cuff_pt, 8.2, 7.0, col, _gi_outline)
+		vis.draw_circle(elbow, 7.6, col)
+		vis.draw_line(elbow - Vector2(f * 3.0, 2.0), elbow + Vector2(f * 3.0, 2.0), _gi_lapel.darkened(0.25), 1.5)
+		_draw_tapered_limb(vis, cuff_pt, hand, 5.2, 4.6, skin_col, _skin_shade.darkened(0.25))
 
-	# Fist / gripping hand
 	vis.draw_circle(hand, 6.8, skin_col)
 	vis.draw_arc(hand, 6.8, 0.0, TAU, 16, _skin_shade.darkened(0.28), 1.4)
 	if is_lead and is_gripping:
