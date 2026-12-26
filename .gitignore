@@ -1,0 +1,27 @@
+# Godot 4 cache and generated files
+.godot/
+*.import
+*.translation
+
+# Export config and outputs
+export_presets.cfg
+builds/
+*.pck
+*.x86_64
+*.arm64
+*.exe
+*.console.exe
+*.dll
+*.so
+*.dylib
+*.apk
+*.aab
+*.ipa
+*.dmg
+*.wasm
+*.zip
+
+# Local editor and OS files
+*.tmp
+.DS_Store
+Thumbs.db
