@@ -20,7 +20,7 @@ const TAKEDOWN_RESET_REAL_SEC: float = 1.6
 const MATE_RESET_REAL_SEC: float = 1.15
 const KUZUSHI_TRACK_W: float = 228.0
 const STAMINA_TRACK_W: float = 228.0
-const GROUND_TRACK_W: float = 220.0
+const GROUND_TRACK_W: float = 204.0
 const MAX_DUST_PARTICLES: int = 48
 const MAX_CALLOUTS: int = 3
 const CALLOUT_DURATION: float = 0.75
@@ -43,23 +43,25 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 
 @onready var top_bar: Control = $HUD/TopBar
 @onready var controls_bar: Control = $HUD/ControlsBar
-@onready var p1_score_label: Label = $HUD/TopBar/P1Card/P1Panel/HBox/ScoreValue
-@onready var p2_score_label: Label = $HUD/TopBar/P2Card/P2Panel/HBox/ScoreValue
-@onready var p1_waza_label: Label = $HUD/TopBar/P1Card/P1Panel/HBox/WazaPips
-@onready var p2_waza_label: Label = $HUD/TopBar/P2Card/P2Panel/HBox/WazaPips
-@onready var p1_kuzushi_bar: ColorRect = $HUD/TopBar/P1Card/P1Panel/KuzushiTrack/Fill
-@onready var p2_kuzushi_bar: ColorRect = $HUD/TopBar/P2Card/P2Panel/KuzushiTrack/Fill
-@onready var p1_stamina_bar: ColorRect = $HUD/TopBar/P1Card/P1Panel/StaminaTrack/Fill
-@onready var p2_stamina_bar: ColorRect = $HUD/TopBar/P2Card/P2Panel/StaminaTrack/Fill
+@onready var p1_score_label: Label = $HUD/TopBar/P1Card/P1Row/P1Panel/HBox/ScoreValue
+@onready var p2_score_label: Label = $HUD/TopBar/P2Card/P2Row/P2Panel/HBox/ScoreValue
+@onready var p1_waza_label: Label = $HUD/TopBar/P1Card/P1Row/P1Panel/HBox/WazaPips
+@onready var p2_waza_label: Label = $HUD/TopBar/P2Card/P2Row/P2Panel/HBox/WazaPips
+@onready var p1_kuzushi_bar: ColorRect = $HUD/TopBar/P1Card/P1Row/P1Panel/KuzushiTrack/Fill
+@onready var p2_kuzushi_bar: ColorRect = $HUD/TopBar/P2Card/P2Row/P2Panel/KuzushiTrack/Fill
+@onready var p1_stamina_bar: ColorRect = $HUD/TopBar/P1Card/P1Row/P1Panel/StaminaTrack/Fill
+@onready var p2_stamina_bar: ColorRect = $HUD/TopBar/P2Card/P2Row/P2Panel/StaminaTrack/Fill
 @onready var mode_label: Label = $HUD/TopBar/CenterCard/CenterPanel/ModeBadge
 @onready var clock_label: Label = $HUD/TopBar/CenterCard/CenterPanel/ClockLabel
 @onready var round_label: Label = $HUD/TopBar/CenterCard/CenterPanel/RoundInfo
 @onready var banner_label: Label = $HUD/BannerLabel
 @onready var sub_banner_label: Label = $HUD/SubBannerLabel
 
-@onready var ground_hud: Control = $HUD/GroundHUD
-@onready var ground_pos_label: Label = $HUD/GroundHUD/VBox/PosLabel
-@onready var ground_fill: ColorRect = $HUD/GroundHUD/VBox/Track/Fill
+@onready var ground_hud: Control = $HUD/TopBar/CenterCard/CenterPanel/GroundHUD
+@onready var ground_pos_label: Label = $HUD/TopBar/CenterCard/CenterPanel/GroundHUD/PosLabel
+@onready var ground_fill: ColorRect = $HUD/TopBar/CenterCard/CenterPanel/GroundHUD/Track/Fill
+@onready var action_dock: Control = $HUD/ActionDock
+@onready var dock_row: HBoxContainer = $HUD/ActionDock/DockPanel/Row
 
 const VS_DURATION_REAL_SEC: float = 1.25
 const AMBIENT_MOTE_COUNT: int = 24
@@ -101,6 +103,7 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("7E4EB8"), Color("1D1B
 @onready var ui_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/UiRow/UiSlider
 @onready var ui_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/UiRow/UiVal
 @onready var fullscreen_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/FullscreenToggle
+@onready var dock_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/DockToggle
 @onready var btn_ctrl_mouse: Button = $HUD/OptionsScreen/Center/Card/VBox/CtrlRow/CtrlMouseBtn
 @onready var btn_ctrl_kb: Button = $HUD/OptionsScreen/Center/Card/VBox/CtrlRow/CtrlKbBtn
 @onready var btn_opt_reset: Button = $HUD/OptionsScreen/Center/Card/VBox/OptFooter/OptResetBtn
@@ -138,6 +141,7 @@ var ruleset_mode: String = "judo"
 var attire_mode: String = "gi"
 var vs_ai: bool = true
 var p1_mouse_enabled: bool = true
+var action_dock_enabled: bool = true
 var ai_difficulty: int = 1
 var target_points: int = 3
 var golden_score: bool = false
@@ -199,6 +203,9 @@ var _vs_grace: float = 0.0
 var _screen_tween: Tween
 var _syncing_options: bool = false
 var _ambient_time: float = 0.0
+var _last_dock_sig: String = ""
+var _last_dock_labels: Array[String] = []
+var _prev_arc_active: bool = false
 
 
 static func evaluate_fall_score(impact_speed: float, back_dot: float) -> String:
@@ -237,6 +244,7 @@ func _ready() -> void:
 	_last_usec = Time.get_ticks_usec()
 	settings.load_settings()
 	p1_mouse_enabled = settings.p1_mouse_enabled
+	action_dock_enabled = settings.show_action_dock
 	settings.apply_to_sound(sound_fx)
 	settings.apply_fullscreen()
 	_init_ambient_motes()
@@ -566,6 +574,7 @@ func _wire_ui() -> void:
 	sfx_slider.value_changed.connect(_on_sfx_slider_changed)
 	ui_slider.value_changed.connect(_on_ui_slider_changed)
 	fullscreen_toggle.toggled.connect(_on_fullscreen_toggled)
+	dock_toggle.toggled.connect(_on_dock_toggled)
 	btn_ctrl_mouse.pressed.connect(_on_select_p1_mouse.bind(true))
 	btn_ctrl_kb.pressed.connect(_on_select_p1_mouse.bind(false))
 	btn_opt_reset.pressed.connect(_on_options_reset)
@@ -674,6 +683,7 @@ func _sync_options_ui() -> void:
 	sfx_val_label.text = "%d %%" % int(roundf(settings.sfx_volume * 100.0))
 	ui_val_label.text = "%d %%" % int(roundf(settings.ui_volume * 100.0))
 	fullscreen_toggle.button_pressed = settings.fullscreen
+	dock_toggle.button_pressed = settings.show_action_dock
 	UiThemeBuilder.apply_toggle_button(btn_ctrl_mouse, settings.p1_mouse_enabled)
 	UiThemeBuilder.apply_toggle_button(btn_ctrl_kb, not settings.p1_mouse_enabled)
 	_syncing_options = false
@@ -711,6 +721,15 @@ func _on_fullscreen_toggled(toggled_on: bool) -> void:
 	settings.save_settings()
 
 
+func _on_dock_toggled(toggled_on: bool) -> void:
+	if _syncing_options:
+		return
+	settings.show_action_dock = toggled_on
+	action_dock_enabled = toggled_on
+	settings.save_settings()
+	_update_action_dock()
+
+
 func _on_select_p1_mouse(enabled: bool) -> void:
 	settings.p1_mouse_enabled = enabled
 	p1_mouse_enabled = enabled
@@ -721,6 +740,7 @@ func _on_select_p1_mouse(enabled: bool) -> void:
 func _on_options_reset() -> void:
 	settings.reset_defaults(true)
 	p1_mouse_enabled = settings.p1_mouse_enabled
+	action_dock_enabled = settings.show_action_dock
 	settings.apply_to_sound(sound_fx)
 	settings.apply_fullscreen()
 	_sync_options_ui()
@@ -912,6 +932,7 @@ func return_to_title() -> void:
 	pause_overlay.visible = false
 	over_overlay.visible = false
 	top_bar.visible = false
+	action_dock.visible = false
 	controls_bar.visible = false
 	banner_label.visible = false
 	sub_banner_label.visible = false
@@ -1099,7 +1120,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var key_ev := event as InputEventKey
 		if key_ev.pressed and key_ev.physical_keycode == KEY_F1:
-			controls_bar.visible = not controls_bar.visible
+			action_dock_enabled = not action_dock_enabled
+			settings.show_action_dock = action_dock_enabled
+			_update_action_dock()
 			return
 	if event.is_action_pressed("toggle_ai"):
 		vs_ai = not vs_ai
@@ -2097,7 +2120,8 @@ func _update_hud() -> void:
 	var rule_tag: String = "JUDO" if ruleset_mode == "judo" else ("SUB ONLY" if ruleset_mode == "sub_only" else ("WRESTLING" if ruleset_mode == "wrestling" else "GRAPPLING"))
 	var att_tag: String = "NO-GI" if attire_mode == "nogi" else "GI"
 	mode_label.text = "%s · %s" % [rule_tag, att_tag]
-	round_label.text = "R%d" % round_number
+	round_label.visible = not ground_ctrl.active
+	round_label.text = "R%d · DE PIE" % round_number
 
 	if golden_score:
 		clock_label.text = "GOLDEN %s" % _format_clock(clock_sec)
@@ -2106,12 +2130,17 @@ func _update_hud() -> void:
 		clock_label.text = _format_clock(clock_sec)
 		clock_label.add_theme_color_override("font_color", Color("e86d54") if clock_sec <= 15.0 else Color("f7f0db"))
 
-	_apply_kuzushi_bar(p1_kuzushi_bar, p1.kuzushi, 1.0)
-	_apply_kuzushi_bar(p2_kuzushi_bar, p2.kuzushi, -1.0)
+	_apply_kuzushi_bar(p1_kuzushi_bar, p1.kuzushi, 1.0, p2.is_gripping and absf(p1.kuzushi) >= 0.35)
+	_apply_kuzushi_bar(p2_kuzushi_bar, p2.kuzushi, -1.0, p1.is_gripping and absf(p2.kuzushi) >= 0.35)
 	var s1_disp: float = ground_ctrl.p1_stamina if ground_ctrl.active else p1.stamina
 	var s2_disp: float = ground_ctrl.p2_stamina if ground_ctrl.active else p2.stamina
-	p1_stamina_bar.size.x = STAMINA_TRACK_W * clampf(s1_disp / Judoka.MAX_STAMINA, 0.0, 1.0)
-	p2_stamina_bar.size.x = STAMINA_TRACK_W * clampf(s2_disp / Judoka.MAX_STAMINA, 0.0, 1.0)
+	var s1_ratio: float = clampf(s1_disp / Judoka.MAX_STAMINA, 0.0, 1.0)
+	var s2_ratio: float = clampf(s2_disp / Judoka.MAX_STAMINA, 0.0, 1.0)
+	p1_stamina_bar.size.x = STAMINA_TRACK_W * s1_ratio
+	p2_stamina_bar.size.x = STAMINA_TRACK_W * s2_ratio
+	var blink_low: bool = sin(_ambient_time * 12.0) > 0.0
+	p1_stamina_bar.color = (Color("D94B3B") if blink_low else Color("E3A84B")) if s1_ratio < 0.25 else Color("F2E8D0")
+	p2_stamina_bar.color = (Color("D94B3B") if blink_low else Color("E3A84B")) if s2_ratio < 0.25 else Color("5996F0")
 
 	ground_hud.visible = ground_ctrl.active and match_state == "playing"
 	if ground_ctrl.active:
@@ -2143,13 +2172,92 @@ func _update_hud() -> void:
 			else:
 				ground_fill.position.x = half_g
 				ground_fill.color = Color("4b84db")
+	_update_action_dock()
+
+
+func get_action_dock_labels() -> Array[String]:
+	return _last_dock_labels.duplicate()
+
+
+func _get_action_dock_items() -> Array[Dictionary]:
+	var items: Array[Dictionary] = []
+	var k_grab: String = "Clic Izq" if p1_mouse_enabled else "J"
+	var k_throw: String = "Clic Der" if p1_mouse_enabled else "K"
+	var k_spec: String = "Espacio" if p1_mouse_enabled else "H"
+	if ground_ctrl.active:
+		var s1: float = ground_ctrl.p1_stamina
+		if ground_ctrl.sub_active:
+			if ground_ctrl.sub_attacker_id == 1:
+				items.append({"k": "A/D", "lbl": "Alinear", "ready": true, "hi": true})
+				items.append({"k": k_grab, "lbl": "Apretar", "ready": s1 > 4.0, "hi": true})
+			else:
+				items.append({"k": "A/D", "lbl": "Romper ángulo", "ready": true, "hi": false})
+				items.append({"k": "S", "lbl": "Defender", "ready": s1 > 4.0, "hi": true})
+				items.append({"k": k_throw, "lbl": "Escapar", "ready": s1 >= GroundController.SUB_ESCAPE_COST, "hi": false})
+		elif ground_ctrl.top_id == 1:
+			var can_pin: bool = ground_ctrl.pin_enabled and (ground_ctrl.position_id == GroundController.POS_SIDE_CONTROL or ground_ctrl.position_id == GroundController.POS_MOUNT) and ground_ctrl.control_progress >= 0.55
+			items.append({"k": k_grab, "lbl": "Pin" if ground_ctrl.pin_enabled else "Presión", "ready": s1 > 6.0, "hi": can_pin})
+			items.append({"k": k_throw, "lbl": "Pasar", "ready": s1 >= GroundController.ADVANCE_COST, "hi": ground_ctrl.control_progress >= 0.25})
+			if not ground_ctrl.pin_enabled:
+				var sub_rdy: bool = ground_ctrl.can_attempt_submission(1)
+				items.append({"k": k_spec, "lbl": "Sumisión", "ready": sub_rdy, "hi": sub_rdy})
+		else:
+			items.append({"k": "S", "lbl": "Framing", "ready": true, "hi": ground_ctrl.top_transition_timer > 0.0})
+			items.append({"k": k_throw, "lbl": "Barrer / Escapar", "ready": s1 >= GroundController.ADVANCE_COST, "hi": false})
+			var stand_rdy: bool = ground_ctrl.can_stand_up(1)
+			items.append({"k": k_spec, "lbl": "Pararse", "ready": stand_rdy, "hi": stand_rdy})
+	elif p1 != null:
+		if p1.is_gripping:
+			items.append({"k": "A/D", "lbl": "Desequilibrar", "ready": true, "hi": false})
+			var throw_rdy: bool = p1.throw_cooldown <= 0.0 and p1.stamina >= Judoka.OSOTO_COST
+			items.append({"k": k_throw, "lbl": "Proyectar", "ready": throw_rdy, "hi": throw_rdy and absf(p2.kuzushi) >= 0.30})
+			items.append({"k": "S", "lbl": "Defender", "ready": true, "hi": p2.tsukuri_timer > 0.0})
+		else:
+			items.append({"k": k_grab, "lbl": "Agarrar", "ready": true, "hi": false})
+			items.append({"k": "S", "lbl": "Defender", "ready": true, "hi": p2.shoot_timer > 0.0 or p2.tsukuri_timer > 0.0})
+			if ruleset_mode != "judo":
+				items.append({"k": k_spec, "lbl": "Piernas", "ready": p1.throw_cooldown <= 0.0 and p1.stamina >= Judoka.SHOOT_COST, "hi": false})
+	return items
+
+
+func _update_action_dock() -> void:
+	var show_dock: bool = action_dock_enabled and match_state == "playing" and round_active
+	action_dock.visible = show_dock
+	var items: Array[Dictionary] = _get_action_dock_items()
+	var sig: String = ""
+	_last_dock_labels.clear()
+	for it: Dictionary in items:
+		var lbl_s: String = str(it["lbl"])
+		_last_dock_labels.append(lbl_s)
+		sig += "%s:%s:%s:%s|" % [str(it["k"]), lbl_s, str(it["ready"]), str(it["hi"])]
+	if sig == _last_dock_sig:
+		return
+	_last_dock_sig = sig
+	for c: Node in dock_row.get_children():
+		c.queue_free()
+	for it: Dictionary in items:
+		var rdy: bool = bool(it["ready"])
+		var hi: bool = bool(it["hi"])
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 6)
+		var border_col: Color = Color("72C79A") if (hi and str(it["k"]) == "S") else (UiThemeBuilder.GOLD_BRIGHT if hi else UiThemeBuilder.GOLD.darkened(0.35))
+		var kc := UiGlyphs.make_keycap(str(it["k"]), border_col)
+		hb.add_child(kc)
+		var lbl := Label.new()
+		lbl.text = str(it["lbl"])
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 16)
+		lbl.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT if hi else UiThemeBuilder.WASHI)
+		hb.add_child(lbl)
+		hb.modulate.a = 1.0 if rdy else 0.42
+		dock_row.add_child(hb)
 
 
 func _format_waza_pips(count: int) -> String:
 	return "%s %s" % ["●" if count >= 1 else "○", "●" if count >= 2 else "○"]
 
 
-func _apply_kuzushi_bar(fill: ColorRect, val: float, dir_sign: float) -> void:
+func _apply_kuzushi_bar(fill: ColorRect, val: float, dir_sign: float, vulnerable_window: bool = false) -> void:
 	var half_w: float = KUZUSHI_TRACK_W * 0.5
 	var mag: float = clampf(absf(val), 0.0, 1.0)
 	var bar_w: float = maxf(2.0, mag * half_w)
@@ -2158,7 +2266,9 @@ func _apply_kuzushi_bar(fill: ColorRect, val: float, dir_sign: float) -> void:
 		fill.position.x = half_w
 	else:
 		fill.position.x = half_w - bar_w
-	if mag < 0.32:
+	if vulnerable_window:
+		fill.color = Color("F5C556").lerp(Color("FFF0B8"), 0.4 + 0.4 * sin(_ambient_time * 10.0))
+	elif mag < 0.32:
 		fill.color = Color("7fb069")
 	elif mag < 0.62:
 		fill.color = Color("e3b24c")
@@ -2523,6 +2633,11 @@ func _lerp_pose(cur: Dictionary, target: Dictionary, alpha: float) -> void:
 func _update_ground_poses(dt: float) -> void:
 	if not ground_ctrl.active or dt <= 0.0:
 		return
+	if _ground_arc_lift > 0.01:
+		_prev_arc_active = true
+	elif _prev_arc_active:
+		_prev_arc_active = false
+		_spawn_dust(Vector2(ground_ctrl.origin_x, -2.0), 6, 0.72, 0.90)
 	_ground_arc_lift = maxf(0.0, _ground_arc_lift - dt * 3.0)
 	var targets: Dictionary = _compute_ground_targets()
 	if _ground_pose.size() < 2:
@@ -2540,23 +2655,54 @@ func _draw_ground_combat() -> void:
 	if _ground_pose.size() < 2:
 		return
 	var ox: float = ground_ctrl.origin_x
+	var bot_pose: Dictionary = _ground_pose[ground_ctrl.bottom_id]
+	var top_pose: Dictionary = _ground_pose[ground_ctrl.top_id]
+	var bot_cx: float = (Vector2(bot_pose["hip"]).x + Vector2(bot_pose["shoulder"]).x) * 0.5
 	var pts := PackedVector2Array()
 	for i in range(20):
 		var a: float = TAU * float(i) / 20.0
-		pts.append(Vector2(ox + cos(a) * 92.0, 4.0 + sin(a) * 8.0))
-	grip_overlay.draw_colored_polygon(pts, Color(0.12, 0.09, 0.07, 0.30))
+		pts.append(Vector2(bot_cx + cos(a) * 96.0, 4.0 + sin(a) * 8.5))
+	grip_overlay.draw_colored_polygon(pts, Color(0.08, 0.06, 0.04, 0.40))
 
-	# Draw bottom fighter first so top fighter layers cleanly above
-	for pid: int in [ground_ctrl.bottom_id, ground_ctrl.top_id]:
-		var pose: Dictionary = _ground_pose[pid]
-		var eb: float = -1.0 if float(pose["elbow_bend"]) < 0.0 else 1.0
-		var kb: float = -1.0 if float(pose["knee_bend"]) < 0.0 else 1.0
-		_draw_ground_fighter(
-			pose["hip"], pose["shoulder"], pose["head"],
-			pose["hand_f"], pose["hand_b"],
-			pose["foot_f"], pose["foot_b"],
-			pid, eb, kb
-		)
+	# Draw bottom fighter first, cast top fighter shadow onto bottom torso, then draw top fighter
+	var eb_b: float = -1.0 if float(bot_pose["elbow_bend"]) < 0.0 else 1.0
+	var kb_b: float = -1.0 if float(bot_pose["knee_bend"]) < 0.0 else 1.0
+	_draw_ground_fighter(
+		bot_pose["hip"], bot_pose["shoulder"], bot_pose["head"],
+		bot_pose["hand_f"], bot_pose["hand_b"],
+		bot_pose["foot_f"], bot_pose["foot_b"],
+		ground_ctrl.bottom_id, eb_b, kb_b
+	)
+
+	var top_mid: Vector2 = Vector2(top_pose["hip"]).lerp(Vector2(top_pose["shoulder"]), 0.5)
+	var sh_pts := PackedVector2Array()
+	for i in range(16):
+		var ang: float = TAU * float(i) / 16.0
+		sh_pts.append(top_mid + Vector2(cos(ang) * 34.0, 14.0 + sin(ang) * 10.0))
+	grip_overlay.draw_colored_polygon(sh_pts, Color(0.06, 0.05, 0.04, 0.28))
+
+	var eb_t: float = -1.0 if float(top_pose["elbow_bend"]) < 0.0 else 1.0
+	var kb_t: float = -1.0 if float(top_pose["knee_bend"]) < 0.0 else 1.0
+	_draw_ground_fighter(
+		top_pose["hip"], top_pose["shoulder"], top_pose["head"],
+		top_pose["hand_f"], top_pose["hand_b"],
+		top_pose["foot_f"], top_pose["foot_b"],
+		ground_ctrl.top_id, eb_t, kb_t
+	)
+
+	# Waist/ready halo when submission or Pin is available
+	var sub_pin_ready: bool = ground_ctrl.can_attempt_submission(ground_ctrl.top_id) or (ground_ctrl.pin_enabled and (ground_ctrl.position_id == GroundController.POS_SIDE_CONTROL or ground_ctrl.position_id == GroundController.POS_MOUNT) and ground_ctrl.control_progress >= 0.55)
+	if sub_pin_ready and not ground_ctrl.sub_active:
+		var pulse_r: float = 16.0 + sin(_ambient_time * 9.0) * 3.0
+		var ready_col: Color = Color("F56C54", 0.72) if ground_ctrl.pin_enabled else Color("F5C556", 0.72)
+		grip_overlay.draw_arc(Vector2(top_pose["hip"]), pulse_r, 0.0, TAU, 20, ready_col, 2.4)
+
+	# Telegraph pass attempt + [S] shield cue next to defender
+	if ground_ctrl.top_transition_timer > 0.0:
+		var tr_ratio: float = ground_ctrl.top_transition_ratio
+		var t_head: Vector2 = Vector2(top_pose["shoulder"]) + Vector2(0.0, -28.0)
+		grip_overlay.draw_arc(t_head, 28.0 + (1.0 - tr_ratio) * 10.0, -PI * 0.5, -PI * 0.5 + TAU * tr_ratio, 24, Color("F26F55").lerp(Color("F5C556"), 0.5), 4.2)
+		_draw_defend_badge(Vector2(bot_pose["head"]) + Vector2(-30.0, -34.0))
 
 	if ground_ctrl.frame_flash > 0.0:
 		grip_overlay.draw_arc(Vector2(ox - 20.0, -34.0), 46.0, -PI, 0.0, 22, Color("72c79a", ground_ctrl.frame_flash * 2.2), 4.2)
@@ -2570,28 +2716,52 @@ func _draw_ground_combat() -> void:
 		_draw_submission_bar(ox)
 
 
-func _draw_submission_bar(ox: float) -> void:
-	var bar_w: float = 136.0
-	var bar_h: float = 9.0
-	var x0: float = ox - bar_w * 0.5
-	var y0: float = -126.0
-	grip_overlay.draw_rect(Rect2(x0, y0, bar_w, bar_h), Color(0.08, 0.06, 0.05, 0.90))
-	grip_overlay.draw_rect(Rect2(x0, y0, bar_w, bar_h), Color("d6a947"), false, 1.4)
+func _draw_defend_badge(pos: Vector2) -> void:
+	var pulse: float = 0.72 + 0.28 * sin(_ambient_time * 18.0)
+	var shield := PackedVector2Array([
+		pos + Vector2(-12.0, -14.0),
+		pos + Vector2(12.0, -14.0),
+		pos + Vector2(12.0, 2.0),
+		pos + Vector2(0.0, 14.0),
+		pos + Vector2(-12.0, 2.0),
+	])
+	grip_overlay.draw_colored_polygon(shield, Color(0.11, 0.22, 0.16, 0.92 * pulse))
+	var ring := PackedVector2Array([shield[0], shield[1], shield[2], shield[3], shield[4], shield[0]])
+	grip_overlay.draw_polyline(ring, Color("72C79A", pulse), 2.4)
+	var font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
+	var sz: Vector2 = font.get_string_size("S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+	grip_overlay.draw_string(font, pos + Vector2(-sz.x * 0.5, 5.0), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("F2E8D0", pulse))
 
-	# Sweet spot zone
+
+func _draw_submission_bar(ox: float) -> void:
+	var bar_w: float = 188.0
+	var bar_h: float = 14.0
+	var x0: float = ox - bar_w * 0.5
+	var y0: float = -134.0
+	grip_overlay.draw_rect(Rect2(x0 - 3.0, y0 - 3.0, bar_w + 6.0, bar_h + 6.0), Color(0.07, 0.055, 0.043, 0.92))
+	grip_overlay.draw_rect(Rect2(x0, y0, bar_w, bar_h), Color("D9A94E"), false, 1.8)
+
+	var aligned: bool = absf(ground_ctrl.sub_attacker_cursor - ground_ctrl.sub_sweet_pos) < 0.24
 	var sweet_x: float = x0 + (ground_ctrl.sub_sweet_pos * 0.5 + 0.5) * bar_w
 	var zone_w: float = bar_w * 0.22
 	var zx: float = clampf(sweet_x - zone_w * 0.5, x0 + 1.0, x0 + bar_w - zone_w - 1.0)
-	grip_overlay.draw_rect(Rect2(zx, y0 + 1.0, zone_w, bar_h - 2.0), Color(0.95, 0.77, 0.30, 0.85))
+	var sweet_col: Color = Color("FFE482", 0.95) if aligned else Color(0.90, 0.69, 0.28, 0.80)
+	grip_overlay.draw_rect(Rect2(zx, y0 + 1.0, zone_w, bar_h - 2.0), sweet_col)
+	if aligned:
+		grip_overlay.draw_arc(Vector2(sweet_x, y0 + bar_h * 0.5), 14.0 + sin(_ambient_time * 24.0) * 3.0, 0.0, TAU, 16, Color("F5C556", 0.65), 2.0)
 
-	# Attacker cursor
 	var att_x: float = x0 + (ground_ctrl.sub_attacker_cursor * 0.5 + 0.5) * bar_w
-	var att_col: Color = Color("f6f2e8") if ground_ctrl.sub_attacker_id == 1 else Color("4b84db")
-	grip_overlay.draw_rect(Rect2(att_x - 2.5, y0 - 3.0, 5.0, bar_h + 6.0), att_col)
+	var att_col: Color = Color("F2E8D0") if ground_ctrl.sub_attacker_id == 1 else Color("4B84DB")
+	grip_overlay.draw_rect(Rect2(att_x - 3.0, y0 - 4.0, 6.0, bar_h + 8.0), att_col)
 
-	# Defender cursor
 	var def_x: float = x0 + (ground_ctrl.sub_defender_cursor * 0.5 + 0.5) * bar_w
-	grip_overlay.draw_rect(Rect2(def_x - 2.0, y0 - 2.0, 4.0, bar_h + 4.0), Color("e86d54"))
+	grip_overlay.draw_rect(Rect2(def_x - 2.5, y0 - 3.0, 5.0, bar_h + 6.0), Color("E86D54"))
+	if absf(ground_ctrl.sub_defender_cursor - ground_ctrl.sub_sweet_pos) > 0.60:
+		grip_overlay.draw_arc(Vector2(def_x, y0 + bar_h * 0.5), 10.0, 0.0, TAU, 12, Color("5AD1EB", 0.60), 1.8)
+
+	var font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
+	grip_overlay.draw_string(font, Vector2(x0 - 18.0, y0 + 12.0), "A", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("F2E8D0", 0.92))
+	grip_overlay.draw_string(font, Vector2(x0 + bar_w + 8.0, y0 + 12.0), "D", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("F2E8D0", 0.92))
 
 
 func _draw_ground_fighter(
@@ -2614,38 +2784,39 @@ func _draw_ground_fighter(
 	var shorts_col: Color
 	var outline_col: Color
 	if pid == 1:
+		outline_col = Color("1D1712")
 		if is_singlet:
 			main_col = Color("f4f1ea")
 			shade_col = Color("d4cec1")
 			accent_col = Color("b83227")
 			shorts_col = Color("b83227")
-			outline_col = Color("3a1916")
 		else:
 			main_col = Color("f0eee8") if is_nogi else Color("f6f2e8")
 			shade_col = Color("343942") if is_nogi else Color("d8d0bd")
 			accent_col = Color("2b3038") if is_nogi else Color("b9ae97")
 			shorts_col = Color("22262e") if is_nogi else Color("f6f2e8")
-			outline_col = Color("1f2329") if is_nogi else Color("463d33")
 	else:
+		outline_col = Color("74B3FF")
 		if is_singlet:
 			main_col = Color("234c96")
 			shade_col = Color("163469")
 			accent_col = Color("122447")
 			shorts_col = Color("122447")
-			outline_col = Color("0b162b")
 		else:
 			main_col = Color("1b325c") if is_nogi else Color("2859ad")
 			shade_col = Color("122342") if is_nogi else Color("1b3f7d")
 			accent_col = Color("2aa0c4") if is_nogi else Color("122c59")
 			shorts_col = Color("13213b") if is_nogi else Color("2859ad")
-			outline_col = Color("0d172b") if is_nogi else Color("0f1d38")
 	var skin := Color("e3b992")
 	var skin_dark := Color("c5936b")
+
+	var halo_col: Color = Color("F2E8D0", 0.34) if pid == 1 else Color("74B3FF", 0.34)
+	grip_overlay.draw_circle(hip, 18.0, halo_col)
 
 	var arm_sleeve_col: Color = skin_dark if is_singlet else accent_col.darkened(0.2)
 	_draw_ik_seg(shoulder, hand_back, Judoka.ARM_UPPER_LEN, Judoka.ARM_LOWER_LEN, elbow_bend, shade_col if not is_nogi else skin_dark, outline_col, 7.2, skin_dark, is_nogi, arm_sleeve_col)
 	_draw_ik_seg(hip, foot_back, Judoka.LEG_UPPER_LEN, Judoka.LEG_LOWER_LEN, knee_bend, shade_col if not is_nogi else skin_dark, outline_col, 8.6, skin_dark, is_nogi, shorts_col.darkened(0.2))
-	_draw_seg_poly(hip, shoulder, 14.5, 16.0, main_col, outline_col)
+	_draw_seg_poly(hip, shoulder, 14.5, 16.0, main_col, outline_col, 2.4)
 	if not is_nogi:
 		var belt_pt: Vector2 = hip.lerp(shoulder, 0.32)
 		var bdir: Vector2 = (shoulder - hip).normalized()
@@ -2654,19 +2825,20 @@ func _draw_ground_fighter(
 	else:
 		var sdir: Vector2 = (shoulder - hip).normalized()
 		var sperp := Vector2(-sdir.y, sdir.x)
-		_draw_seg_poly(hip, hip + sdir * 20.0, 14.2, 13.8, shorts_col, outline_col)
+		_draw_seg_poly(hip, hip + sdir * 20.0, 14.2, 13.8, shorts_col, outline_col, 2.4)
 		grip_overlay.draw_line(hip + sdir * 20.0 - sperp * 13.5, hip + sdir * 20.0 + sperp * 13.5, accent_col, 3.0)
 		if is_singlet:
 			grip_overlay.draw_line(shoulder - sperp * 9.0, hip.lerp(shoulder, 0.65) - sperp * 9.0, accent_col, 4.5)
 			grip_overlay.draw_line(shoulder + sperp * 9.0, hip.lerp(shoulder, 0.65) + sperp * 9.0, accent_col, 4.5)
 
-	grip_overlay.draw_circle(head_pos, 13.5, skin)
-	grip_overlay.draw_arc(head_pos, 13.5, 0.0, TAU, 18, skin_dark, 1.5)
+	grip_overlay.draw_circle(head_pos, 13.8, skin)
+	grip_overlay.draw_arc(head_pos, 13.8, 0.0, TAU, 18, outline_col, 2.4)
 	grip_overlay.draw_arc(head_pos, 13.2, PI * 0.9, TAU * 0.92, 12, Color("1f1915"), 5.2)
 
 	_draw_ik_seg(hip, foot_front, Judoka.LEG_UPPER_LEN, Judoka.LEG_LOWER_LEN, knee_bend, main_col if not is_nogi else skin, outline_col, 9.2, skin, is_nogi, shorts_col)
 	_draw_ik_seg(shoulder, hand_front, Judoka.ARM_UPPER_LEN, Judoka.ARM_LOWER_LEN, elbow_bend, main_col if not is_nogi else skin, outline_col, 7.6, skin, is_nogi, skin if is_singlet else accent_col)
 	grip_overlay.draw_circle(hand_front, 5.8, skin)
+	grip_overlay.draw_arc(hand_front, 5.8, 0.0, TAU, 14, outline_col, 1.8)
 
 
 func _draw_ik_seg(
@@ -2686,22 +2858,22 @@ func _draw_ik_seg(
 	var mid: Vector2 = Judoka._solve_2bone_ik(root_pt, clamped, l1, l2, bend_s)
 	if nogi_short:
 		var cut: Vector2 = root_pt.lerp(mid, 0.62)
-		_draw_seg_poly(root_pt, cut, width_base, width_base * 0.88, sleeve_col, outline)
-		_draw_seg_poly(cut, mid, width_base * 0.72, width_base * 0.64, fill, skin_tip.darkened(0.22))
-		_draw_seg_poly(mid, clamped, width_base * 0.64, width_base * 0.50, fill, skin_tip.darkened(0.22))
+		_draw_seg_poly(root_pt, cut, width_base, width_base * 0.88, sleeve_col, outline, 2.4)
+		_draw_seg_poly(cut, mid, width_base * 0.72, width_base * 0.64, fill, outline, 2.0)
+		_draw_seg_poly(mid, clamped, width_base * 0.64, width_base * 0.50, fill, outline, 2.0)
 	else:
-		_draw_seg_poly(root_pt, mid, width_base, width_base * 0.86, fill, outline)
-		_draw_seg_poly(mid, clamped, width_base * 0.86, width_base * 0.72, fill, outline)
+		_draw_seg_poly(root_pt, mid, width_base, width_base * 0.86, fill, outline, 2.4)
+		_draw_seg_poly(mid, clamped, width_base * 0.86, width_base * 0.72, fill, outline, 2.4)
 	grip_overlay.draw_circle(clamped, 4.8, skin_tip)
 
 
-func _draw_seg_poly(a: Vector2, b: Vector2, wa: float, wb: float, fill: Color, outline: Color) -> void:
+func _draw_seg_poly(a: Vector2, b: Vector2, wa: float, wb: float, fill: Color, outline: Color, stroke_w: float = 1.6) -> void:
 	var d: Vector2 = b - a
 	var dir: Vector2 = d.normalized() if d.length_squared() > 0.001 else Vector2.DOWN
 	var perp := Vector2(-dir.y, dir.x)
 	var poly := PackedVector2Array([a + perp * wa, a - perp * wa, b - perp * wb, b + perp * wb])
 	grip_overlay.draw_colored_polygon(poly, fill)
-	grip_overlay.draw_polyline(PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[0]]), outline, 1.4)
+	grip_overlay.draw_polyline(PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[0]]), outline, stroke_w)
 
 
 func _draw_vfx() -> void:
@@ -2752,6 +2924,8 @@ func _draw_tsukuri_ring(j: Judoka) -> void:
 	var ratio: float = clampf(1.0 - j.tsukuri_timer / Judoka.TSUKURI_DURATION, 0.0, 1.0)
 	var col: Color = Color("f2b84b") if j.tsukuri_technique == "seoi" else Color("e06b4f")
 	grip_overlay.draw_arc(j.torso.global_position, 36.0 + (1.0 - ratio) * 14.0, -PI * 0.5, -PI * 0.5 + TAU * ratio, 24, col, 3.8)
+	if j.opponent != null:
+		_draw_defend_badge(j.opponent.head.global_position + Vector2(0.0, -40.0))
 
 
 func _draw_shoot_ring(j: Judoka) -> void:
@@ -2761,6 +2935,8 @@ func _draw_shoot_ring(j: Judoka) -> void:
 	var col: Color = Color("48c2e0") if j.shoot_technique == "double_leg" else Color("f0b44c")
 	var center: Vector2 = Vector2(j.torso.global_position.x, j.torso.global_position.y + 18.0)
 	grip_overlay.draw_arc(center, 34.0 + (1.0 - ratio) * 18.0, -PI * 0.5, -PI * 0.5 + TAU * ratio, 24, col, 4.0)
+	if j.opponent != null:
+		_draw_defend_badge(j.opponent.head.global_position + Vector2(0.0, -40.0))
 
 
 func _draw_kuzushi_hint(j: Judoka, _attacker: Judoka) -> void:

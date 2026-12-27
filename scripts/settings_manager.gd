@@ -8,6 +8,7 @@ var sfx_volume: float = 0.90
 var ui_volume: float = 0.75
 var fullscreen: bool = false
 var p1_mouse_enabled: bool = true
+var show_action_dock: bool = true
 
 
 func load_settings(path: String = DEFAULT_PATH) -> void:
@@ -19,6 +20,7 @@ func load_settings(path: String = DEFAULT_PATH) -> void:
 	ui_volume = clampf(float(cfg.get_value("audio", "ui_volume", 0.75)), 0.0, 1.0)
 	fullscreen = bool(cfg.get_value("display", "fullscreen", false))
 	p1_mouse_enabled = bool(cfg.get_value("controls", "p1_mouse_enabled", true))
+	show_action_dock = bool(cfg.get_value("controls", "show_action_dock", true))
 
 
 func save_settings(path: String = DEFAULT_PATH) -> Error:
@@ -28,6 +30,7 @@ func save_settings(path: String = DEFAULT_PATH) -> Error:
 	cfg.set_value("audio", "ui_volume", clampf(ui_volume, 0.0, 1.0))
 	cfg.set_value("display", "fullscreen", fullscreen)
 	cfg.set_value("controls", "p1_mouse_enabled", p1_mouse_enabled)
+	cfg.set_value("controls", "show_action_dock", show_action_dock)
 	return cfg.save(path)
 
 
@@ -37,6 +40,7 @@ func reset_defaults(save_now: bool = false, path: String = DEFAULT_PATH) -> void
 	ui_volume = 0.75
 	fullscreen = false
 	p1_mouse_enabled = true
+	show_action_dock = true
 	if save_now:
 		save_settings(path)
 

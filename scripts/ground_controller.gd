@@ -24,7 +24,7 @@ const SUB_ARMBAR: String = "armbar"
 const SUB_GUILLOTINE: String = "guillotine"
 const SUB_TRIANGLE: String = "triangle"
 
-const TRANSITION_DURATION: float = 0.38
+const TRANSITION_DURATION: float = 0.42
 const ADVANCE_COST: float = 22.0
 const PRESSURE_COST_PER_SEC: float = 11.0
 const FRAME_BLOCK_PENALTY: float = 14.0

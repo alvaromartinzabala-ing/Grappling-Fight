@@ -129,75 +129,86 @@ anchor_right = 1.0
 offset_left = 24.0
 offset_top = 12.0
 offset_right = -24.0
-offset_bottom = 92.0
+offset_bottom = 112.0
 grow_horizontal = 2
 theme = ExtResource("3_theme")
 theme_override_constants/separation = 16
 
 [node name="P1Card" type="PanelContainer" parent="HUD/TopBar"]
 layout_mode = 2
-custom_minimum_size = Vector2(256, 0)
+custom_minimum_size = Vector2(288, 0)
+size_flags_vertical = 4
 theme_override_styles/panel = SubResource("SB_hud_panel")
 
-[node name="P1Panel" type="VBoxContainer" parent="HUD/TopBar/P1Card"]
-layout_mode = 2
-theme_override_constants/separation = 4
-
-[node name="HBox" type="HBoxContainer" parent="HUD/TopBar/P1Card/P1Panel"]
+[node name="P1Row" type="HBoxContainer" parent="HUD/TopBar/P1Card"]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="NameLabel" type="Label" parent="HUD/TopBar/P1Card/P1Panel/HBox"]
+[node name="Stripe" type="ColorRect" parent="HUD/TopBar/P1Card/P1Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(5, 0)
+color = Color(0.949, 0.91, 0.816, 1)
+
+[node name="P1Panel" type="VBoxContainer" parent="HUD/TopBar/P1Card/P1Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="HBox" type="HBoxContainer" parent="HUD/TopBar/P1Card/P1Row/P1Panel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="NameLabel" type="Label" parent="HUD/TopBar/P1Card/P1Row/P1Panel/HBox"]
 layout_mode = 2
 text = "BLANCO"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 18
 theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)
 
-[node name="ScoreValue" type="Label" parent="HUD/TopBar/P1Card/P1Panel/HBox"]
+[node name="ScoreValue" type="Label" parent="HUD/TopBar/P1Card/P1Row/P1Panel/HBox"]
 layout_mode = 2
 text = "0"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 30
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
 
-[node name="WazaPips" type="Label" parent="HUD/TopBar/P1Card/P1Panel/HBox"]
+[node name="WazaPips" type="Label" parent="HUD/TopBar/P1Card/P1Row/P1Panel/HBox"]
 layout_mode = 2
 size_flags_horizontal = 10
 text = "○ ○"
-theme_override_font_sizes/font_size = 16
-theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.92)
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 0.95)
 
-[node name="KuzushiTrack" type="ColorRect" parent="HUD/TopBar/P1Card/P1Panel"]
+[node name="KuzushiTrack" type="ColorRect" parent="HUD/TopBar/P1Card/P1Row/P1Panel"]
 layout_mode = 2
-custom_minimum_size = Vector2(228, 9)
-color = Color(0.12, 0.095, 0.075, 0.95)
+custom_minimum_size = Vector2(228, 10)
+color = Color(0.11, 0.085, 0.068, 0.96)
 
-[node name="CenterMark" type="ColorRect" parent="HUD/TopBar/P1Card/P1Panel/KuzushiTrack"]
+[node name="CenterMark" type="ColorRect" parent="HUD/TopBar/P1Card/P1Row/P1Panel/KuzushiTrack"]
 layout_mode = 0
 offset_left = 113.0
 offset_right = 115.0
-offset_bottom = 9.0
+offset_bottom = 10.0
 color = Color(0.949, 0.91, 0.816, 0.92)
 
-[node name="Fill" type="ColorRect" parent="HUD/TopBar/P1Card/P1Panel/KuzushiTrack"]
+[node name="Fill" type="ColorRect" parent="HUD/TopBar/P1Card/P1Row/P1Panel/KuzushiTrack"]
 layout_mode = 0
 offset_left = 114.0
 offset_top = 1.0
 offset_right = 116.0
-offset_bottom = 8.0
+offset_bottom = 9.0
 color = Color(0.5, 0.69, 0.41, 1)
 
-[node name="StaminaTrack" type="ColorRect" parent="HUD/TopBar/P1Card/P1Panel"]
+[node name="StaminaTrack" type="ColorRect" parent="HUD/TopBar/P1Card/P1Row/P1Panel"]
 layout_mode = 2
-custom_minimum_size = Vector2(228, 6)
-color = Color(0.12, 0.095, 0.075, 0.85)
+custom_minimum_size = Vector2(228, 8)
+color = Color(0.11, 0.085, 0.068, 0.90)
 
-[node name="Fill" type="ColorRect" parent="HUD/TopBar/P1Card/P1Panel/StaminaTrack"]
+[node name="Fill" type="ColorRect" parent="HUD/TopBar/P1Card/P1Row/P1Panel/StaminaTrack"]
 layout_mode = 0
 offset_right = 228.0
-offset_bottom = 6.0
-color = Color(0.949, 0.91, 0.816, 0.92)
+offset_bottom = 8.0
+color = Color(0.949, 0.91, 0.816, 0.94)
 
 [node name="SpacerLeft" type="Control" parent="HUD/TopBar"]
 layout_mode = 2
@@ -205,14 +216,14 @@ size_flags_horizontal = 3
 
 [node name="CenterCard" type="PanelContainer" parent="HUD/TopBar"]
 layout_mode = 2
-custom_minimum_size = Vector2(184, 0)
+custom_minimum_size = Vector2(236, 0)
 size_flags_vertical = 4
 theme_override_styles/panel = SubResource("SB_hud_center")
 
 [node name="CenterPanel" type="VBoxContainer" parent="HUD/TopBar/CenterCard"]
 layout_mode = 2
 alignment = 1
-theme_override_constants/separation = 0
+theme_override_constants/separation = 2
 
 [node name="ModeBadge" type="Label" parent="HUD/TopBar/CenterCard/CenterPanel"]
 layout_mode = 2
@@ -227,15 +238,49 @@ layout_mode = 2
 horizontal_alignment = 1
 text = "02:00"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 26
 theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)
 
 [node name="RoundInfo" type="Label" parent="HUD/TopBar/CenterCard/CenterPanel"]
 layout_mode = 2
 horizontal_alignment = 1
-text = "R1"
+text = "R1 · DE PIE"
 theme_override_font_sizes/font_size = 16
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 0.95)
+
+[node name="GroundHUD" type="VBoxContainer" parent="HUD/TopBar/CenterCard/CenterPanel"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="PosLabel" type="Label" parent="HUD/TopBar/CenterCard/CenterPanel/GroundHUD"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "GUARDIA CERRADA"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="Track" type="ColorRect" parent="HUD/TopBar/CenterCard/CenterPanel/GroundHUD"]
+layout_mode = 2
+custom_minimum_size = Vector2(204, 8)
+size_flags_horizontal = 4
+color = Color(0.11, 0.085, 0.068, 0.95)
+
+[node name="CenterMark" type="ColorRect" parent="HUD/TopBar/CenterCard/CenterPanel/GroundHUD/Track"]
+layout_mode = 0
+offset_left = 101.0
+offset_right = 103.0
+offset_bottom = 8.0
+color = Color(0.949, 0.91, 0.816, 0.9)
+
+[node name="Fill" type="ColorRect" parent="HUD/TopBar/CenterCard/CenterPanel/GroundHUD/Track"]
+layout_mode = 0
+offset_left = 102.0
+offset_top = 1.0
+offset_right = 104.0
+offset_bottom = 7.0
+color = Color(0.949, 0.91, 0.816, 1)
 
 [node name="SpacerRight" type="Control" parent="HUD/TopBar"]
 layout_mode = 2
@@ -243,69 +288,80 @@ size_flags_horizontal = 3
 
 [node name="P2Card" type="PanelContainer" parent="HUD/TopBar"]
 layout_mode = 2
-custom_minimum_size = Vector2(256, 0)
+custom_minimum_size = Vector2(288, 0)
+size_flags_vertical = 4
 theme_override_styles/panel = SubResource("SB_hud_panel")
 
-[node name="P2Panel" type="VBoxContainer" parent="HUD/TopBar/P2Card"]
+[node name="P2Row" type="HBoxContainer" parent="HUD/TopBar/P2Card"]
 layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="P2Panel" type="VBoxContainer" parent="HUD/TopBar/P2Card/P2Row"]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="HBox" type="HBoxContainer" parent="HUD/TopBar/P2Card/P2Panel"]
+[node name="HBox" type="HBoxContainer" parent="HUD/TopBar/P2Card/P2Row/P2Panel"]
 layout_mode = 2
 alignment = 2
 theme_override_constants/separation = 10
 
-[node name="WazaPips" type="Label" parent="HUD/TopBar/P2Card/P2Panel/HBox"]
+[node name="WazaPips" type="Label" parent="HUD/TopBar/P2Card/P2Row/P2Panel/HBox"]
 layout_mode = 2
 size_flags_horizontal = 2
 text = "○ ○"
-theme_override_font_sizes/font_size = 16
-theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.92)
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 0.95)
 
-[node name="ScoreValue" type="Label" parent="HUD/TopBar/P2Card/P2Panel/HBox"]
+[node name="ScoreValue" type="Label" parent="HUD/TopBar/P2Card/P2Row/P2Panel/HBox"]
 layout_mode = 2
 text = "0"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 30
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
 
-[node name="NameLabel" type="Label" parent="HUD/TopBar/P2Card/P2Panel/HBox"]
+[node name="NameLabel" type="Label" parent="HUD/TopBar/P2Card/P2Row/P2Panel/HBox"]
 layout_mode = 2
 text = "AZUL"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 18
 theme_override_colors/font_color = Color(0.45, 0.68, 0.98, 1)
 
-[node name="KuzushiTrack" type="ColorRect" parent="HUD/TopBar/P2Card/P2Panel"]
+[node name="KuzushiTrack" type="ColorRect" parent="HUD/TopBar/P2Card/P2Row/P2Panel"]
 layout_mode = 2
-custom_minimum_size = Vector2(228, 9)
-color = Color(0.12, 0.095, 0.075, 0.95)
+custom_minimum_size = Vector2(228, 10)
+color = Color(0.11, 0.085, 0.068, 0.96)
 
-[node name="CenterMark" type="ColorRect" parent="HUD/TopBar/P2Card/P2Panel/KuzushiTrack"]
+[node name="CenterMark" type="ColorRect" parent="HUD/TopBar/P2Card/P2Row/P2Panel/KuzushiTrack"]
 layout_mode = 0
 offset_left = 113.0
 offset_right = 115.0
-offset_bottom = 9.0
+offset_bottom = 10.0
 color = Color(0.949, 0.91, 0.816, 0.92)
 
-[node name="Fill" type="ColorRect" parent="HUD/TopBar/P2Card/P2Panel/KuzushiTrack"]
+[node name="Fill" type="ColorRect" parent="HUD/TopBar/P2Card/P2Row/P2Panel/KuzushiTrack"]
 layout_mode = 0
 offset_left = 114.0
 offset_top = 1.0
 offset_right = 116.0
-offset_bottom = 8.0
+offset_bottom = 9.0
 color = Color(0.5, 0.69, 0.41, 1)
 
-[node name="StaminaTrack" type="ColorRect" parent="HUD/TopBar/P2Card/P2Panel"]
+[node name="StaminaTrack" type="ColorRect" parent="HUD/TopBar/P2Card/P2Row/P2Panel"]
 layout_mode = 2
-custom_minimum_size = Vector2(228, 6)
-color = Color(0.12, 0.095, 0.075, 0.85)
+custom_minimum_size = Vector2(228, 8)
+color = Color(0.11, 0.085, 0.068, 0.90)
 
-[node name="Fill" type="ColorRect" parent="HUD/TopBar/P2Card/P2Panel/StaminaTrack"]
+[node name="Fill" type="ColorRect" parent="HUD/TopBar/P2Card/P2Row/P2Panel/StaminaTrack"]
 layout_mode = 0
 offset_right = 228.0
-offset_bottom = 6.0
-color = Color(0.35, 0.59, 0.94, 0.94)
+offset_bottom = 8.0
+color = Color(0.35, 0.59, 0.94, 0.96)
+
+[node name="Stripe" type="ColorRect" parent="HUD/TopBar/P2Card/P2Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(5, 0)
+color = Color(0.35, 0.59, 0.94, 1)
 
 [node name="BannerLabel" type="Label" parent="HUD"]
 visible = false
@@ -351,50 +407,26 @@ theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)
 theme_override_colors/font_outline_color = Color(0.07, 0.055, 0.043, 1)
 theme_override_constants/outline_size = 4
 
-[node name="GroundHUD" type="PanelContainer" parent="HUD"]
+[node name="ActionDock" type="CenterContainer" parent="HUD"]
 visible = false
-anchors_preset = 5
-anchor_left = 0.5
-anchor_right = 0.5
-offset_left = -132.0
-offset_top = 100.0
-offset_right = 132.0
-offset_bottom = 148.0
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -62.0
+offset_bottom = -12.0
 grow_horizontal = 2
+grow_vertical = 0
 theme = ExtResource("3_theme")
+mouse_filter = 2
+
+[node name="DockPanel" type="PanelContainer" parent="HUD/ActionDock"]
+layout_mode = 2
 theme_override_styles/panel = SubResource("SB_hud_panel")
 
-[node name="VBox" type="VBoxContainer" parent="HUD/GroundHUD"]
+[node name="Row" type="HBoxContainer" parent="HUD/ActionDock/DockPanel"]
 layout_mode = 2
-theme_override_constants/separation = 4
-
-[node name="PosLabel" type="Label" parent="HUD/GroundHUD/VBox"]
-layout_mode = 2
-horizontal_alignment = 1
-text = "GUARDIA CERRADA"
-theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 16
-theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
-
-[node name="Track" type="ColorRect" parent="HUD/GroundHUD/VBox"]
-layout_mode = 2
-custom_minimum_size = Vector2(220, 8)
-color = Color(0.12, 0.095, 0.075, 0.95)
-
-[node name="CenterMark" type="ColorRect" parent="HUD/GroundHUD/VBox/Track"]
-layout_mode = 0
-offset_left = 109.0
-offset_right = 111.0
-offset_bottom = 8.0
-color = Color(0.949, 0.91, 0.816, 0.9)
-
-[node name="Fill" type="ColorRect" parent="HUD/GroundHUD/VBox/Track"]
-layout_mode = 0
-offset_left = 110.0
-offset_top = 1.0
-offset_right = 112.0
-offset_bottom = 7.0
-color = Color(0.949, 0.91, 0.816, 1)
+theme_override_constants/separation = 12
 
 [node name="ControlsBar" type="PanelContainer" parent="HUD"]
 visible = false
@@ -905,6 +937,11 @@ layout_mode = 2
 [node name="FullscreenToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox"]
 layout_mode = 2
 text = "Pantalla Completa (F11)"
+
+[node name="DockToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox"]
+layout_mode = 2
+button_pressed = true
+text = "Dock Contextual de Acciones (F1)"
 
 [node name="CtrlHeading" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox"]
 layout_mode = 2

@@ -698,8 +698,50 @@ func _run_checks() -> void:
 	Input.action_release("p1_special")
 	_assert(not gc.active and main.joints_root.get_child_count() == 0, "p1_special did not stand up from bottom closed_guard")
 
+	# (11) Etapa 3: ActionDock contextual states & TRANSITION_DURATION == 0.42
+	_assert(is_equal_approx(GroundController.TRANSITION_DURATION, 0.42), "Expected GroundController.TRANSITION_DURATION == 0.42")
+	main.start_match(false, 1, "judo", "gi")
+	main._update_hud()
+	var dock_judo_open: Array[String] = main.get_action_dock_labels()
+	_assert("Agarrar" in dock_judo_open and "Defender" in dock_judo_open and not ("Piernas" in dock_judo_open), "ActionDock Judo no-grip mismatch: %s" % str(dock_judo_open))
+	main.start_match(false, 1, "grappling", "nogi")
+	main._update_hud()
+	var dock_grap_open: Array[String] = main.get_action_dock_labels()
+	_assert("Piernas" in dock_grap_open, "ActionDock Grappling should show Piernas")
+	main.p1.is_gripping = true
+	main._update_hud()
+	var dock_grip: Array[String] = main.get_action_dock_labels()
+	_assert("Desequilibrar" in dock_grip and "Proyectar" in dock_grip, "ActionDock gripping mismatch: %s" % str(dock_grip))
+	main.p1.is_gripping = false
+	gc = main.ground_ctrl
+	main._enter_ground_combat(1, 0.0)
+	main._update_hud()
+	var dock_top: Array[String] = main.get_action_dock_labels()
+	_assert("Presión" in dock_top and "Pasar" in dock_top and "Sumisión" in dock_top, "ActionDock ground top mismatch: %s" % str(dock_top))
+	gc.top_id = 2
+	gc.bottom_id = 1
+	main._update_hud()
+	var dock_bot: Array[String] = main.get_action_dock_labels()
+	_assert("Framing" in dock_bot and "Barrer / Escapar" in dock_bot and "Pararse" in dock_bot, "ActionDock ground bottom mismatch: %s" % str(dock_bot))
+	gc.sub_active = true
+	gc.sub_attacker_id = 1
+	gc.sub_defender_id = 2
+	main._update_hud()
+	var dock_sub_att: Array[String] = main.get_action_dock_labels()
+	_assert("Alinear" in dock_sub_att and "Apretar" in dock_sub_att, "ActionDock sub attack mismatch: %s" % str(dock_sub_att))
+	gc.sub_attacker_id = 2
+	gc.sub_defender_id = 1
+	main._update_hud()
+	var dock_sub_def: Array[String] = main.get_action_dock_labels()
+	_assert("Romper ángulo" in dock_sub_def and "Escapar" in dock_sub_def, "ActionDock sub defend mismatch: %s" % str(dock_sub_def))
+	main.start_match(false, 1, "wrestling", "nogi")
+	main._enter_ground_combat(1, 0.0)
+	main._update_hud()
+	var dock_wrest: Array[String] = main.get_action_dock_labels()
+	_assert("Pin" in dock_wrest and not ("Sumisión" in dock_wrest), "ActionDock wrestling top mismatch: %s" % str(dock_wrest))
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 AUDIT_OK=1 PIN_HOLD_L=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 AUDIT_OK=1 PIN_HOLD_L=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, max_step_jump, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
