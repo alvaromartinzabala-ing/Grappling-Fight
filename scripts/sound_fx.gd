@@ -66,6 +66,9 @@ func toggle_mute() -> bool:
 
 
 func _process(_delta: float) -> void:
+	if _player != null and is_instance_valid(_player):
+		var target_pitch: float = lerpf(0.62, 1.0, clampf((Engine.time_scale - 0.35) / 0.65, 0.0, 1.0))
+		_player.pitch_scale = lerpf(_player.pitch_scale, target_pitch, 0.28)
 	if _playback == null:
 		return
 	var frames_available: int = _playback.get_frames_available()

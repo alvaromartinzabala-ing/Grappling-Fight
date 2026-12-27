@@ -419,13 +419,20 @@ func _get_world_leg_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 	if opp != null and j.sub_locked_as_attacker:
 		match j.active_sub_id:
 			"armbar":
-				return opp.get_anatomical_anchor("chest" if is_lead else "shoulder_front")
+				return opp.get_anatomical_anchor("chest" if is_lead else "collar")
 			"rear_naked_choke":
 				return opp.get_anatomical_anchor("thigh_front" if is_lead else "thigh_back")
 			"guillotine":
 				return opp.get_anatomical_anchor("hip" if is_lead else "thigh_back")
 			"triangle":
 				return opp.get_anatomical_anchor("neck" if is_lead else "shoulder_front")
+	if opp != null and j.sub_locked_as_defender and j.active_sub_id == "armbar":
+		# Keep defender legs flexed low toward mat (never pointing straight up at ceiling)
+		var d_hip: Vector2 = j.torso.global_position
+		return Vector2(d_hip.x + float(-j.facing) * (44.0 if is_lead else 30.0), -6.5)
+	if opp != null and j.ground_role == "top" and j.ground_pos_label == "CONTROL LATERAL":
+		var th: Vector2 = body.to_global(Vector2(0.0, -32.0))
+		return Vector2(th.x - f * (28.0 if is_lead else 16.0), -5.5)
 	if opp != null and j.active_technique == "osoto" and is_lead and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("ankle_front") + Vector2(f * 18.0, -8.0)
 	if j.sprawling_active:
@@ -434,8 +441,9 @@ func _get_world_leg_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 	var is_shooting: bool = j.active_technique == "double_leg" or j.active_technique == "single_leg"
 	var leg_trapped: bool = opp != null and ((opp.active_technique == "single_leg" and is_lead) or (opp.active_technique == "double_leg" and opp.tech_phase >= 2)) and opp.shoot_timer > 0.0
 	if leg_trapped:
-		var lift_h: float = 42.0 if opp.active_technique == "single_leg" else 22.0
-		return opp.torso.to_global(Vector2(float(opp.facing) * 28.0, -lift_h))
+		var lift_y: float = 12.0 if opp.active_technique == "single_leg" else 28.0
+		var reach_x: float = 40.0 if opp.active_technique == "single_leg" else 26.0
+		return opp.torso.to_global(Vector2(float(opp.facing) * reach_x, lift_y))
 	var grounded_ik: bool = j.stun_timer <= 0.0 and not j.is_downed and absf(j.torso.rotation) < 0.78 and j.active_technique != "osoto"
 	if grounded_ik:
 		var hip_world: Vector2 = body.to_global(Vector2(0.0, -32.0))
@@ -480,7 +488,12 @@ func _get_world_arm_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 	if opp != null and j.active_technique == "single_leg" and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("knee_front" if is_lead else "ankle_front")
 	if opp != null and j.active_technique == "seoi" and (j.tech_phase == 1 or j.tech_phase == 2):
-		return opp.get_anatomical_anchor("elbow_front" if is_lead else "wrist_front")
+		# Hook tight against own shoulder/chest — NEVER overhead military press
+		return j.torso.to_global(Vector2(f * (12.0 if is_lead else 5.0), -22.0 if is_lead else -6.0))
+	if opp != null and opp.active_technique == "seoi" and j.thrown_timer > 0.0:
+		return j.torso.to_global(Vector2(f * 10.0, -8.0))
+	if opp != null and j.ground_role == "top" and j.ground_pos_label == "CONTROL LATERAL" and not j.sub_locked_as_attacker:
+		return opp.get_anatomical_anchor("neck" if is_lead else "hip")
 	if opp != null and j.active_technique == "osoto" and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("collar" if is_lead else "elbow_front")
 	if j.framing_active and opp != null:
@@ -491,7 +504,7 @@ func _get_world_arm_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 		return opp.get_secondary_target_world_pos()
 	if j.stun_timer <= 0.0 and not j.is_downed:
 		if j.active_technique == "seoi":
-			return j.torso.to_global(Vector2(f * (16.0 if is_lead else 7.0), -44.0))
+			return j.torso.to_global(Vector2(f * (12.0 if is_lead else 5.0), -22.0 if is_lead else -6.0))
 		elif j.active_technique == "osoto":
 			return j.torso.to_global(Vector2(f * (34.0 if is_lead else 26.0), -20.0))
 		elif j.active_technique == "double_leg" or j.active_technique == "single_leg":

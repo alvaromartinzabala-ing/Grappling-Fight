@@ -168,6 +168,7 @@ var ground_sub_target_pos: Vector2 = Vector2.ZERO
 var tech_phase: int = 0
 var tech_elapsed: float = 0.0
 var tech_duration: float = 0.0
+var _double_leg_follow_timer: float = 0.0
 var last_torso_vel: Vector2 = Vector2.ZERO
 var last_head_vel: Vector2 = Vector2.ZERO
 
@@ -780,12 +781,26 @@ func _tick_timers(delta: float) -> void:
 		upa_flash = maxf(0.0, upa_flash - delta)
 	if upa_cooldown > 0.0:
 		upa_cooldown = maxf(0.0, upa_cooldown - delta)
+	if _double_leg_follow_timer > 0.0:
+		_double_leg_follow_timer = maxf(0.0, _double_leg_follow_timer - delta)
+		if opponent != null and not round_ended:
+			var dx_f: float = opponent.torso.global_position.x - torso.global_position.x
+			var ax_f: float = clampf(dx_f * 12.0, -560.0, 560.0)
+			for ap_f: RigidBody2D in _get_all_parts():
+				ap_f.apply_central_force(Vector2(ax_f * ap_f.mass, 0.0))
+			var tgt_ang: float = float(facing) * 0.72
+			var a_err_f: float = wrapf(tgt_ang - torso.rotation, -PI, PI)
+			torso.apply_torque(clampf(a_err_f * 65000.0 - torso.angular_velocity * 14000.0, -90000.0, 90000.0))
 	if _throw_pass_timer > 0.0:
 		_throw_pass_timer = maxf(0.0, _throw_pass_timer - delta)
 		if _throw_pass_timer <= 0.0:
-			var full_mask: int = 1 | (4 if judoka_id == 1 else 2)
-			for body: RigidBody2D in _get_all_parts():
-				body.collision_mask = full_mask
+			var overlapping: bool = opponent != null and absf(torso.global_position.x - opponent.torso.global_position.x) < 46.0 and absf(torso.global_position.y - opponent.torso.global_position.y) < 42.0
+			if overlapping:
+				_throw_pass_timer = 0.05
+			else:
+				var full_mask: int = 1 | (4 if judoka_id == 1 else 2)
+				for body: RigidBody2D in _get_all_parts():
+					body.collision_mask = full_mask
 
 
 func _update_downed_and_getup(_delta: float) -> void:
@@ -1202,13 +1217,14 @@ func _start_throw(tech: String, cost: float, cd: float) -> bool:
 	action_timer = 0.85
 	var f: float = float(facing)
 	if tech == "seoi":
-		torso.apply_central_impulse(Vector2(f * 160.0, 380.0))
-		torso.apply_torque_impulse(f * 3200.0)
+		torso.apply_central_impulse(Vector2(f * 160.0, 420.0))
+		torso.apply_torque_impulse(f * 3800.0)
 	else:
 		_set_throw_passthrough(0.32)
 		torso.apply_central_impulse(Vector2(f * 420.0, -40.0))
 		torso.apply_torque_impulse(f * 4400.0)
 		_get_lead_leg().apply_torque_impulse(-f * 6800.0)
+		opponent.torso.apply_torque_impulse(f * 3800.0)
 	tsukuri_started.emit(judoka_id, tech)
 	return true
 
@@ -1216,6 +1232,8 @@ func _start_throw(tech: String, cost: float, cd: float) -> bool:
 func _tick_tsukuri(delta: float) -> void:
 	if tsukuri_timer <= 0.0:
 		return
+	if tsukuri_technique == "osoto" and opponent != null and opponent.stun_timer <= 0.0:
+		opponent.torso.apply_torque(float(facing) * 120000.0)
 	tsukuri_timer -= delta
 	if tsukuri_timer > 0.0:
 		return
@@ -1246,8 +1264,11 @@ func _tick_shoot(delta: float) -> void:
 	if opponent != null and opponent.is_low_posture() and opponent.stun_timer <= 0.0:
 		_opp_sprawled_during_shoot = true
 	if opponent != null and not _opp_sprawled_during_shoot and shoot_technique == "single_leg":
-		opponent._get_lead_leg().apply_central_force(Vector2(-float(facing) * 850.0, -9600.0))
-		opponent._get_trail_leg().apply_central_force(Vector2(0.0, 2600.0))
+		opponent._get_lead_leg().apply_central_force(Vector2(-float(facing) * 750.0, -5400.0))
+		opponent._get_trail_leg().apply_central_force(Vector2(0.0, 4200.0))
+		var sep_s: float = absf(opponent.torso.global_position.x - torso.global_position.x)
+		if sep_s < 42.0:
+			torso.apply_central_force(Vector2(-float(facing) * 1800.0, 0.0))
 	elif opponent != null and not _opp_sprawled_during_shoot and shoot_technique == "double_leg":
 		opponent._get_lead_leg().apply_central_force(Vector2(float(facing) * 650.0, -1800.0))
 		opponent._get_trail_leg().apply_central_force(Vector2(float(facing) * 650.0, -1800.0))
@@ -1299,25 +1320,28 @@ func _execute_leg_kake(target: Judoka, tech: String) -> void:
 	var lead_l: RigidBody2D = target._get_lead_leg()
 	var trail_l: RigidBody2D = target._get_trail_leg()
 	if tech == "double_leg":
-		var base_dv := Vector2(f * 255.0, -115.0) * power
-		var torque_imp: float = clampf(f * 9600.0 * power, -10800.0, 10800.0)
-		target.torso.apply_central_impulse(base_dv * target.torso.mass)
-		target.head.apply_central_impulse(base_dv * target.head.mass)
-		target.front_arm.apply_central_impulse(base_dv * target.front_arm.mass)
-		target.back_arm.apply_central_impulse(base_dv * target.back_arm.mass)
-		lead_l.apply_central_impulse(Vector2(-f * 160.0, -320.0) * power * lead_l.mass)
-		trail_l.apply_central_impulse(Vector2(-f * 145.0, -305.0) * power * trail_l.mass)
+		var base_dv := Vector2(f * 155.0, -25.0) * power
+		var torso_dv := base_dv + Vector2(f * 45.0, 50.0) * power
+		var leg_dv := base_dv + Vector2(-f * 45.0, -80.0) * power
+		var torque_imp: float = clampf(f * 10200.0 * power, -10800.0, 10800.0)
+		target.torso.apply_central_impulse(torso_dv * target.torso.mass)
+		target.head.apply_central_impulse(torso_dv * target.head.mass)
+		target.front_arm.apply_central_impulse(torso_dv * target.front_arm.mass)
+		target.back_arm.apply_central_impulse(torso_dv * target.back_arm.mass)
+		lead_l.apply_central_impulse(leg_dv * lead_l.mass)
+		trail_l.apply_central_impulse((leg_dv + Vector2(f * 8.0, 8.0)) * trail_l.mass)
 		target.torso.apply_torque_impulse(torque_imp)
 		target.head.apply_torque_impulse(clampf(torque_imp * 0.14, -1400.0, 1400.0))
-		lead_l.apply_torque_impulse(clampf(torque_imp * 0.22, -2200.0, 2200.0))
-		trail_l.apply_torque_impulse(clampf(torque_imp * 0.20, -2000.0, 2000.0))
-		# Keep attacker low and passing forward cleanly onto top without leg-collision bounce
-		_set_throw_passthrough(0.40)
-		var att_dv := Vector2(f * 265.0, 140.0)
+		lead_l.apply_torque_impulse(clampf(torque_imp * 0.24, -2400.0, 2400.0))
+		trail_l.apply_torque_impulse(clampf(torque_imp * 0.22, -2200.0, 2200.0))
+		# Drive attacker cleanly forward ABOVE opponent's falling waist so attacker lands ON TOP
+		_set_throw_passthrough(0.38)
+		_double_leg_follow_timer = 0.50
+		var att_dv := Vector2(f * 235.0, -105.0)
 		for ap: RigidBody2D in _get_all_parts():
-			ap.linear_velocity.y = maxf(ap.linear_velocity.y, 0.0)
+			ap.linear_velocity.y = minf(ap.linear_velocity.y, -10.0)
 			ap.apply_central_impulse(att_dv * ap.mass)
-		torso.apply_torque_impulse(f * 3600.0)
+		torso.apply_torque_impulse(f * 2400.0)
 	else:
 		var base_dv := Vector2(f * 260.0, -140.0) * power
 		var torque_imp: float = clampf(f * 5400.0 * power, -9400.0, 9400.0)
@@ -1370,8 +1394,8 @@ func _execute_kake(target: Judoka, tech: String, fav_kuzushi: float, is_kaeshi: 
 	var lead_l: RigidBody2D = target._get_lead_leg()
 	var trail_l: RigidBody2D = target._get_trail_leg()
 	if tech == "seoi":
-		var base_dv := Vector2(-f * 365.0, -315.0) * power
-		var torque_imp: float = clampf(-f * 6900.0 * power, -10800.0, 10800.0)
+		var base_dv := Vector2(-f * 320.0, -175.0) * power
+		var torque_imp: float = clampf(-f * 7600.0 * power, -10800.0, 10800.0)
 		target.torso.apply_central_impulse(base_dv * target.torso.mass)
 		target.head.apply_central_impulse(base_dv * target.head.mass)
 		target.front_arm.apply_central_impulse(base_dv * target.front_arm.mass)
@@ -1574,12 +1598,14 @@ func _apply_balance_pd(delta: float) -> void:
 
 	var crouch_offset: float = posture_input * 20.0
 	if active_technique == "seoi":
-		crouch_offset = 44.0
+		crouch_offset = 48.0
+	elif _double_leg_follow_timer > 0.0:
+		crouch_offset = 18.0
 	elif is_shooting:
 		crouch_offset = 48.0
 	elif ambient_idle:
 		crouch_offset = 5.0 + sin(age_timer * 2.4 + float(judoka_id) * 1.4) * 3.8
-	var target_y: float = TARGET_TORSO_Y + clampf(crouch_offset, -10.0, 50.0)
+	var target_y: float = TARGET_TORSO_Y + clampf(crouch_offset, -10.0, 52.0)
 
 	if grounded and posture_factor > 0.05:
 		var height_err: float = target_y - torso.global_position.y
@@ -1616,9 +1642,9 @@ func _apply_balance_pd(delta: float) -> void:
 	if ambient_idle and not is_getting_up:
 		target_torso_rot = f * 0.07 + sin(age_timer * 1.7 + float(judoka_id)) * 0.032
 	if not is_getting_up and active_technique == "seoi":
-		target_torso_rot = f * 0.72
+		target_torso_rot = f * 0.88
 	elif not is_getting_up and active_technique == "osoto":
-		target_torso_rot = f * 0.64
+		target_torso_rot = f * 0.68
 	elif not is_getting_up and is_shooting:
 		target_torso_rot = f * 0.85
 	var torso_err: float = wrapf(target_torso_rot - torso.rotation, -PI, PI)

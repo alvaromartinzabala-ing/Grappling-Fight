@@ -552,12 +552,31 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		def_j.torso.apply_central_force(dir * 1350.0)
 		att_j.torso.apply_central_force(-dir * 650.0)
 	if sub_id == SUB_ARMBAR:
-		if att_j.torso.global_position.y < -42.0:
-			att_j.torso.apply_central_force(Vector2(0.0, 3200.0))
-		att_j.torso.apply_torque(-float(att_j.facing) * 16000.0)
+		var def_f: float = float(def_j.facing)
+		var att_f: float = float(att_j.facing)
+		# Keep defender pinned flat supine on the mat (legs down/bent, never vertical spikes)
+		var def_flat_rot: float = PI * 0.5 if def_f < 0.0 else -PI * 0.5
+		var d_err: float = wrapf(def_flat_rot - def_j.torso.rotation, -PI, PI)
+		def_j.torso.apply_torque(clampf(d_err * 240000.0 - def_j.torso.angular_velocity * 48000.0, -320000.0, 320000.0))
+		var def_fy: float = clampf((-20.0 - def_j.torso.global_position.y) * 260.0 - def_j.torso.linear_velocity.y * 85.0, -1400.0, 8800.0)
+		def_j.torso.apply_central_force(Vector2(0.0, def_fy))
+		def_j.front_leg.apply_central_force(Vector2(0.0, 3000.0))
+		def_j.back_leg.apply_central_force(Vector2(0.0, 3000.0))
+		# Seat attacker firmly on the mat beside defender's shoulder, leaning back with legs horizontal over chest/collar
+		var seat_x: float = def_j.torso.global_position.x - att_f * 54.0
+		var seat_err: float = seat_x - att_j.torso.global_position.x
+		var att_fy: float = clampf((-28.0 - att_j.torso.global_position.y) * 380.0 - att_j.torso.linear_velocity.y * 85.0, -800.0, 14500.0)
+		att_j.torso.apply_central_force(Vector2(clampf(seat_err * 200.0, -4200.0, 4200.0), att_fy))
+		var att_lean: float = -att_f * 0.62
+		var a_err: float = wrapf(att_lean - att_j.torso.rotation, -PI, PI)
+		att_j.torso.apply_torque(clampf(a_err * 160000.0 - att_j.torso.angular_velocity * 32000.0, -240000.0, 240000.0))
+		var leg_horiz: float = -att_f * 1.45
+		for al: RigidBody2D in [att_j.front_leg, att_j.back_leg]:
+			var l_err: float = wrapf(leg_horiz - al.rotation, -PI, PI)
+			al.apply_torque(clampf(l_err * 58000.0 - al.angular_velocity * 12000.0, -75000.0, 75000.0))
 	if sub_id == SUB_ARMBAR or sub_id == SUB_KIMURA:
-		var arm_dir: Vector2 = (att_j.torso.global_position - def_j.get_joint_target_pos(sub_id)).normalized()
-		def_j._get_lead_arm().apply_central_force(arm_dir * (380.0 + sub_progress * 420.0))
+		var arm_dir: Vector2 = (att_j.get_anatomical_anchor("hip") - def_j.get_joint_target_pos(sub_id)).normalized()
+		def_j._get_lead_arm().apply_central_force(arm_dir * (480.0 + sub_progress * 440.0))
 
 	var is_collar: bool = sub_id == SUB_COLLAR and attire_mode == "gi"
 	_sub_sweet_phase += delta * (1.42 if is_collar else 1.65)
@@ -649,6 +668,19 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 			j.active_sub_id = ""
 			j.sub_progress_vis = 0.0
 		j._update_limb_z_indices()
+
+	# Stabilize chest-to-chest Side Control posture so neither fighter floats or tunnels
+	if active and current_pos == POS_SIDE_CONTROL and top_id != 0 and not sub_active:
+		var t_sc: Judoka = p1 if top_id == 1 else p2
+		var b_sc: Judoka = p2 if top_id == 1 else p1
+		var b_flat: float = PI * 0.5 if float(b_sc.facing) < 0.0 else -PI * 0.5
+		var be: float = wrapf(b_flat - b_sc.torso.rotation, -PI, PI)
+		b_sc.torso.apply_torque(clampf(be * 140000.0 - b_sc.torso.angular_velocity * 26000.0, -220000.0, 220000.0))
+		var t_goal: float = float(t_sc.facing) * 1.05
+		var te: float = wrapf(t_goal - t_sc.torso.rotation, -PI, PI)
+		t_sc.torso.apply_torque(clampf(te * 115000.0 - t_sc.torso.angular_velocity * 22000.0, -190000.0, 190000.0))
+		if t_sc.torso.global_position.y < -58.0:
+			t_sc.torso.apply_central_force(Vector2(0.0, 2600.0))
 
 	# Real mat weight vector whenever a fighter holds top control (or active Pin)
 	var has_ctrl_top: bool = active and top_id != 0 and (current_pos == POS_GUARD or current_pos == POS_SIDE_CONTROL or current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or pin_active)

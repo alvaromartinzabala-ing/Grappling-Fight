@@ -99,7 +99,7 @@ func _init() -> void:
 
 
 func _run_checks() -> void:
-	for act: String in ["pause_game", "toggle_mute", "p1_shoot", "p2_shoot", "p1_primary", "p1_secondary", "p1_special"]:
+	for act: String in ["pause_game", "toggle_mute", "p1_shoot", "p2_shoot", "p1_primary", "p1_secondary", "p1_special", "slow_mo"]:
 		_assert(InputMap.has_action(act), "Missing InputMap action: %s" % act)
 	var arm_max: float = Judoka.ARM_UPPER_LEN + Judoka.ARM_LOWER_LEN - 0.5
 	_assert(is_equal_approx(Judoka._clamp_ik_target(Vector2.ZERO, Vector2(200.0, 0.0), arm_max).length(), arm_max), "IK arm clamp failed")
@@ -295,6 +295,13 @@ func _run_checks() -> void:
 		dl_max = maxf(dl_max, maxf(_check_joints("DL", main.p1), _check_joints("DL", main.p2)))
 	var dl_auto_pts: int = main.p1_points
 	_assert(dl_auto_pts >= 2, "Double Leg did not score +2 automatically (got %d)" % dl_auto_pts)
+	# Let attacker settle slightly on top after the throw slam
+	for _i in range(28):
+		await physics_frame
+		dl_max = maxf(dl_max, maxf(_check_joints("DL_SETTLE", main.p1), _check_joints("DL_SETTLE", main.p2)))
+	var dl_dx: float = absf(main.p1.torso.global_position.x - main.p2.torso.global_position.x)
+	_assert(dl_dx <= 55.0, "Double Leg left excessive gap: dx=%.1f > 55.0" % dl_dx)
+	_assert(main.p1.torso.global_position.y <= main.p2.torso.global_position.y + 8.0, "Double Leg attacker did not finish on top: p1y=%.1f p2y=%.1f" % [main.p1.torso.global_position.y, main.p2.torso.global_position.y])
 	_assert(main.ground_judge.active, "Did not activate continuous GroundJudge after Double Leg")
 	_assert(main.p1.visible and main.p2.visible, "UFC-mode bug: fighters hidden during ground exchange!")
 	for j_chk: Judoka in [main.p1, main.p2]:
@@ -790,9 +797,41 @@ func _run_checks() -> void:
 	main.return_to_title()
 	_assert(not main.practice_free_active and main.ai.practice_mode == "" and not main.tutorial.active and not main.tutorial_banner.visible and not main.tutorial_done_overlay.visible, "return_to_title leaked training state")
 
+	# (12) Pilar 3.2: Half-Sword tactical Slow-Mo ("Foco") + Armbar supine stability & no duplicate top bar
+	main.start_match(false, 1, "sub_only", "nogi")
+	gj = main.ground_judge
+	await physics_frame
+	main.p2.place_in_pose(Vector2(36.0, -20.0), PI * 0.5)
+	main.p1.place_in_pose(Vector2(-16.0, -24.0), -0.62)
+	gj.force_start_submission(1, main.p1, main.p2, GroundJudge.POS_MOUNT)
+	main._update_hud()
+	var sub_top_track: CanvasItem = main.ground_fill.get_parent() as CanvasItem
+	_assert(sub_top_track != null and not sub_top_track.visible, "Duplicate top red submission bar should stay hidden while diegetic arc is active")
+	for _i in range(30):
+		await physics_frame
+	for part_ab: RigidBody2D in main.p2._get_all_parts():
+		_assert(not part_ab.freeze and part_ab.global_position.is_finite(), "Armbar froze or produced NaN on defender")
+	_assert(main.p2.torso.global_position.y > -52.0 and absf(main.p2.torso.rotation) > 0.75, "Armbar defender did not remain supine on mat (y=%.1f rot=%.2f)" % [main.p2.torso.global_position.y, main.p2.torso.rotation])
+
+	Input.action_press("slow_mo")
+	for _i in range(4):
+		main._update_slow_mo(0.05)
+	_assert(main.slow_mo_active and absf(Engine.time_scale - MatchController.SLOW_MO_SCALE) < 0.02 and main.focus < 100.0, "Slow-mo did not ramp to %.2f and drain focus (ts=%.2f f=%.1f)" % [MatchController.SLOW_MO_SCALE, Engine.time_scale, main.focus])
+	var drained_focus: float = main.focus
+	Input.action_release("slow_mo")
+	for _i in range(6):
+		main._update_slow_mo(0.05)
+	_assert(not main.slow_mo_active and absf(Engine.time_scale - 1.0) < 0.02 and main.focus > drained_focus, "Slow-mo release did not restore 1.0x and regen focus (ts=%.2f f=%.1f->%.1f)" % [Engine.time_scale, drained_focus, main.focus])
+	Input.action_press("slow_mo")
+	for _i in range(4):
+		main._update_slow_mo(0.05)
+	Input.action_release("slow_mo")
+	main.return_to_title()
+	_assert(is_equal_approx(Engine.time_scale, 1.0) and not main.slow_mo_active and not main._vignette_overlay.visible and not main._focus_bar_wrap.visible, "return_to_title did not clear slow-mo state/overlays")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) HEAD_POST(vel=%.3f rel=%.3f) CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) SLOW_MO_OK=1 ARMBAR_OK=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()

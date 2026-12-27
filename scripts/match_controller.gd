@@ -243,10 +243,27 @@ var _syncing_options: bool = false
 var _ambient_time: float = 0.0
 var _last_dock_sig: String = ""
 var _last_dock_labels: Array[String] = []
+const SLOW_MO_SCALE: float = 0.35
+const SLOW_MO_RAMP_SEC: float = 0.12
+const FOCUS_MAX: float = 100.0
+const FOCUS_DRAIN_PER_SEC: float = 28.0
+const FOCUS_REGEN_PER_SEC: float = 14.0
+
+var focus: float = FOCUS_MAX
+var slow_mo_active: bool = false
+var slow_mo_toggle_practice: bool = false
+var _focus_time_scale: float = 1.0
+var _vignette_overlay: Control
+var _focus_bar_wrap: Control
+var _focus_bar_fill: ColorRect
+var _focus_hint_label: Label
+var _capture_slowmo_forced: bool = false
+
 var _capture_ground_2d: bool = false
 var _capture_pilar2: bool = false
 var _capture_pilar3: bool = false
 var _capture_pilar31: bool = false
+var _capture_pilar32: bool = false
 var _capture_frame: int = 0
 var _capture_phase: int = 0
 var _capture_dir: String = "/tmp/gf_ground_2d"
@@ -301,6 +318,7 @@ func _ready() -> void:
 	_wire_focus_neighbors()
 	backdrop.draw.connect(_draw_dojo)
 	grip_overlay.draw.connect(_draw_overlay)
+	_build_focus_hud()
 	_wire_ground_signals()
 	tutorial.lesson_started.connect(_on_tutorial_lesson_started)
 	tutorial.lesson_completed.connect(_on_tutorial_lesson_completed)
@@ -309,7 +327,12 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar3-1" in uargs:
+	if "--capture-pilar3-2" in uargs:
+		_capture_pilar32 = true
+		_capture_dir = "/tmp/gf_pilar3_2"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_start_capture_pilar32()
+	elif "--capture-pilar3-1" in uargs:
 		_capture_pilar31 = true
 		_capture_dir = "/tmp/gf_pilar3_1"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -357,8 +380,89 @@ func request_quit() -> void:
 	_quit_frames = 6
 	get_tree().paused = false
 	Engine.time_scale = 1.0
+	slow_mo_active = false
+	slow_mo_toggle_practice = false
+	_focus_time_scale = 1.0
+	focus = FOCUS_MAX
 	if sound_fx != null and is_instance_valid(sound_fx):
 		sound_fx.shutdown()
+
+
+func _build_focus_hud() -> void:
+	var hud: CanvasLayer = $HUD as CanvasLayer
+	if hud == null:
+		return
+	_vignette_overlay = Control.new()
+	_vignette_overlay.name = "FocusVignette"
+	_vignette_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vignette_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vignette_overlay.visible = false
+	_vignette_overlay.draw.connect(_draw_focus_vignette)
+	hud.add_child(_vignette_overlay)
+	hud.move_child(_vignette_overlay, 0)
+
+	_focus_bar_wrap = Control.new()
+	_focus_bar_wrap.name = "FocusBarWrap"
+	_focus_bar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_focus_bar_wrap.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_focus_bar_wrap.offset_left = -84.0
+	_focus_bar_wrap.offset_right = 84.0
+	_focus_bar_wrap.offset_top = 112.0
+	_focus_bar_wrap.offset_bottom = 138.0
+	_focus_bar_wrap.visible = false
+	var bg := ColorRect.new()
+	bg.color = Color(0.07, 0.06, 0.05, 0.72)
+	bg.position = Vector2(0.0, 0.0)
+	bg.size = Vector2(168.0, 6.0)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_focus_bar_wrap.add_child(bg)
+	_focus_bar_fill = ColorRect.new()
+	_focus_bar_fill.color = Color("7CC8E8")
+	_focus_bar_fill.position = Vector2(1.0, 1.0)
+	_focus_bar_fill.size = Vector2(166.0, 4.0)
+	_focus_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_focus_bar_wrap.add_child(_focus_bar_fill)
+	_focus_hint_label = Label.new()
+	_focus_hint_label.text = "[Shift / Q] Foco"
+	_focus_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_focus_hint_label.position = Vector2(0.0, 7.0)
+	_focus_hint_label.size = Vector2(168.0, 18.0)
+	_focus_hint_label.add_theme_font_size_override("font_size", 11)
+	_focus_hint_label.add_theme_color_override("font_color", Color("C9DCE6", 0.85))
+	_focus_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_focus_bar_wrap.add_child(_focus_hint_label)
+	hud.add_child(_focus_bar_wrap)
+
+
+func _draw_focus_vignette() -> void:
+	if _vignette_overlay == null:
+		return
+	var sz: Vector2 = _vignette_overlay.size
+	var strength: float = clampf((0.80 - _focus_time_scale) / 0.45, 0.0, 1.0)
+	if strength <= 0.01:
+		return
+	# Cool subtle tint + layered border vignette keeping center crystal clear
+	_vignette_overlay.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.08, 0.14, 0.24, strength * 0.13))
+	for i in range(6):
+		var inset: float = float(i) * 26.0
+		var edge_a: float = strength * lerpf(0.28, 0.03, float(i) / 5.0)
+		var col := Color(0.04, 0.06, 0.10, edge_a)
+		_vignette_overlay.draw_rect(Rect2(inset, inset, sz.x - inset * 2.0, 28.0), col)
+		_vignette_overlay.draw_rect(Rect2(inset, sz.y - inset - 28.0, sz.x - inset * 2.0, 28.0), col)
+		_vignette_overlay.draw_rect(Rect2(inset, inset + 28.0, 32.0, maxf(0.0, sz.y - inset * 2.0 - 56.0)), col)
+		_vignette_overlay.draw_rect(Rect2(sz.x - inset - 32.0, inset + 28.0, 32.0, maxf(0.0, sz.y - inset * 2.0 - 56.0)), col)
+
+
+func _reset_focus_state() -> void:
+	slow_mo_active = false
+	slow_mo_toggle_practice = false
+	_capture_slowmo_forced = false
+	_focus_time_scale = 1.0
+	focus = FOCUS_MAX
+	if _vignette_overlay != null:
+		_vignette_overlay.visible = false
+	if _focus_bar_wrap != null:
+		_focus_bar_wrap.visible = false
 
 
 func _exit_tree() -> void:
@@ -370,6 +474,10 @@ func _exit_tree() -> void:
 		tree.paused = false
 		tree.auto_accept_quit = true
 	Engine.time_scale = 1.0
+	slow_mo_active = false
+	slow_mo_toggle_practice = false
+	_focus_time_scale = 1.0
+	focus = FOCUS_MAX
 	if sound_fx != null and is_instance_valid(sound_fx):
 		sound_fx.shutdown()
 
@@ -1117,6 +1225,7 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	_saved_time_scale = 1.0
+	_reset_focus_state()
 	_hitstop_remaining = 0.0
 	_pending_slowmo_sec = 0.0
 	_slowmo_remaining = 0.0
@@ -1161,6 +1270,7 @@ func return_to_title() -> void:
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	_saved_time_scale = 1.0
+	_reset_focus_state()
 	_hitstop_remaining = 0.0
 	_pending_slowmo_sec = 0.0
 	_slowmo_remaining = 0.0
@@ -1229,6 +1339,10 @@ func set_paused(paused: bool) -> void:
 		get_tree().paused = true
 		match_state = "paused"
 		ground_hud.visible = false
+		if _vignette_overlay != null:
+			_vignette_overlay.visible = false
+		if _focus_bar_wrap != null:
+			_focus_bar_wrap.visible = false
 		practice_pause_section.visible = practice_free_active
 		if practice_free_active:
 			_refresh_practice_buttons()
@@ -1242,7 +1356,7 @@ func set_paused(paused: bool) -> void:
 		if _hitstop_remaining > 0.0 or _slowmo_remaining > 0.0:
 			Engine.time_scale = _saved_time_scale
 		else:
-			Engine.time_scale = 1.0
+			Engine.time_scale = _focus_time_scale
 		_saved_time_scale = 1.0
 		match_state = "playing"
 		_input_grace_timer = 0.14
@@ -1415,6 +1529,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_update_action_dock()
 			return
 	if event.is_action_pressed("toggle_ai"):
+		if practice_free_active:
+			slow_mo_toggle_practice = not slow_mo_toggle_practice
+			_spawn_callout(Vector2(0.0, -180.0), "FOCO ON" if slow_mo_toggle_practice else "FOCO OFF", Color("7CC8E8"))
+			return
 		vs_ai = not vs_ai
 		ai.reset()
 		_update_hud()
@@ -1452,11 +1570,13 @@ func _process(_delta: float) -> void:
 					_slowmo_remaining = _pending_slowmo_sec
 					_pending_slowmo_sec = 0.0
 				else:
-					Engine.time_scale = 1.0
+					Engine.time_scale = _focus_time_scale
 		elif _slowmo_remaining > 0.0:
 			_slowmo_remaining -= real_dt
 			if _slowmo_remaining <= 0.0:
-				Engine.time_scale = 1.0
+				Engine.time_scale = _focus_time_scale
+		elif match_state == "playing" and not get_tree().paused:
+			_update_slow_mo(real_dt)
 
 	if _match_over_overlay_pending:
 		_match_over_delay_remaining -= real_dt
@@ -1514,7 +1634,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar31:
+	if _capture_pilar32:
+		_step_capture_pilar32(real_dt)
+	elif _capture_pilar31:
 		_step_capture_pilar31(real_dt)
 	elif _capture_pilar3:
 		_step_capture_pilar3(real_dt)
@@ -1522,6 +1644,33 @@ func _process(_delta: float) -> void:
 		_step_capture_pilar2(real_dt)
 	elif _capture_ground_2d:
 		_step_capture_ground_2d(real_dt)
+
+
+func _update_slow_mo(real_dt: float) -> void:
+	var wants_slow: bool = Input.is_action_pressed("slow_mo") or (practice_free_active and slow_mo_toggle_practice) or _capture_slowmo_forced
+	if wants_slow and (practice_free_active or focus > 1.0):
+		slow_mo_active = true
+		if not practice_free_active and not _capture_slowmo_forced:
+			focus = maxf(0.0, focus - FOCUS_DRAIN_PER_SEC * real_dt)
+		_focus_time_scale = move_toward(_focus_time_scale, SLOW_MO_SCALE, (1.0 - SLOW_MO_SCALE) / SLOW_MO_RAMP_SEC * real_dt)
+	else:
+		slow_mo_active = false
+		focus = minf(FOCUS_MAX, focus + FOCUS_REGEN_PER_SEC * real_dt)
+		_focus_time_scale = move_toward(_focus_time_scale, 1.0, (1.0 - SLOW_MO_SCALE) / SLOW_MO_RAMP_SEC * real_dt)
+	Engine.time_scale = _focus_time_scale
+	if _vignette_overlay != null:
+		var show_v: bool = _focus_time_scale < 0.78
+		_vignette_overlay.visible = show_v
+		if show_v:
+			_vignette_overlay.queue_redraw()
+	if _focus_bar_wrap != null:
+		var show_bar: bool = match_state == "playing" and (slow_mo_active or focus < 99.5 or _focus_time_scale < 0.99 or practice_free_active)
+		_focus_bar_wrap.visible = show_bar
+		if show_bar:
+			var ratio: float = 1.0 if practice_free_active else clampf(focus / FOCUS_MAX, 0.0, 1.0)
+			_focus_bar_fill.size.x = 166.0 * ratio
+			_focus_bar_fill.color = Color("7CC8E8") if slow_mo_active else Color("D9A94E")
+			_focus_hint_label.text = "FOCO %.2f×" % _focus_time_scale if slow_mo_active else ("[Tab/Shift/Q] Foco" if practice_free_active else "[Shift / Q] Foco")
 
 
 func _tick_clock(dt: float) -> void:
@@ -1589,6 +1738,10 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if round_active:
+		if _capture_pilar32:
+			_apply_capture_pilar32_inputs()
+			ground_judge.step(delta, p1, p2)
+			return
 		if _capture_pilar31:
 			_apply_capture_pilar31_inputs()
 			ground_judge.step(delta, p1, p2)
@@ -2239,6 +2392,7 @@ func _finish_draw() -> void:
 	match_state = "match_over"
 	Engine.time_scale = 1.0
 	_saved_time_scale = 1.0
+	_reset_focus_state()
 	_hitstop_remaining = 0.0
 	_pending_slowmo_sec = 0.0
 	_slowmo_remaining = 0.0
@@ -2266,6 +2420,7 @@ func _finish_match(win_id: int, reason: String) -> void:
 	draw_result = false
 	win_reason = reason
 	match_state = "match_over"
+	_reset_focus_state()
 	_reset_remaining = 0.0
 	if p1 != null and p2 != null:
 		p1.set_round_ended(win_id)
@@ -2310,6 +2465,7 @@ func flush_match_over_overlay() -> void:
 	_slowmo_remaining = 0.0
 	_saved_time_scale = 1.0
 	Engine.time_scale = 1.0
+	_reset_focus_state()
 	banner_label.visible = false
 	sub_banner_label.visible = false
 	over_overlay.visible = true
@@ -2476,14 +2632,17 @@ func _update_hud() -> void:
 
 	ground_hud.visible = ground_judge.active and match_state == "playing"
 	if ground_judge.active:
+		var track_ctrl: CanvasItem = ground_fill.get_parent() as CanvasItem
 		if ground_judge.sub_active:
 			ground_pos_label.text = GroundJudge.get_submission_label(ground_judge.sub_id)
 			var danger: float = clampf(ground_judge.sub_progress, 0.0, 1.0)
 			ground_pos_label.add_theme_color_override("font_color", Color("f26f55") if danger > 0.65 else Color("f5c556"))
-			ground_fill.position.x = 0.0
-			ground_fill.size.x = maxf(2.0, GROUND_TRACK_W * danger)
-			ground_fill.color = Color("f2b84b").lerp(Color("d94532"), danger)
+			# Hide duplicate top red bar — diegetic joint arc is the sole progress indicator
+			if track_ctrl != null:
+				track_ctrl.visible = false
 		elif ground_judge.pin_enabled and ground_judge.pin_timer > 0.0:
+			if track_ctrl != null:
+				track_ctrl.visible = true
 			var p_ratio: float = clampf(ground_judge.pin_timer / GroundJudge.PIN_DURATION, 0.0, 1.0)
 			ground_pos_label.text = "PIN!"
 			ground_pos_label.add_theme_color_override("font_color", Color("f26f55") if p_ratio > 0.55 else Color("f5c556"))
@@ -2491,6 +2650,8 @@ func _update_hud() -> void:
 			ground_fill.size.x = maxf(2.0, GROUND_TRACK_W * p_ratio)
 			ground_fill.color = Color("f2b84b").lerp(Color("c93b2e"), p_ratio)
 		else:
+			if track_ctrl != null:
+				track_ctrl.visible = true
 			ground_pos_label.text = GroundJudge.get_position_label(ground_judge.current_pos)
 			ground_pos_label.add_theme_color_override("font_color", Color("f2c75c"))
 			var half_g: float = GROUND_TRACK_W * 0.5
@@ -2866,6 +3027,201 @@ func _draw_defend_badge(pos: Vector2) -> void:
 	var font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
 	var sz: Vector2 = font.get_string_size("S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
 	grip_overlay.draw_string(font, pos + Vector2(-sz.x * 0.5, 5.0), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("F2E8D0", pulse))
+
+
+func _start_capture_pilar32() -> void:
+	start_match(false, 0, "wrestling", "nogi", true)
+	_banner_remaining = 0.0
+	banner_label.visible = false
+	sub_banner_label.visible = false
+	_capture_phase = 0
+	_capture_frame = 0
+	_capture_shot_timer = 0.0
+	_capture_saving = false
+	_capture_placed_pin = false
+
+
+func _apply_capture_pilar32_inputs() -> void:
+	if p1 == null or p2 == null:
+		return
+	_capture_frame += 1
+	p1.set_input(0.0, 0.0, false, false, false, false, false, false)
+	p2.set_input(0.0, 0.0, false, false, false, false, false, false)
+	if _capture_phase == 4:
+		p1.set_input(0.35, 0.72, false, false, false, false, false, false)
+		p2.set_input(0.0, 0.85, false, false, false, false, false, false)
+	elif _capture_phase == 5 and ground_judge.sub_active:
+		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+
+
+func _step_capture_pilar32(real_dt: float) -> void:
+	if _capture_saving or p1 == null or p2 == null:
+		return
+	_capture_shot_timer += real_dt
+	var save_name: String = ""
+	if _capture_phase == 0:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "wrestling", "nogi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p1.place_in_pose(Vector2(-32.0, -84.0), 0.56)
+			p2.place_in_pose(Vector2(24.0, -96.0), 0.0)
+			p1.shoot_technique = "double_leg"
+			p1.active_technique = "double_leg"
+			p1.tech_phase = 2
+			p1.tech_elapsed = 0.24
+			p1.tech_duration = 0.78
+			p1.action_timer = 0.56
+			p1.shoot_timer = 0.04
+			p1._set_throw_passthrough(0.42)
+		elif _capture_shot_timer >= 0.72:
+			save_name = "01_double_leg_top_finish.png"
+	elif _capture_phase == 1:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "grappling", "nogi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p1.place_in_pose(Vector2(-24.0, -80.0), 0.36)
+			p2.place_in_pose(Vector2(30.0, -96.0), -0.10)
+			p1._set_throw_passthrough(0.45)
+			p1.active_technique = "single_leg"
+			p1.shoot_technique = "single_leg"
+			p1.tech_phase = 2
+			p1.tech_elapsed = 0.24
+			p1.tech_duration = 0.80
+			p1.action_timer = 0.56
+			p1.shoot_timer = 0.38
+			p1._attach_tech_tether(p1._get_lead_arm(), p2._get_lead_leg(), 12.0, 40.0, 8.5)
+			var lead_l2: RigidBody2D = p2._get_lead_leg()
+			lead_l2.apply_torque_impulse(-7500.0)
+			lead_l2.apply_central_impulse(Vector2(-100.0, -280.0) * lead_l2.mass)
+			p2._get_trail_leg().apply_central_impulse(Vector2(0.0, 180.0) * p2._get_trail_leg().mass)
+		elif _capture_shot_timer >= 0.16:
+			save_name = "02_single_leg_clear_lift.png"
+	elif _capture_phase == 2:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "judo", "gi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p1.place_in_pose(Vector2(-16.0, -92.0), 0.42)
+			p2.place_in_pose(Vector2(28.0, -96.0), 0.34)
+			p1._set_throw_passthrough(0.40)
+			p1.try_grab()
+			p1.active_technique = "osoto"
+			p1.tech_phase = 2
+			p1.tech_elapsed = 0.28
+			p1.tech_duration = 0.85
+			p1.action_timer = 0.58
+			p1.torso.apply_torque_impulse(6200.0)
+			p1._get_lead_leg().apply_torque_impulse(-8800.0)
+			p2.torso.apply_torque_impulse(5800.0)
+		elif _capture_shot_timer >= 0.16:
+			save_name = "03_osoto_back_tilt.png"
+	elif _capture_phase == 3:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "judo", "gi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p1.place_in_pose(Vector2(-16.0, -58.0), 0.85)
+			p2.place_in_pose(Vector2(14.0, -112.0), -1.70)
+			p1.active_technique = "seoi"
+			p1.tech_phase = 2
+			p1.tech_elapsed = 0.30
+			p1.tech_duration = 0.85
+			p1.action_timer = 0.55
+			p2.thrown_timer = 1.0
+			p2.thrown_power = 0.95
+			p2.torso.apply_central_impulse(Vector2(-240.0, -60.0) * p2.torso.mass)
+			p2.torso.apply_torque_impulse(-7400.0)
+			_spawn_dust(Vector2(-18.0, -2.0), 8, 1.0, 1.0, Vector2(-180.0, -40.0))
+		elif _capture_shot_timer >= 0.07:
+			save_name = "04_seoi_over_back.png"
+	elif _capture_phase == 4:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "grappling", "gi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p2.place_in_pose(Vector2(24.0, -22.0), PI * 0.5)
+			p1.place_in_pose(Vector2(-20.0, -48.0), 1.05)
+			ground_judge.mark_takedown_scored(1)
+			ground_judge.current_pos = GroundJudge.POS_SIDE_CONTROL
+			p1.ground_role = "top"
+			p2.ground_role = "bottom"
+			p1.try_grab()
+			p1.try_secondary_grab()
+		elif _capture_shot_timer >= 0.48:
+			save_name = "05_side_control_clean.png"
+	elif _capture_phase == 5:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "sub_only", "nogi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p2.place_in_pose(Vector2(36.0, -20.0), PI * 0.5)
+			p1.place_in_pose(Vector2(-16.0, -24.0), -0.62)
+			p1._set_throw_passthrough(0.55)
+			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_MOUNT)
+			ground_judge.sub_progress = 0.64
+			ground_judge.sub_sweet_pos = 0.05
+			ground_judge.sub_attacker_cursor = 0.08
+			ground_judge.step(0.016, p1, p2)
+		elif _capture_shot_timer >= 0.46:
+			save_name = "06_armbar_clean_silhouette.png"
+	elif _capture_phase == 6:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "wrestling", "nogi", false)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			_capture_slowmo_forced = true
+			focus = 68.0
+			_focus_time_scale = SLOW_MO_SCALE
+			Engine.time_scale = SLOW_MO_SCALE
+			p1.place_in_pose(Vector2(-18.0, -64.0), 0.78)
+			p2.place_in_pose(Vector2(28.0, -96.0), -0.18)
+			p1.active_technique = "double_leg"
+			p1.shoot_technique = "double_leg"
+			p1.tech_phase = 2
+			p1.shoot_timer = 0.18
+			p1._set_throw_passthrough(0.40)
+			p1._attach_tech_tether(p1._get_lead_arm(), p2._get_lead_leg(), 12.0, 32.0, 8.0)
+			p1._attach_tech_tether(p1._get_trail_arm(), p2._get_trail_leg(), 12.0, 32.0, 8.0)
+		elif _capture_shot_timer >= 0.18:
+			save_name = "07_slowmo_halfsword_fx.png"
+	elif _capture_phase >= 7:
+		_capture_pilar32 = false
+		_reset_focus_state()
+		request_quit()
+		return
+
+	if save_name != "":
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, save_name])
+		print("CAP32 %s dx=%.1f ts=%.2f p1=(%.0f,%.0f) p2=(%.0f,%.0f) r2=%.2f sub=%s" % [
+			save_name, absf(p1.torso.global_position.x - p2.torso.global_position.x),
+			Engine.time_scale, p1.torso.global_position.x, p1.torso.global_position.y,
+			p2.torso.global_position.x, p2.torso.global_position.y, p2.torso.rotation,
+			ground_judge.sub_id if ground_judge.sub_active else "none"
+		])
+		_capture_phase += 1
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
 
 
 func _start_capture_pilar31() -> void:
@@ -3408,10 +3764,13 @@ func _draw_tsukuri_ring(j: Judoka) -> void:
 func _draw_shoot_ring(j: Judoka) -> void:
 	if j.shoot_timer <= 0.0:
 		return
-	var ratio: float = clampf(1.0 - j.shoot_timer / Judoka.SHOOT_ENTRY_DURATION, 0.0, 1.0)
-	var col: Color = Color("48c2e0") if j.shoot_technique == "double_leg" else Color("f0b44c")
-	var center: Vector2 = Vector2(j.torso.global_position.x, j.torso.global_position.y + 18.0)
-	grip_overlay.draw_arc(center, 34.0 + (1.0 - ratio) * 18.0, -PI * 0.5, -PI * 0.5 + TAU * ratio, 24, col, 4.0)
+	var f_dir: float = float(j.facing)
+	var col: Color = Color("72CBE8", 0.55) if j.shoot_technique == "double_leg" else Color("F0B44C", 0.55)
+	var hip_pt: Vector2 = j.torso.global_position + Vector2(-f_dir * 26.0, 22.0)
+	for i in range(3):
+		var oy: float = float(i) * 11.0
+		var ln: float = 18.0 + float(i % 2) * 10.0
+		grip_overlay.draw_line(hip_pt + Vector2(-f_dir * ln, oy), hip_pt + Vector2(0.0, oy), col, 2.2)
 	if j.opponent != null:
 		_draw_defend_badge(j.opponent.head.global_position + Vector2(0.0, -40.0))
 
