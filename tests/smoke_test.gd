@@ -716,6 +716,7 @@ func _run_checks() -> void:
 	gc = main.ground_ctrl
 	main._enter_ground_combat(1, 0.0)
 	main._update_hud()
+	_assert(not main.p1_kuzushi_track.visible and not main.p2_kuzushi_track.visible, "KuzushiTrack must hide during Ne-waza")
 	var dock_top: Array[String] = main.get_action_dock_labels()
 	_assert("Presión" in dock_top and "Pasar" in dock_top and "Sumisión" in dock_top, "ActionDock ground top mismatch: %s" % str(dock_top))
 	gc.top_id = 2
@@ -723,6 +724,11 @@ func _run_checks() -> void:
 	main._update_hud()
 	var dock_bot: Array[String] = main.get_action_dock_labels()
 	_assert("Framing" in dock_bot and "Barrer / Escapar" in dock_bot and "Pararse" in dock_bot, "ActionDock ground bottom mismatch: %s" % str(dock_bot))
+	main._exit_ground_to_standing("DE PIE", false)
+	await physics_frame
+	main._update_hud()
+	_assert(main.p1_kuzushi_track.visible and main.p2_kuzushi_track.visible, "KuzushiTrack must reappear on standing")
+	main._enter_ground_combat(2, 0.0)
 	gc.sub_active = true
 	gc.sub_attacker_id = 1
 	gc.sub_defender_id = 2

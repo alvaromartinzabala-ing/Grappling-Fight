@@ -47,6 +47,8 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var p2_score_label: Label = $HUD/TopBar/P2Card/P2Row/P2Panel/HBox/ScoreValue
 @onready var p1_waza_label: Label = $HUD/TopBar/P1Card/P1Row/P1Panel/HBox/WazaPips
 @onready var p2_waza_label: Label = $HUD/TopBar/P2Card/P2Row/P2Panel/HBox/WazaPips
+@onready var p1_kuzushi_track: Control = $HUD/TopBar/P1Card/P1Row/P1Panel/KuzushiTrack
+@onready var p2_kuzushi_track: Control = $HUD/TopBar/P2Card/P2Row/P2Panel/KuzushiTrack
 @onready var p1_kuzushi_bar: ColorRect = $HUD/TopBar/P1Card/P1Row/P1Panel/KuzushiTrack/Fill
 @onready var p2_kuzushi_bar: ColorRect = $HUD/TopBar/P2Card/P2Row/P2Panel/KuzushiTrack/Fill
 @onready var p1_stamina_bar: ColorRect = $HUD/TopBar/P1Card/P1Row/P1Panel/StaminaTrack/Fill
@@ -1867,6 +1869,7 @@ func _snapshot_fighter_pose(j: Judoka) -> Dictionary:
 		"foot_b": j._get_trail_leg().to_global(Vector2(0.0, 26.0)),
 		"elbow_bend": float(j.facing),
 		"knee_bend": -float(j.facing),
+		"facing_dir": float(j.facing),
 	}
 
 
@@ -2354,8 +2357,8 @@ func _update_camera(real_dt: float) -> void:
 		target_pos = Vector2(-180.0, -98.0)
 		desired_zoom = 1.06
 	elif ground_ctrl.active and match_state == "playing":
-		target_pos = Vector2(clampf(ground_ctrl.origin_x, -260.0, 260.0), -48.0)
-		desired_zoom = 1.22
+		target_pos = Vector2(clampf(ground_ctrl.origin_x, -260.0, 260.0), -62.0)
+		desired_zoom = 1.48
 	elif _ippon_focus_active and match_state == "playing":
 		target_pos = Vector2(clampf(_ippon_focus_pos.x, -300.0, 300.0), clampf(_ippon_focus_pos.y - 38.0, -190.0, -68.0))
 		desired_zoom = 1.24
@@ -2415,8 +2418,11 @@ func _update_hud() -> void:
 		clock_label.text = _format_clock(clock_sec)
 		clock_label.add_theme_color_override("font_color", Color("e86d54") if clock_sec <= 15.0 else Color("f7f0db"))
 
-	_apply_kuzushi_bar(p1_kuzushi_bar, p1.kuzushi, 1.0, p2.is_gripping and absf(p1.kuzushi) >= 0.35)
-	_apply_kuzushi_bar(p2_kuzushi_bar, p2.kuzushi, -1.0, p1.is_gripping and absf(p2.kuzushi) >= 0.35)
+	p1_kuzushi_track.visible = not ground_ctrl.active
+	p2_kuzushi_track.visible = not ground_ctrl.active
+	if not ground_ctrl.active:
+		_apply_kuzushi_bar(p1_kuzushi_bar, p1.kuzushi, 1.0, p2.is_gripping and absf(p1.kuzushi) >= 0.35)
+		_apply_kuzushi_bar(p2_kuzushi_bar, p2.kuzushi, -1.0, p1.is_gripping and absf(p2.kuzushi) >= 0.35)
 	var s1_disp: float = ground_ctrl.p1_stamina if ground_ctrl.active else p1.stamina
 	var s2_disp: float = ground_ctrl.p2_stamina if ground_ctrl.active else p2.stamina
 	var s1_ratio: float = clampf(s1_disp / Judoka.MAX_STAMINA, 0.0, 1.0)
@@ -2562,55 +2568,62 @@ func _apply_kuzushi_bar(fill: ColorRect, val: float, dir_sign: float, vulnerable
 
 
 func _draw_dojo() -> void:
+	const BG_X0: float = -2400.0
+	const BG_W: float = 4800.0
+	const BG_TOP: float = -900.0
+	const BG_WALL_H: float = 900.0
+	const BG_FLOOR_H: float = 900.0
 	if ruleset_mode == "wrestling":
 		# Championship wrestling arena
-		backdrop.draw_rect(Rect2(-1200.0, -760.0, 2400.0, 760.0), Color("161A24"))
-		backdrop.draw_rect(Rect2(-1200.0, -480.0, 2400.0, 390.0), Color("1E2433"))
+		backdrop.draw_rect(Rect2(BG_X0, BG_TOP, BG_W, BG_WALL_H), Color("161A24"))
+		backdrop.draw_rect(Rect2(BG_X0, -480.0, BG_W, 390.0), Color("1E2433"))
 		for row_i in range(4):
 			var by: float = -360.0 + float(row_i) * 58.0
-			backdrop.draw_rect(Rect2(-900.0, by, 1800.0, 26.0), Color("252D40") if row_i % 2 == 0 else Color("1B202E"))
-		var spot_l := PackedVector2Array([Vector2(-380.0, -680.0), Vector2(-180.0, -680.0), Vector2(-20.0, 0.0), Vector2(-560.0, 0.0)])
-		var spot_r := PackedVector2Array([Vector2(180.0, -680.0), Vector2(380.0, -680.0), Vector2(560.0, 0.0), Vector2(20.0, 0.0)])
+			backdrop.draw_rect(Rect2(BG_X0, by, BG_W, 26.0), Color("252D40") if row_i % 2 == 0 else Color("1B202E"))
+		var spot_l := PackedVector2Array([Vector2(-380.0, -760.0), Vector2(-180.0, -760.0), Vector2(-20.0, 0.0), Vector2(-560.0, 0.0)])
+		var spot_r := PackedVector2Array([Vector2(180.0, -760.0), Vector2(380.0, -760.0), Vector2(560.0, 0.0), Vector2(20.0, 0.0)])
 		backdrop.draw_colored_polygon(spot_l, Color(0.85, 0.88, 1.0, 0.06))
 		backdrop.draw_colored_polygon(spot_r, Color(0.85, 0.88, 1.0, 0.06))
-		backdrop.draw_rect(Rect2(-1200.0, -90.0, 2400.0, 90.0), Color("12151E"))
-		backdrop.draw_rect(Rect2(-1200.0, 0.0, 2400.0, 400.0), Color("0E1118"))
-		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 42.0), Color("1D3F7E"))
-		backdrop.draw_rect(Rect2(-SHIAI_JO_OUT_X, 0.0, SHIAI_JO_OUT_X * 2.0, 42.0), Color("A83228"))
-		backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 42.0), Color("2453A1"))
-		backdrop.draw_rect(Rect2(-110.0, 2.0, 220.0, 38.0), Color("1D3F7E"))
-		backdrop.draw_rect(Rect2(-110.0, 2.0, 220.0, 38.0), Color("F2E8D0", 0.72), false, 3.0)
-		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 3.0), Color("D9A94E", 0.6))
+		backdrop.draw_rect(Rect2(BG_X0, -90.0, BG_W, 90.0), Color("12151E"))
+		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, BG_FLOOR_H), Color("0E1118"))
+		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, 44.0), Color("183263"))
+		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 44.0), Color("1D3F7E"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_OUT_X, 0.0, SHIAI_JO_OUT_X * 2.0, 44.0), Color("A83228"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 44.0), Color("2453A1"))
+		backdrop.draw_rect(Rect2(-110.0, 2.0, 220.0, 40.0), Color("1D3F7E"))
+		backdrop.draw_rect(Rect2(-110.0, 2.0, 220.0, 40.0), Color("F2E8D0", 0.72), false, 3.0)
+		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, 3.0), Color("D9A94E", 0.52))
 	elif ruleset_mode == "grappling" or ruleset_mode == "sub_only":
 		# Modern competition grappling dojo
-		backdrop.draw_rect(Rect2(-1200.0, -760.0, 2400.0, 760.0), Color("231E1B"))
-		backdrop.draw_rect(Rect2(-1200.0, -760.0, 2400.0, 140.0), Color("181412"))
-		var slat_x: float = -720.0
-		while slat_x <= 720.0:
-			backdrop.draw_rect(Rect2(slat_x, -420.0, 18.0, 330.0), Color("322822"))
+		backdrop.draw_rect(Rect2(BG_X0, BG_TOP, BG_W, BG_WALL_H), Color("231E1B"))
+		backdrop.draw_rect(Rect2(BG_X0, BG_TOP, BG_W, 280.0), Color("181412"))
+		var slat_x: float = -1800.0
+		while slat_x <= 1800.0:
+			backdrop.draw_rect(Rect2(slat_x, -440.0, 18.0, 350.0), Color("322822"))
 			slat_x += 44.0
-		var beam_c := PackedVector2Array([Vector2(-240.0, -680.0), Vector2(240.0, -680.0), Vector2(540.0, 0.0), Vector2(-540.0, 0.0)])
+		var beam_c := PackedVector2Array([Vector2(-240.0, -760.0), Vector2(240.0, -760.0), Vector2(540.0, 0.0), Vector2(-540.0, 0.0)])
 		backdrop.draw_colored_polygon(beam_c, Color(0.95, 0.85, 0.65, 0.065))
-		backdrop.draw_rect(Rect2(-56.0, -356.0, 112.0, 176.0), Color("1A1410"))
-		backdrop.draw_rect(Rect2(-56.0, -356.0, 112.0, 176.0), Color("D9A94E", 0.75), false, 3.0)
-		backdrop.draw_arc(Vector2(0.0, -270.0), 28.0, 0.15, TAU - 0.15, 28, Color("D9A94E"), 4.2)
-		backdrop.draw_rect(Rect2(-1200.0, -90.0, 2400.0, 90.0), Color("161210"))
-		backdrop.draw_rect(Rect2(-1200.0, -92.0, 2400.0, 5.0), Color("D9A94E", 0.55))
-		backdrop.draw_rect(Rect2(-1200.0, 0.0, 2400.0, 400.0), Color("120E0B"))
-		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 42.0), Color("4E473E"))
-		backdrop.draw_rect(Rect2(-SHIAI_JO_OUT_X, 0.0, SHIAI_JO_OUT_X * 2.0, 42.0), Color("A83228"))
-		backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 42.0), Color("8E8678"))
+		backdrop.draw_rect(Rect2(-56.0, -304.0, 112.0, 168.0), Color("1A1410"))
+		backdrop.draw_rect(Rect2(-56.0, -304.0, 112.0, 168.0), Color("D9A94E", 0.75), false, 3.0)
+		backdrop.draw_arc(Vector2(0.0, -220.0), 28.0, 0.15, TAU - 0.15, 28, Color("D9A94E"), 4.2)
+		backdrop.draw_rect(Rect2(BG_X0, -90.0, BG_W, 90.0), Color("161210"))
+		backdrop.draw_rect(Rect2(BG_X0, -92.0, BG_W, 5.0), Color("D9A94E", 0.55))
+		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, BG_FLOOR_H), Color("120E0B"))
+		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, 44.0), Color("3E3831"))
+		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 44.0), Color("4E473E"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_OUT_X, 0.0, SHIAI_JO_OUT_X * 2.0, 44.0), Color("A83228"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 44.0), Color("8E8678"))
 		var mat_wg: float = 130.0
 		for i in range(-3, 3):
 			var mxg: float = float(i) * mat_wg
-			backdrop.draw_rect(Rect2(mxg, 0.0, mat_wg, 42.0), Color("968D7E") if (i % 2 == 0) else Color("857D6F"))
-			backdrop.draw_line(Vector2(mxg, 0.0), Vector2(mxg, 42.0), Color("3A332D"), 2.0)
-		backdrop.draw_line(Vector2(-TATAMI_OUTER_X, 0.0), Vector2(TATAMI_OUTER_X, 0.0), Color("D9A94E", 0.72), 2.5)
+			backdrop.draw_rect(Rect2(mxg, 0.0, mat_wg, 44.0), Color("968D7E") if (i % 2 == 0) else Color("857D6F"))
+			backdrop.draw_line(Vector2(mxg, 0.0), Vector2(mxg, 44.0), Color("3A332D"), 2.0)
+		backdrop.draw_line(Vector2(BG_X0, 0.0), Vector2(BG_X0 + BG_W, 0.0), Color("D9A94E", 0.72), 2.5)
 	else:
 		# Classic warm Judo dojo with lit shoji windows and sunlight beams
-		backdrop.draw_rect(Rect2(-1200.0, -760.0, 2400.0, 760.0), Color("efe5d1"))
-		backdrop.draw_rect(Rect2(-1200.0, -760.0, 2400.0, 120.0), Color("e2d4b8"))
-		var panel_xs: Array[float] = [-540.0, -320.0, 120.0, 340.0]
+		backdrop.draw_rect(Rect2(BG_X0, BG_TOP, BG_W, BG_WALL_H), Color("efe5d1"))
+		backdrop.draw_rect(Rect2(BG_X0, BG_TOP, BG_W, 260.0), Color("e2d4b8"))
+		var panel_xs: Array[float] = [-1420.0, -1200.0, -980.0, -760.0, -540.0, -320.0, 120.0, 340.0, 560.0, 780.0, 1000.0, 1220.0]
 		for px: float in panel_xs:
 			backdrop.draw_rect(Rect2(px, -360.0, 200.0, 270.0), Color("fbf5e6"))
 			backdrop.draw_rect(Rect2(px, -360.0, 200.0, 270.0), Color("6e4c36"), false, 5.0)
@@ -2624,39 +2637,44 @@ func _draw_dojo() -> void:
 		var ray2 := PackedVector2Array([Vector2(340.0, -360.0), Vector2(540.0, -360.0), Vector2(420.0, 0.0), Vector2(140.0, 0.0)])
 		backdrop.draw_colored_polygon(ray1, Color(1.0, 0.94, 0.76, 0.14))
 		backdrop.draw_colored_polygon(ray2, Color(1.0, 0.94, 0.76, 0.11))
-		var pillar_xs: Array[float] = [-670.0, -100.0, 80.0, 650.0]
+		var pillar_xs: Array[float] = [-1560.0, -1090.0, -670.0, -100.0, 80.0, 650.0, 1110.0, 1540.0]
 		for px: float in pillar_xs:
-			backdrop.draw_rect(Rect2(px, -760.0, 22.0, 760.0), Color("5b3d2b"))
-			backdrop.draw_rect(Rect2(px + 15.0, -760.0, 7.0, 760.0), Color("462d1f"))
-		backdrop.draw_rect(Rect2(-1200.0, -90.0, 2400.0, 90.0), Color("4b3324"))
-		backdrop.draw_rect(Rect2(-1200.0, -92.0, 2400.0, 6.0), Color("704f37"))
-		backdrop.draw_rect(Rect2(-56.0, -370.0, 112.0, 198.0), Color("c4b28f"))
-		backdrop.draw_rect(Rect2(-44.0, -352.0, 88.0, 160.0), Color("f7f2e6"))
-		backdrop.draw_rect(Rect2(-64.0, -376.0, 128.0, 8.0), Color("3c281b"))
-		backdrop.draw_rect(Rect2(-64.0, -174.0, 128.0, 9.0), Color("3c281b"))
-		backdrop.draw_arc(Vector2(0.0, -295.0), 22.0, 0.25, TAU - 0.15, 28, Color("29231f"), 4.2)
-		backdrop.draw_line(Vector2(-16.0, -252.0), Vector2(18.0, -252.0), Color("29231f"), 3.6)
-		backdrop.draw_line(Vector2(0.0, -264.0), Vector2(0.0, -214.0), Color("29231f"), 4.0)
-		backdrop.draw_line(Vector2(-14.0, -226.0), Vector2(14.0, -226.0), Color("29231f"), 3.2)
-		backdrop.draw_rect(Rect2(16.0, -218.0, 10.0, 10.0), Color("b83a2d"))
-		backdrop.draw_rect(Rect2(-1200.0, 0.0, 2400.0, 400.0), Color("3e2b1f"))
-		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 42.0), Color("8d7f55"))
-		backdrop.draw_rect(Rect2(-SHIAI_JO_OUT_X, 0.0, SHIAI_JO_OUT_X * 2.0, 42.0), Color("A83228"))
-		backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 42.0), Color("b3b473"))
+			backdrop.draw_rect(Rect2(px, BG_TOP, 22.0, BG_WALL_H), Color("5b3d2b"))
+			backdrop.draw_rect(Rect2(px + 15.0, BG_TOP, 7.0, BG_WALL_H), Color("462d1f"))
+		backdrop.draw_rect(Rect2(BG_X0, -90.0, BG_W, 90.0), Color("4b3324"))
+		backdrop.draw_rect(Rect2(BG_X0, -92.0, BG_W, 6.0), Color("704f37"))
+		backdrop.draw_rect(Rect2(-56.0, -310.0, 112.0, 184.0), Color("c4b28f"))
+		backdrop.draw_rect(Rect2(-44.0, -294.0, 88.0, 150.0), Color("f7f2e6"))
+		backdrop.draw_rect(Rect2(-64.0, -316.0, 128.0, 8.0), Color("3c281b"))
+		backdrop.draw_rect(Rect2(-64.0, -128.0, 128.0, 9.0), Color("3c281b"))
+		backdrop.draw_arc(Vector2(0.0, -242.0), 21.0, 0.25, TAU - 0.15, 28, Color("29231f"), 4.2)
+		backdrop.draw_line(Vector2(-16.0, -200.0), Vector2(18.0, -200.0), Color("29231f"), 3.6)
+		backdrop.draw_line(Vector2(0.0, -212.0), Vector2(0.0, -162.0), Color("29231f"), 4.0)
+		backdrop.draw_line(Vector2(-14.0, -174.0), Vector2(14.0, -174.0), Color("29231f"), 3.2)
+		backdrop.draw_rect(Rect2(16.0, -168.0, 10.0, 10.0), Color("b83a2d"))
+		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, BG_FLOOR_H), Color("3e2b1f"))
+		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, 44.0), Color("766946"))
+		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 44.0), Color("8d7f55"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_OUT_X, 0.0, SHIAI_JO_OUT_X * 2.0, 44.0), Color("A83228"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 44.0), Color("b3b473"))
 		var mat_w: float = 130.0
 		for i in range(-3, 3):
 			var mx: float = float(i) * mat_w
 			var shade: Color = Color("b7b878") if (i % 2 == 0) else Color("a6a868")
-			backdrop.draw_rect(Rect2(mx, 0.0, mat_w, 42.0), shade)
-			backdrop.draw_line(Vector2(mx, 0.0), Vector2(mx, 42.0), Color("4f593b"), 2.4)
+			backdrop.draw_rect(Rect2(mx, 0.0, mat_w, 44.0), shade)
+			backdrop.draw_line(Vector2(mx, 0.0), Vector2(mx, 44.0), Color("4f593b"), 2.4)
 			for wy in range(1, 5):
 				var yy: float = float(wy) * 8.0
 				backdrop.draw_line(Vector2(mx + 2.0, yy), Vector2(mx + mat_w - 2.0, yy), Color("96985e", 0.45), 1.0)
-		backdrop.draw_line(Vector2(-TATAMI_OUTER_X, 0.0), Vector2(TATAMI_OUTER_X, 0.0), Color("454c33"), 2.0)
+		backdrop.draw_line(Vector2(BG_X0, 0.0), Vector2(BG_X0 + BG_W, 0.0), Color("454c33"), 2.0)
+
+	# Continuous wood plank lines below tatami
+	for plank_y: float in [110.0, 210.0, 340.0, 500.0]:
+		backdrop.draw_line(Vector2(BG_X0, plank_y), Vector2(BG_X0 + BG_W, plank_y), Color(0.06, 0.045, 0.035, 0.25), 2.0)
 
 	backdrop.draw_rect(Rect2(-SPAWN_OFFSET_X - 24.0, 1.0, 48.0, 6.0), Color("f5f2ea"))
 	backdrop.draw_rect(Rect2(SPAWN_OFFSET_X - 24.0, 1.0, 48.0, 6.0), Color("2859ad"))
-	backdrop.draw_line(Vector2(-TATAMI_OUTER_X, 42.0), Vector2(TATAMI_OUTER_X, 42.0), Color("2e2016"), 3.0)
+	backdrop.draw_line(Vector2(BG_X0, 44.0), Vector2(BG_X0 + BG_W, 44.0), Color("2e2016"), 3.0)
 
 	var mote_col: Color = Color("F7E9C4", 0.34) if ruleset_mode == "judo" else (Color("D9C79E", 0.28) if ruleset_mode != "wrestling" else Color("BFD5FF", 0.24))
 	for m: Dictionary in _ambient_motes:
@@ -2732,9 +2750,9 @@ func _compute_ground_targets() -> Dictionary:
 				"head": Vector2(ox - 84.0, -17.0),
 				"hand_f": Vector2(ox - 26.0, -56.0 + shake_s),
 				"hand_b": Vector2(ox - 34.0, -12.0 + slap),
-				"foot_f": Vector2(ox + 34.0, -10.0),
-				"foot_b": Vector2(ox + 26.0, -18.0),
-				"elbow_bend": 1.0, "knee_bend": 1.0,
+				"foot_f": Vector2(ox + 36.0, -10.0),
+				"foot_b": Vector2(ox + 28.0, -24.0),
+				"elbow_bend": 1.0, "knee_bend": 1.0, "facing_dir": 1.0,
 			}
 			att_p = {
 				"hip": Vector2(ox - 30.0, -18.0 - ground_ctrl.sub_progress * 8.0),
@@ -2742,9 +2760,9 @@ func _compute_ground_targets() -> Dictionary:
 				"head": Vector2(ox - 4.0 + shake_s, -78.0),
 				"hand_f": Vector2(ox - 26.0, -56.0 + shake_s),
 				"hand_b": Vector2(ox - 32.0, -48.0),
-				"foot_f": Vector2(ox - 70.0, -14.0),
-				"foot_b": Vector2(ox - 48.0, -24.0),
-				"elbow_bend": 1.0, "knee_bend": -1.0,
+				"foot_f": Vector2(ox - 72.0, -14.0),
+				"foot_b": Vector2(ox - 50.0, -28.0),
+				"elbow_bend": 1.0, "knee_bend": -1.0, "facing_dir": -1.0,
 			}
 		elif ground_ctrl.sub_id == GroundController.SUB_TRIANGLE:
 			att_p = {
@@ -2753,61 +2771,61 @@ func _compute_ground_targets() -> Dictionary:
 				"head": Vector2(ox - 90.0, -18.0),
 				"hand_f": Vector2(ox - 2.0 + shake_s, -58.0),
 				"hand_b": Vector2(ox - 10.0, -46.0),
-				"foot_f": Vector2(ox + 10.0, -68.0),
-				"foot_b": Vector2(ox - 6.0, -62.0),
-				"elbow_bend": 1.0, "knee_bend": 1.0,
+				"foot_f": Vector2(ox + 12.0, -70.0),
+				"foot_b": Vector2(ox - 8.0, -60.0),
+				"elbow_bend": 1.0, "knee_bend": 1.0, "facing_dir": 1.0,
 			}
 			def_p = {
-				"hip": Vector2(ox + 34.0, -22.0),
+				"hip": Vector2(ox + 38.0, -22.0),
 				"shoulder": Vector2(ox + 12.0 + shake_s, -56.0),
 				"head": Vector2(ox - 4.0 + shake_s, -56.0),
 				"hand_f": Vector2(ox - 8.0, -34.0 + slap),
 				"hand_b": Vector2(ox - 20.0, -18.0),
-				"foot_f": Vector2(ox + 72.0, -6.0),
-				"foot_b": Vector2(ox + 60.0, -8.0),
-				"elbow_bend": -1.0, "knee_bend": -1.0,
+				"foot_f": Vector2(ox + 76.0, -6.0),
+				"foot_b": Vector2(ox + 62.0, -12.0),
+				"elbow_bend": -1.0, "knee_bend": -1.0, "facing_dir": -1.0,
 			}
 		elif ground_ctrl.sub_id == GroundController.SUB_GUILLOTINE:
 			att_p = {
-				"hip": Vector2(ox - 16.0, -20.0),
+				"hip": Vector2(ox - 18.0, -20.0),
 				"shoulder": Vector2(ox - 30.0 + shake_s, -64.0),
 				"head": Vector2(ox - 38.0 + shake_s, -82.0),
 				"hand_f": Vector2(ox + 4.0, -52.0 + shake_s),
 				"hand_b": Vector2(ox + 0.0, -42.0),
-				"foot_f": Vector2(ox + 34.0, -44.0),
-				"foot_b": Vector2(ox + 24.0, -30.0),
-				"elbow_bend": -1.0, "knee_bend": 1.0,
+				"foot_f": Vector2(ox + 36.0, -46.0),
+				"foot_b": Vector2(ox + 26.0, -28.0),
+				"elbow_bend": -1.0, "knee_bend": 1.0, "facing_dir": 1.0,
 			}
 			def_p = {
-				"hip": Vector2(ox + 36.0, -20.0),
+				"hip": Vector2(ox + 40.0, -20.0),
 				"shoulder": Vector2(ox + 8.0 + shake_s, -46.0),
 				"head": Vector2(ox - 6.0 + shake_s, -50.0),
 				"hand_f": Vector2(ox - 12.0, -38.0 + slap),
 				"hand_b": Vector2(ox - 16.0, -20.0),
-				"foot_f": Vector2(ox + 74.0, -6.0),
-				"foot_b": Vector2(ox + 62.0, -8.0),
-				"elbow_bend": -1.0, "knee_bend": -1.0,
+				"foot_f": Vector2(ox + 78.0, -6.0),
+				"foot_b": Vector2(ox + 64.0, -12.0),
+				"elbow_bend": -1.0, "knee_bend": -1.0, "facing_dir": -1.0,
 			}
 		else:
 			def_p = {
-				"hip": Vector2(ox + 12.0, -16.0),
-				"shoulder": Vector2(ox + 24.0 + shake_s, -56.0),
-				"head": Vector2(ox + 26.0 + shake_s, -74.0),
-				"hand_f": Vector2(ox + 24.0, -66.0 + slap),
-				"hand_b": Vector2(ox + 16.0, -56.0),
-				"foot_f": Vector2(ox + 60.0, -10.0),
-				"foot_b": Vector2(ox + 50.0, -16.0),
-				"elbow_bend": 1.0, "knee_bend": 1.0,
+				"hip": Vector2(ox + 16.0, -16.0),
+				"shoulder": Vector2(ox + 28.0 + shake_s, -56.0),
+				"head": Vector2(ox + 30.0 + shake_s, -74.0),
+				"hand_f": Vector2(ox + 28.0, -66.0 + slap),
+				"hand_b": Vector2(ox + 20.0, -56.0),
+				"foot_f": Vector2(ox + 68.0, -8.0),
+				"foot_b": Vector2(ox + 54.0, -20.0),
+				"elbow_bend": 1.0, "knee_bend": 1.0, "facing_dir": 1.0,
 			}
 			att_p = {
-				"hip": Vector2(ox - 14.0, -20.0),
-				"shoulder": Vector2(ox - 2.0 + shake_s, -66.0),
-				"head": Vector2(ox + 4.0 + shake_s, -82.0),
-				"hand_f": Vector2(ox + 28.0, -66.0 - ground_ctrl.sub_progress * 3.0),
-				"hand_b": Vector2(ox + 22.0, -60.0),
-				"foot_f": Vector2(ox + 42.0, -28.0),
-				"foot_b": Vector2(ox + 34.0, -18.0),
-				"elbow_bend": 1.0, "knee_bend": -1.0,
+				"hip": Vector2(ox - 20.0, -20.0),
+				"shoulder": Vector2(ox - 6.0 + shake_s, -66.0),
+				"head": Vector2(ox + 0.0 + shake_s, -82.0),
+				"hand_f": Vector2(ox + 30.0, -66.0 - ground_ctrl.sub_progress * 3.0),
+				"hand_b": Vector2(ox + 24.0, -58.0),
+				"foot_f": Vector2(ox + 44.0, -32.0),
+				"foot_b": Vector2(ox + 32.0, -16.0),
+				"elbow_bend": 1.0, "knee_bend": -1.0, "facing_dir": 1.0,
 			}
 		return {att_id: att_p, def_id: def_p}
 
@@ -2815,95 +2833,103 @@ func _compute_ground_targets() -> Dictionary:
 	var top_pose: Dictionary
 	if ground_ctrl.position_id == GroundController.POS_CLOSED_GUARD:
 		bot_pose = {
-			"hip": Vector2(ox - 20.0 + bot_dx, -13.0 - sweep_pulse * 18.0 + arc_y * 0.6),
-			"shoulder": Vector2(ox - 76.0 + bot_dx, -15.0 + breath_bot * 0.6 - sweep_pulse * 5.0),
-			"head": Vector2(ox - 94.0 + bot_dx, -18.0 + breath_bot * 0.8),
-			"hand_f": Vector2(ox - 12.0 + bot_dx + frame_ext, -44.0 - frame_ext * 0.8 - sweep_pulse * 12.0 + breath_bot),
-			"hand_b": Vector2(ox - 26.0 + bot_dx + frame_ext * 0.8, -34.0 - frame_ext * 0.6 + breath_bot),
-			"foot_f": Vector2(ox + 32.0 - (10.0 if ground_ctrl.bottom_framing else 0.0), -42.0 - sweep_pulse * 14.0),
-			"foot_b": Vector2(ox + 22.0 - (8.0 if ground_ctrl.bottom_framing else 0.0), -32.0 - sweep_pulse * 10.0),
+			"hip": Vector2(ox - 26.0 + bot_dx, -14.0 - sweep_pulse * 18.0 + arc_y * 0.6),
+			"shoulder": Vector2(ox - 82.0 + bot_dx, -18.0 + breath_bot * 0.6 - sweep_pulse * 5.0),
+			"head": Vector2(ox - 102.0 + bot_dx, -22.0 + breath_bot * 0.8),
+			"hand_f": Vector2(ox - 12.0 + bot_dx + frame_ext, -52.0 - frame_ext * 0.7 - sweep_pulse * 12.0 + breath_bot),
+			"hand_b": Vector2(ox - 28.0 + bot_dx + frame_ext * 0.8, -36.0 - frame_ext * 0.5 + breath_bot),
+			"foot_f": Vector2(ox + 32.0 - (10.0 if ground_ctrl.bottom_framing else 0.0), -50.0 - sweep_pulse * 14.0),
+			"foot_b": Vector2(ox + 18.0 - (8.0 if ground_ctrl.bottom_framing else 0.0), -26.0 - sweep_pulse * 10.0),
 			"elbow_bend": 1.0,
 			"knee_bend": 1.0,
+			"facing_dir": 1.0,
 		}
 		top_pose = {
-			"hip": Vector2(ox + 26.0 + top_dx - pass_pulse * 14.0, -26.0 + press_drop * 0.6 + arc_y),
-			"shoulder": Vector2(ox + 20.0 + top_dx - pass_pulse * 22.0, -76.0 + press_drop + breath_top),
-			"head": Vector2(ox + 16.0 + top_dx - pass_pulse * 26.0, -94.0 + press_drop + breath_top * 1.2),
-			"hand_f": Vector2(ox - 16.0 + top_dx * 0.5 - pass_pulse * 16.0, -24.0 + press_drop * 0.6 + breath_top * 0.5),
-			"hand_b": Vector2(ox - 30.0 + top_dx * 0.5 - pass_pulse * 12.0, -20.0 + press_drop * 0.5),
-			"foot_f": Vector2(ox + 68.0 - pass_pulse * 22.0, -6.0 - pass_pulse * 14.0),
-			"foot_b": Vector2(ox + 58.0, -5.0),
+			"hip": Vector2(ox + 34.0 + top_dx - pass_pulse * 14.0, -24.0 + press_drop * 0.6 + arc_y),
+			"shoulder": Vector2(ox + 22.0 + top_dx - pass_pulse * 22.0, -76.0 + press_drop + breath_top),
+			"head": Vector2(ox + 12.0 + top_dx - pass_pulse * 26.0, -94.0 + press_drop + breath_top * 1.2),
+			"hand_f": Vector2(ox - 20.0 + top_dx * 0.5 - pass_pulse * 16.0, -28.0 + press_drop * 0.6 + breath_top * 0.5),
+			"hand_b": Vector2(ox - 34.0 + top_dx * 0.5 - pass_pulse * 12.0, -18.0 + press_drop * 0.5),
+			"foot_f": Vector2(ox + 82.0 - pass_pulse * 22.0, -8.0 - pass_pulse * 14.0),
+			"foot_b": Vector2(ox + 66.0, -14.0),
 			"elbow_bend": -1.0,
 			"knee_bend": -1.0,
+			"facing_dir": -1.0,
 		}
 	elif ground_ctrl.position_id == GroundController.POS_SIDE_CONTROL:
 		bot_pose = {
-			"hip": Vector2(ox - 8.0 + bot_dx, -13.0 - sweep_pulse * 16.0 + arc_y * 0.5),
-			"shoulder": Vector2(ox - 62.0 + bot_dx, -15.0 + breath_bot * 0.6),
-			"head": Vector2(ox - 80.0 + bot_dx, -17.0 + breath_bot * 0.7),
-			"hand_f": Vector2(ox - 30.0 + bot_dx + frame_ext * 0.6, -38.0 - frame_ext * 0.7 - sweep_pulse * 10.0),
-			"hand_b": Vector2(ox - 46.0 + bot_dx + frame_ext * 0.5, -34.0 - frame_ext * 0.5),
-			"foot_f": Vector2(ox + 42.0 - (14.0 if ground_ctrl.bottom_framing else 0.0), -10.0 - sweep_pulse * 12.0),
-			"foot_b": Vector2(ox + 32.0 - (10.0 if ground_ctrl.bottom_framing else 0.0), -16.0 - sweep_pulse * 8.0),
-			"elbow_bend": 1.0,
-			"knee_bend": 1.0,
-		}
-		top_pose = {
-			"hip": Vector2(ox - 14.0 + top_dx - pass_pulse * 10.0, -42.0 + press_drop * 0.7 + arc_y),
-			"shoulder": Vector2(ox - 54.0 + top_dx - pass_pulse * 12.0, -40.0 + press_drop + breath_top),
-			"head": Vector2(ox - 70.0 + top_dx - pass_pulse * 14.0, -48.0 + press_drop + breath_top * 1.1),
-			"hand_f": Vector2(ox - 60.0 + top_dx * 0.4, -16.0 + press_drop * 0.3),
-			"hand_b": Vector2(ox - 20.0 + top_dx * 0.4, -16.0 + press_drop * 0.3),
-			"foot_f": Vector2(ox + 30.0 - pass_pulse * 26.0, -8.0 - pass_pulse * 18.0),
-			"foot_b": Vector2(ox + 18.0, -7.0),
-			"elbow_bend": -1.0,
-			"knee_bend": 1.0,
-		}
-	elif ground_ctrl.position_id == GroundController.POS_MOUNT:
-		bot_pose = {
-			"hip": Vector2(ox - 6.0 + bot_dx, -13.0 - sweep_pulse * 18.0 + arc_y * 0.5),
-			"shoulder": Vector2(ox - 62.0 + bot_dx, -15.0 + breath_bot * 0.6),
-			"head": Vector2(ox - 80.0 + bot_dx, -17.0 + breath_bot * 0.7),
-			"hand_f": Vector2(ox - 40.0 + bot_dx + frame_ext * 0.5, -44.0 - frame_ext * 0.7 - sweep_pulse * 10.0),
-			"hand_b": Vector2(ox - 54.0 + bot_dx + frame_ext * 0.4, -40.0 - frame_ext * 0.5),
-			"foot_f": Vector2(ox + 44.0 - (12.0 if ground_ctrl.bottom_framing else 0.0), -10.0 - sweep_pulse * 10.0),
+			"hip": Vector2(ox - 6.0 + bot_dx, -13.0 - sweep_pulse * 16.0 + arc_y * 0.5),
+			"shoulder": Vector2(ox - 64.0 + bot_dx, -15.0 + breath_bot * 0.6),
+			"head": Vector2(ox - 84.0 + bot_dx, -18.0 + breath_bot * 0.7),
+			"hand_f": Vector2(ox - 30.0 + bot_dx + frame_ext * 0.6, -42.0 - frame_ext * 0.7 - sweep_pulse * 10.0),
+			"hand_b": Vector2(ox - 48.0 + bot_dx + frame_ext * 0.5, -34.0 - frame_ext * 0.5),
+			"foot_f": Vector2(ox + 50.0 - (14.0 if ground_ctrl.bottom_framing else 0.0), -10.0 - sweep_pulse * 12.0),
 			"foot_b": Vector2(ox + 34.0 - (10.0 if ground_ctrl.bottom_framing else 0.0), -22.0 - sweep_pulse * 8.0),
 			"elbow_bend": 1.0,
 			"knee_bend": 1.0,
+			"facing_dir": 1.0,
 		}
 		top_pose = {
-			"hip": Vector2(ox - 26.0 + top_dx + pass_pulse * 16.0, -38.0 + press_drop * 0.6 + arc_y),
-			"shoulder": Vector2(ox - 24.0 + top_dx + pass_pulse * 18.0, -86.0 + press_drop + breath_top),
-			"head": Vector2(ox - 26.0 + top_dx + pass_pulse * 20.0, -104.0 + press_drop + breath_top * 1.2),
+			"hip": Vector2(ox - 10.0 + top_dx - pass_pulse * 10.0, -48.0 + press_drop * 0.7 + arc_y),
+			"shoulder": Vector2(ox - 54.0 + top_dx - pass_pulse * 12.0, -46.0 + press_drop + breath_top),
+			"head": Vector2(ox - 70.0 + top_dx - pass_pulse * 14.0, -58.0 + press_drop + breath_top * 1.1),
+			"hand_f": Vector2(ox - 64.0 + top_dx * 0.4, -18.0 + press_drop * 0.3),
+			"hand_b": Vector2(ox - 16.0 + top_dx * 0.4, -18.0 + press_drop * 0.3),
+			"foot_f": Vector2(ox + 40.0 - pass_pulse * 26.0, -8.0 - pass_pulse * 18.0),
+			"foot_b": Vector2(ox + 22.0, -18.0),
+			"elbow_bend": -1.0,
+			"knee_bend": 1.0,
+			"facing_dir": -1.0,
+		}
+	elif ground_ctrl.position_id == GroundController.POS_MOUNT:
+		bot_pose = {
+			"hip": Vector2(ox - 4.0 + bot_dx, -13.0 - sweep_pulse * 18.0 + arc_y * 0.5),
+			"shoulder": Vector2(ox - 62.0 + bot_dx, -15.0 + breath_bot * 0.6),
+			"head": Vector2(ox - 82.0 + bot_dx, -18.0 + breath_bot * 0.7),
+			"hand_f": Vector2(ox - 40.0 + bot_dx + frame_ext * 0.5, -46.0 - frame_ext * 0.7 - sweep_pulse * 10.0),
+			"hand_b": Vector2(ox - 54.0 + bot_dx + frame_ext * 0.4, -38.0 - frame_ext * 0.5),
+			"foot_f": Vector2(ox + 50.0 - (12.0 if ground_ctrl.bottom_framing else 0.0), -10.0 - sweep_pulse * 10.0),
+			"foot_b": Vector2(ox + 34.0 - (10.0 if ground_ctrl.bottom_framing else 0.0), -26.0 - sweep_pulse * 8.0),
+			"elbow_bend": 1.0,
+			"knee_bend": 1.0,
+			"facing_dir": 1.0,
+		}
+		top_pose = {
+			"hip": Vector2(ox - 24.0 + top_dx + pass_pulse * 16.0, -40.0 + press_drop * 0.6 + arc_y),
+			"shoulder": Vector2(ox - 22.0 + top_dx + pass_pulse * 18.0, -90.0 + press_drop + breath_top),
+			"head": Vector2(ox - 26.0 + top_dx + pass_pulse * 20.0, -108.0 + press_drop + breath_top * 1.2),
 			"hand_f": Vector2(ox - 54.0 + top_dx * 0.5, -24.0 + press_drop * 0.6),
-			"hand_b": Vector2(ox - 44.0 + top_dx * 0.5, -18.0 + press_drop * 0.5),
-			"foot_f": Vector2(ox + 12.0 + pass_pulse * 18.0, -8.0 - pass_pulse * 14.0),
-			"foot_b": Vector2(ox - 6.0, -8.0),
+			"hand_b": Vector2(ox - 42.0 + top_dx * 0.5, -18.0 + press_drop * 0.5),
+			"foot_f": Vector2(ox + 22.0 + pass_pulse * 18.0, -8.0 - pass_pulse * 14.0),
+			"foot_b": Vector2(ox + 2.0, -14.0),
 			"elbow_bend": -1.0,
 			"knee_bend": -1.0,
+			"facing_dir": -1.0,
 		}
 	else:
 		bot_pose = {
-			"hip": Vector2(ox + 12.0 + bot_dx, -16.0 - sweep_pulse * 14.0 + arc_y * 0.4),
-			"shoulder": Vector2(ox + 26.0 + bot_dx, -56.0 + breath_bot * 0.7),
-			"head": Vector2(ox + 30.0 + bot_dx, -74.0 + breath_bot),
-			"hand_f": Vector2(ox + 24.0 + bot_dx, -64.0 - frame_ext * 0.4),
-			"hand_b": Vector2(ox + 18.0 + bot_dx, -54.0),
-			"foot_f": Vector2(ox + 60.0, -10.0),
-			"foot_b": Vector2(ox + 50.0, -16.0),
+			"hip": Vector2(ox + 16.0 + bot_dx, -16.0 - sweep_pulse * 14.0 + arc_y * 0.4),
+			"shoulder": Vector2(ox + 30.0 + bot_dx, -56.0 + breath_bot * 0.7),
+			"head": Vector2(ox + 34.0 + bot_dx, -74.0 + breath_bot),
+			"hand_f": Vector2(ox + 28.0 + bot_dx, -64.0 - frame_ext * 0.4),
+			"hand_b": Vector2(ox + 20.0 + bot_dx, -52.0),
+			"foot_f": Vector2(ox + 70.0, -8.0),
+			"foot_b": Vector2(ox + 56.0, -20.0),
 			"elbow_bend": 1.0,
 			"knee_bend": 1.0,
+			"facing_dir": 1.0,
 		}
 		top_pose = {
-			"hip": Vector2(ox - 16.0 + top_dx, -22.0 + press_drop * 0.4 + arc_y),
-			"shoulder": Vector2(ox - 4.0 + top_dx, -64.0 + press_drop * 0.5 + breath_top),
-			"head": Vector2(ox + 2.0 + top_dx, -82.0 + press_drop * 0.5 + breath_top * 1.1),
+			"hip": Vector2(ox - 20.0 + top_dx, -22.0 + press_drop * 0.4 + arc_y),
+			"shoulder": Vector2(ox - 8.0 + top_dx, -64.0 + press_drop * 0.5 + breath_top),
+			"head": Vector2(ox - 2.0 + top_dx, -82.0 + press_drop * 0.5 + breath_top * 1.1),
 			"hand_f": Vector2(ox + 28.0 + top_dx * 0.5, -66.0 + breath_top * 0.6),
-			"hand_b": Vector2(ox + 24.0 + top_dx * 0.5, -46.0),
-			"foot_f": Vector2(ox + 40.0, -28.0),
-			"foot_b": Vector2(ox + 32.0, -20.0),
+			"hand_b": Vector2(ox + 22.0 + top_dx * 0.5, -46.0),
+			"foot_f": Vector2(ox + 44.0, -32.0),
+			"foot_b": Vector2(ox + 32.0, -16.0),
 			"elbow_bend": 1.0,
 			"knee_bend": -1.0,
+			"facing_dir": 1.0,
 		}
 	return {top_id: top_pose, bot_id: bot_pose}
 
@@ -2913,6 +2939,7 @@ func _lerp_pose(cur: Dictionary, target: Dictionary, alpha: float) -> void:
 		cur[k] = Vector2(cur[k]).lerp(Vector2(target[k]), alpha)
 	cur["elbow_bend"] = lerpf(float(cur["elbow_bend"]), float(target["elbow_bend"]), alpha)
 	cur["knee_bend"] = lerpf(float(cur["knee_bend"]), float(target["knee_bend"]), alpha)
+	cur["facing_dir"] = float(target.get("facing_dir", 1.0))
 
 
 func _update_ground_poses(dt: float) -> void:
@@ -2952,11 +2979,12 @@ func _draw_ground_combat() -> void:
 	# Draw bottom fighter first, cast top fighter shadow onto bottom torso, then draw top fighter
 	var eb_b: float = -1.0 if float(bot_pose["elbow_bend"]) < 0.0 else 1.0
 	var kb_b: float = -1.0 if float(bot_pose["knee_bend"]) < 0.0 else 1.0
+	var fd_b: float = -1.0 if float(bot_pose.get("facing_dir", 1.0)) < 0.0 else 1.0
 	_draw_ground_fighter(
 		bot_pose["hip"], bot_pose["shoulder"], bot_pose["head"],
 		bot_pose["hand_f"], bot_pose["hand_b"],
 		bot_pose["foot_f"], bot_pose["foot_b"],
-		ground_ctrl.bottom_id, eb_b, kb_b
+		ground_ctrl.bottom_id, eb_b, kb_b, fd_b
 	)
 
 	var top_mid: Vector2 = Vector2(top_pose["hip"]).lerp(Vector2(top_pose["shoulder"]), 0.5)
@@ -2968,11 +2996,12 @@ func _draw_ground_combat() -> void:
 
 	var eb_t: float = -1.0 if float(top_pose["elbow_bend"]) < 0.0 else 1.0
 	var kb_t: float = -1.0 if float(top_pose["knee_bend"]) < 0.0 else 1.0
+	var fd_t: float = -1.0 if float(top_pose.get("facing_dir", -1.0)) < 0.0 else 1.0
 	_draw_ground_fighter(
 		top_pose["hip"], top_pose["shoulder"], top_pose["head"],
 		top_pose["hand_f"], top_pose["hand_b"],
 		top_pose["foot_f"], top_pose["foot_b"],
-		ground_ctrl.top_id, eb_t, kb_t
+		ground_ctrl.top_id, eb_t, kb_t, fd_t
 	)
 
 	# Waist/ready halo when submission or Pin is available
@@ -3059,7 +3088,8 @@ func _draw_ground_fighter(
 	foot_back: Vector2,
 	pid: int,
 	elbow_bend: float,
-	knee_bend: float
+	knee_bend: float,
+	facing_dir: float = 1.0
 ) -> void:
 	var is_nogi: bool = ground_ctrl.attire_mode == "nogi"
 	var is_singlet: bool = is_nogi and ground_ctrl.wrestling_singlet
@@ -3116,9 +3146,25 @@ func _draw_ground_fighter(
 			grip_overlay.draw_line(shoulder - sperp * 9.0, hip.lerp(shoulder, 0.65) - sperp * 9.0, accent_col, 4.5)
 			grip_overlay.draw_line(shoulder + sperp * 9.0, hip.lerp(shoulder, 0.65) + sperp * 9.0, accent_col, 4.5)
 
+	var f: float = -1.0 if facing_dir < 0.0 else 1.0
+	var hair_col := Color("1f1915")
 	grip_overlay.draw_circle(head_pos, 13.8, skin)
 	grip_overlay.draw_arc(head_pos, 13.8, 0.0, TAU, 18, outline_col, 2.4)
-	grip_overlay.draw_arc(head_pos, 13.2, PI * 0.9, TAU * 0.92, 12, Color("1f1915"), 5.2)
+	var hair_pts := PackedVector2Array()
+	for i in range(11):
+		var a: float = lerpf(PI * 0.88, TAU * 0.96, float(i) / 10.0)
+		var r: float = 14.5 if i > 0 and i < 10 else 13.5
+		var pt := Vector2(cos(a) * r, sin(a) * r - 1.0)
+		if f < 0.0:
+			pt.x = -pt.x
+		hair_pts.append(head_pos + pt)
+	hair_pts.append(head_pos + Vector2(-f * 12.6, 2.8))
+	grip_overlay.draw_colored_polygon(hair_pts, hair_col)
+	grip_overlay.draw_circle(head_pos + Vector2(-f * 2.6, 1.8), 2.8, skin_dark)
+	grip_overlay.draw_line(head_pos + Vector2(f * 3.6, -2.8), head_pos + Vector2(f * 10.8, -1.0), hair_col, 2.0)
+	grip_overlay.draw_line(head_pos + Vector2(f * 6.0, 0.8), head_pos + Vector2(f * 9.8, 0.8), hair_col, 1.8)
+	grip_overlay.draw_line(head_pos + Vector2(f * 12.4, 0.4), head_pos + Vector2(f * 13.6, 3.2), skin_dark.darkened(0.25), 1.4)
+	grip_overlay.draw_line(head_pos + Vector2(f * 6.6, 5.8), head_pos + Vector2(f * 10.8, 5.4), skin_dark.darkened(0.35), 1.4)
 
 	_draw_ik_seg(hip, foot_front, Judoka.LEG_UPPER_LEN, Judoka.LEG_LOWER_LEN, knee_bend, main_col if not is_nogi else skin, outline_col, 9.2, skin, is_nogi, shorts_col)
 	_draw_ik_seg(shoulder, hand_front, Judoka.ARM_UPPER_LEN, Judoka.ARM_LOWER_LEN, elbow_bend, main_col if not is_nogi else skin, outline_col, 7.6, skin, is_nogi, skin if is_singlet else accent_col)
