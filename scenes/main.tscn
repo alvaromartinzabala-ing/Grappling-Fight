@@ -426,7 +426,7 @@ theme_override_styles/panel = SubResource("SB_footer")
 layout_mode = 2
 horizontal_alignment = 1
 vertical_alignment = 1
-text = "P1: A/D · W/S · J Agarre · K Seoi · L Osoto · H Piernas  |  P2: ←/→ ↑/↓ · U/I/O · P Piernas  |  Tab: IA/2P · M: Sonido · R · Esc"
+text = "P1: A/D · S Def · Clic Izq/J Agarrar · Clic Der/K Proyectar/Pasar · Espacio/H Especial (L Osoto)  |  P2: ←/→ ↓ · U/I/O · P/Shift  |  Tab · M · R · Esc"
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.95, 0.91, 0.82, 1)
 
@@ -612,8 +612,8 @@ text = "SALIR"
 [node name="KeysHint" type="Label" parent="HUD/TitleOverlay/Center/TitleCard/VBox"]
 layout_mode = 2
 horizontal_alignment = 1
-text = "P1: A/D · W/S · J Agarre · K Seoi · L Osoto · H Piernas
-P2: Flechas · U Agarre · I Seoi · O Osoto · P Piernas"
+text = "P1: A/D · S Def · Clic Izq/J Agarrar · Clic Der/K Proyectar · Espacio/H Especial
+P2: ←/→ · ↓ Def · U Agarrar · I Proyectar/Pasar · O Osoto/Sum · P/Shift Especial"
 theme_override_font_sizes/font_size = 11
 theme_override_colors/font_color = Color(0.9, 0.86, 0.76, 0.82)
 
@@ -669,7 +669,7 @@ theme_override_colors/font_color = Color(0.96, 0.92, 0.82, 1)
 [node name="PauseKeys" type="Label" parent="HUD/PauseOverlay/Center/PauseCard/VBox"]
 layout_mode = 2
 horizontal_alignment = 1
-text = "P1: A/D · W/S · J/K/L · H   |   P2: ←/→ ↑/↓ · U/I/O · P
+text = "P1: A/D · S Def · Clic Izq/J · Clic Der/K · Espacio/H  |  P2: ←/→ ↓ · U/I/O · P/Shift
 F1: Guía · M: Sonido · R: Ronda · Esc: Pausa"
 theme_override_font_sizes/font_size = 11
 theme_override_colors/font_color = Color(0.9, 0.86, 0.76, 0.8)
@@ -811,22 +811,22 @@ theme_override_colors/font_color = Color(0.95, 0.79, 0.36, 1)
 
 [node name="GuideBody" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox"]
 layout_mode = 2
-text = "DE PIE (TACHI-WAZA)
-A/D Mover · W/S Postura / Bogyo / Sprawl · J Agarre (atrás+J rompe)
-K Seoi-nage · L Osoto-gari · H Piernas (Double / Single Leg)
+text = "CONTROLES UNIVERSALES (P1: WASD + MOUSE O TECLADO)
+A/D: Mover · Peso en suelo · Palanca en sumisión
+S: Defender TODO (Bogyo · Sprawl · Framing · Defensa de manos)
+Clic Izq / J: Agarrar · Presión · Apretar sumisión / Pin (atrás+J rompe agarre)
+Clic Der / K: Proyectar inteligente (Seoi/Osoto) · Kaeshi · Pasar · Barrer/Escapar
+Espacio / Clic Medio / H: Piernas (de pie) · Sumisión / Pin (arriba) · Pararse (abajo)
+L (opcional): Atajo directo Osoto-gari / Sumisión (incl. Triángulo en guardia)
 
-EN SUELO (NE-WAZA)
-A/D Peso / Palanca · J Presión / Apretar · K Pasar / Barrer / Escapar
-S Framing / Defensa · L Sumisión / Pin · H Pararse
+P2 LOCAL: ←/→ · ↓ Defender · U Agarrar · I Proyectar/Pasar · O Osoto/Sum. · P/Shift Especial
 
 4 MODOS OFICIALES
 JUDO (02:00): Ippon / 2 Waza-ari, a 3 pts, Golden Score, sin piernas.
 SUB ONLY (03:00): Solo sumisión (tap-out); empate si termina el reloj.
 GRAPPLING (03:00): +2 Derribo/Sweep · +3 Pase · +4 Montada/Espalda · Sumisión.
 WRESTLING (02:00): Pin (2.2 s), Tech Fall (+10), +2 Derribo/Near Fall, +1 Escape.
-
-P2 LOCAL: ←/→ ↑/↓ · U Agarre · I Pasar/Seoi · O Osoto/Sum./Pin · P Piernas/Pararse
-ATAJOS: F1 Guía en combate · M Sonido · R Ronda · Esc Pausa / Cerrar"
+ATAJOS: F1 Guía en combate · Tab IA/2P · M Sonido · R Ronda · Esc Pausa / Cerrar"
 theme_override_font_sizes/font_size = 13
 theme_override_colors/font_color = Color(0.94, 0.9, 0.82, 0.95)
 

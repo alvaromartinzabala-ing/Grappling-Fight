@@ -160,12 +160,12 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 	var grab_dist: float = self_j.get_grab_range() - 8.0
 	if not self_j.is_gripping:
 		var shoot_prob: float = (0.04 if difficulty == 0 else (0.07 if difficulty == 1 else 0.12)) * (2.2 if is_wrestling else 1.0)
-		if self_j.leg_takedowns_allowed and dist >= 98.0 and dist <= Judoka.SHOOT_MAX_DIST - 6.0 and not opp.is_low_posture() and _attack_cooldown <= 0.0 and self_j.throw_cooldown <= 0.0 and self_j.stamina >= Judoka.SHOOT_COST and _rng.randf() < shoot_prob:
+		if self_j.leg_takedowns_allowed and dist >= 88.0 and dist <= Judoka.SHOOT_MAX_DIST - 6.0 and not opp.is_low_posture() and _attack_cooldown <= 0.0 and self_j.throw_cooldown <= 0.0 and self_j.stamina >= Judoka.SHOOT_COST and _rng.randf() < shoot_prob:
 			shoot = true
 			_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
 		elif dist > grab_dist:
 			move_x = dir_to_opp
-		elif dist < 64.0:
+		elif dist < 44.0:
 			move_x = -dir_to_opp * 0.45
 		elif _think_timer <= 0.0:
 			if opp.is_gripping and absf(self_j.kuzushi) > _grip_break_kuz and self_j.grip_break_cooldown <= 0.0:

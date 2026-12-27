@@ -25,18 +25,18 @@ const LOW_POSTURE_KUZUSHI_RESIST: float = 0.55
 
 const MAX_STAMINA: float = 100.0
 const STAMINA_REGEN: float = 22.0
-const GI_GRAB_RANGE: float = 112.0
-const GI_GRIP_REST_LEN: float = 44.0
-const GI_GRIP_BREAK_DIST: float = 175.0
+const GI_GRAB_RANGE: float = 82.0
+const GI_GRIP_REST_LEN: float = 24.0
+const GI_GRIP_BREAK_DIST: float = 104.0
 const GI_GRIP_BREAK_COOLDOWN: float = 0.55
-const NOGI_GRAB_RANGE: float = 96.0
-const NOGI_GRIP_REST_LEN: float = 38.0
-const NOGI_GRIP_BREAK_DIST: float = 148.0
+const NOGI_GRAB_RANGE: float = 70.0
+const NOGI_GRIP_REST_LEN: float = 20.0
+const NOGI_GRIP_BREAK_DIST: float = 90.0
 const NOGI_GRIP_BREAK_COOLDOWN: float = 0.42
-const GRIP_STIFFNESS: float = 22.0
-const GRIP_DAMPING: float = 6.0
+const GRIP_STIFFNESS: float = 46.0
+const GRIP_DAMPING: float = 10.5
 
-const THROW_MAX_DIST: float = 128.0
+const THROW_MAX_DIST: float = 98.0
 const TSUKURI_DURATION: float = 0.22
 const SHOOT_MAX_DIST: float = 162.0
 const SHOOT_ENTRY_DURATION: float = 0.24
@@ -111,6 +111,7 @@ var posture_input: float = 0.0
 var _grab_queued: bool = false
 var _seoi_queued: bool = false
 var _osoto_queued: bool = false
+var _smart_queued: bool = false
 var _shoot_queued: bool = false
 
 var stamina: float = MAX_STAMINA
@@ -452,10 +453,11 @@ func set_controls_enabled(enabled: bool) -> void:
 		_grab_queued = false
 		_seoi_queued = false
 		_osoto_queued = false
+		_smart_queued = false
 		_shoot_queued = false
 
 
-func set_input(move_x: float, posture_y: float, grab_just: bool, seoi_just: bool, osoto_just: bool, shoot_just: bool = false) -> void:
+func set_input(move_x: float, posture_y: float, grab_just: bool, seoi_just: bool, osoto_just: bool, shoot_just: bool = false, smart_just: bool = false) -> void:
 	if not _controls_enabled or round_ended:
 		return
 	move_input = clampf(move_x, -1.0, 1.0)
@@ -466,6 +468,8 @@ func set_input(move_x: float, posture_y: float, grab_just: bool, seoi_just: bool
 		_seoi_queued = true
 	if osoto_just:
 		_osoto_queued = true
+	if smart_just:
+		_smart_queued = true
 	if shoot_just:
 		_shoot_queued = true
 
@@ -608,15 +612,17 @@ func _process_actions() -> void:
 		_grab_queued = false
 		_seoi_queued = false
 		_osoto_queued = false
+		_smart_queued = false
 		_shoot_queued = false
 		return
 
 	var can_kaeshi: bool = opponent != null and not opponent.round_ended and not is_downed and opponent.tsukuri_timer > 0.0 and absf(kuzushi) < 0.28 and torso.global_position.distance_to(opponent.torso.global_position) <= THROW_MAX_DIST + 20.0
-	if can_kaeshi and (_grab_queued or _seoi_queued or _osoto_queued):
+	if can_kaeshi and (_grab_queued or _seoi_queued or _osoto_queued or _smart_queued):
 		var counter_tech: String = "seoi" if _seoi_queued else ("osoto" if _osoto_queued else opponent.tsukuri_technique)
 		_grab_queued = false
 		_seoi_queued = false
 		_osoto_queued = false
+		_smart_queued = false
 		_shoot_queued = false
 		_execute_kaeshi(counter_tech)
 		return
@@ -627,6 +633,10 @@ func _process_actions() -> void:
 	if _shoot_queued:
 		_shoot_queued = false
 		try_leg_takedown()
+	if _smart_queued:
+		_smart_queued = false
+		if throw_cooldown <= 0.0 and tsukuri_timer <= 0.0 and shoot_timer <= 0.0:
+			try_smart_throw()
 	if _seoi_queued:
 		_seoi_queued = false
 		if throw_cooldown <= 0.0 and tsukuri_timer <= 0.0 and shoot_timer <= 0.0:
@@ -688,7 +698,7 @@ func try_grab() -> bool:
 	var hand_pos: Vector2 = lead_arm.to_global(Vector2(0.0, 24.0))
 	var lapel_pos: Vector2 = opponent.get_lapel_world_pos()
 	var torso_dist: float = torso.global_position.distance_to(opponent.torso.global_position)
-	if hand_pos.distance_to(lapel_pos) > grab_rng and torso_dist > grab_rng + 14.0:
+	if hand_pos.distance_to(lapel_pos) > grab_rng or torso_dist > get_grip_break_dist() - 6.0:
 		return false
 	if joint_container == null:
 		return false
@@ -752,14 +762,17 @@ func _update_grip(delta: float) -> void:
 	var hand_pos: Vector2 = _get_lead_arm().to_global(Vector2(0.0, 24.0))
 	var lapel_pos: Vector2 = opponent.get_lapel_world_pos()
 	var dist: float = hand_pos.distance_to(lapel_pos)
-	if dist > get_grip_break_dist():
+	var torso_dist: float = torso.global_position.distance_to(opponent.torso.global_position)
+	var break_dist: float = get_grip_break_dist()
+	if torso_dist > break_dist or dist > break_dist:
 		release_grip(true)
+		grip_broken.emit(judoka_id)
 		return
 	var leverage: float = _get_grip_leverage()
 	var resist: float = LOW_POSTURE_KUZUSHI_RESIST if opponent.is_low_posture() else 1.0
 	var toward_me: Vector2 = (torso.global_position - opponent.torso.global_position).normalized()
 	var pull_strength: float = move_input * float(-facing)
-	var target_tension: float = clampf((dist - get_grip_rest_len()) / 90.0, 0.15, 0.55)
+	var target_tension: float = clampf((dist - get_grip_rest_len()) / 55.0, 0.15, 0.55)
 	if pull_strength > 0.2:
 		opponent.torso.apply_central_force(toward_me * 1050.0 * pull_strength * leverage)
 		opponent.kuzushi = clampf(opponent.kuzushi + 1.15 * pull_strength * leverage * resist * delta, -1.0, 1.0)
@@ -790,6 +803,16 @@ func try_seoi_nage() -> bool:
 
 func try_osoto_gari() -> bool:
 	return _start_throw("osoto", OSOTO_COST, OSOTO_COOLDOWN)
+
+
+func try_smart_throw() -> bool:
+	if opponent == null or not is_gripping:
+		return try_seoi_nage()
+	if move_input * float(-facing) > 0.2:
+		return try_seoi_nage()
+	if move_input * float(facing) > 0.2:
+		return try_osoto_gari()
+	return try_seoi_nage() if opponent.kuzushi >= 0.0 else try_osoto_gari()
 
 
 func try_leg_takedown() -> bool:

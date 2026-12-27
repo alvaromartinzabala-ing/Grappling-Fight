@@ -30,6 +30,19 @@ func _ready() -> void:
 		_playback = _player.get_stream_playback() as AudioStreamGeneratorPlayback
 
 
+func _exit_tree() -> void:
+	shutdown()
+
+
+func shutdown() -> void:
+	_voices.clear()
+	_playback = null
+	if _player != null and is_instance_valid(_player):
+		_player.stop()
+		_player.stream = null
+	_player = null
+
+
 func set_muted(val: bool) -> void:
 	muted = val
 	if _player != null:

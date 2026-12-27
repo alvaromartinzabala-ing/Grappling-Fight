@@ -99,7 +99,7 @@ func _init() -> void:
 
 
 func _run_checks() -> void:
-	for act: String in ["pause_game", "toggle_mute", "p1_shoot", "p2_shoot"]:
+	for act: String in ["pause_game", "toggle_mute", "p1_shoot", "p2_shoot", "p1_primary", "p1_secondary", "p1_special"]:
 		_assert(InputMap.has_action(act), "Missing InputMap action: %s" % act)
 	var arm_max: float = Judoka.ARM_UPPER_LEN + Judoka.ARM_LOWER_LEN - 0.5
 	_assert(is_equal_approx(Judoka._clamp_ik_target(Vector2.ZERO, Vector2(200.0, 0.0), arm_max).length(), arm_max), "IK arm clamp failed")
@@ -131,8 +131,8 @@ func _run_checks() -> void:
 	for _i in range(20):
 		await physics_frame
 
-	await _walk_until_close(main, 96.0)
-	_assert(main.p1.try_grab() and main.p1.is_gripping, "Kumikata grab failed")
+	await _walk_until_close(main, 74.0)
+	_assert(is_equal_approx(gi_grab, Judoka.GI_GRAB_RANGE) and main.p1.try_grab() and main.p1.is_gripping, "Kumikata grab failed")
 	var grip_max: float = 0.0
 	Input.action_press("p1_left")
 	Input.action_press("p1_down")
@@ -168,7 +168,7 @@ func _run_checks() -> void:
 	main.reset_round()
 	_blocked_count = 0
 	main.p1.throw_blocked.connect(_on_blocked)
-	await _walk_until_close(main, 96.0)
+	await _walk_until_close(main, 74.0)
 	_assert(main.p1.try_grab(), "R2 grab failed")
 	main.p2.kuzushi = 0.05
 	Input.action_press("p2_down")
@@ -183,7 +183,7 @@ func _run_checks() -> void:
 	main.reset_round()
 	_kaeshi_count = 0
 	main.p2.kaeshi_executed.connect(_on_kaeshi)
-	await _walk_until_close(main, 96.0)
+	await _walk_until_close(main, 74.0)
 	_assert(main.p1.try_grab(), "R3 grab failed")
 	main.p2.kuzushi = 0.0
 	_assert(main.p1.try_seoi_nage(), "R3 Seoi failed")
@@ -195,6 +195,25 @@ func _run_checks() -> void:
 	for _i in range(20):
 		await physics_frame
 	_assert(_kaeshi_count >= 1, "Kaeshi check failed")
+
+	# Short grip break & Smart Throw checks (GI)
+	main.reset_round()
+	await _walk_until_close(main, 74.0)
+	_assert(main.p1.try_grab() and main.p1.is_gripping, "SmartThrow grab failed")
+	main.p2.kuzushi = 0.45
+	_assert(main.p1.try_smart_throw() and main.p1.tsukuri_technique == "seoi", "Smart Throw did not pick seoi on forward kuzushi")
+	main.p1.tsukuri_timer = 0.0
+	main.p1.tsukuri_technique = ""
+	main.p1.throw_cooldown = 0.0
+	main.p1.stamina = 100.0
+	main.p2.kuzushi = -0.45
+	_assert(main.p1.try_smart_throw() and main.p1.tsukuri_technique == "osoto", "Smart Throw did not pick osoto on backward kuzushi")
+	main.p1.tsukuri_timer = 0.0
+	main.p1.tsukuri_technique = ""
+	PhysicsServer2D.body_set_state(main.p2.torso.get_rid(), PhysicsServer2D.BODY_STATE_TRANSFORM, Transform2D(0.0, main.p1.torso.global_position + Vector2(140.0, 0.0)))
+	for _i in range(3):
+		await physics_frame
+	_assert(not main.p1.is_gripping and main.joints_root.get_child_count() == 0, "Short grip did not break beyond break_dist")
 
 	main.reset_round()
 	main.p2.stun_timer = 0.65
@@ -590,8 +609,38 @@ func _run_checks() -> void:
 	main.return_to_title()
 	_assert(main.p1_points == 0 and main.p2_points == 0 and main._shake_power == 0.0 and main._p1_out_timer == 0.0, "return_to_title leaked state")
 
+	# (10) Unified Special button (p1_special): standing shoot, ground sub, ground stand-up
+	main.start_match(false, 1, "grappling", "nogi")
+	await _walk_until_close(main, 145.0)
+	Input.action_press("p1_special")
+	await physics_frame
+	await physics_frame
+	Input.action_release("p1_special")
+	_assert(main.p1.shoot_timer > 0.0, "p1_special did not trigger standing leg takedown")
+
+	gc = main.ground_ctrl
+	main._enter_ground_combat(1, 0.0)
+	gc.position_id = GroundController.POS_MOUNT
+	gc.control_progress = 0.55
+	gc.p1_stamina = 100.0
+	Input.action_press("p1_special")
+	await physics_frame
+	await physics_frame
+	Input.action_release("p1_special")
+	_assert(gc.sub_active, "p1_special did not initiate submission from top advantage")
+
+	main._enter_ground_combat(2, 0.0)
+	gc.position_id = GroundController.POS_CLOSED_GUARD
+	gc.control_progress = -0.30
+	gc.p1_stamina = 100.0
+	Input.action_press("p1_special")
+	await physics_frame
+	await physics_frame
+	Input.action_release("p1_special")
+	_assert(not gc.active and main.joints_root.get_child_count() == 0, "p1_special did not stand up from bottom closed_guard")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 AUDIT_OK=1 PIN_HOLD_L=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 AUDIT_OK=1 PIN_HOLD_L=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, max_step_jump, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 

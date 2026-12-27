@@ -104,6 +104,7 @@ var match_state: String = "title"
 var ruleset_mode: String = "judo"
 var attire_mode: String = "gi"
 var vs_ai: bool = true
+var p1_mouse_enabled: bool = true
 var ai_difficulty: int = 1
 var target_points: int = 3
 var golden_score: bool = false
@@ -145,6 +146,10 @@ var _shake_power: float = 0.0
 var _ippon_focus_active: bool = false
 var _ippon_focus_pos: Vector2 = Vector2.ZERO
 var _last_technique_name: String = ""
+var _input_grace_timer: float = 0.0
+var _quitting: bool = false
+var _quit_remaining: float = 0.0
+var _quit_frames: int = 0
 var _last_usec: int = 0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
@@ -188,6 +193,7 @@ static func _format_clock(seconds: float) -> String:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().auto_accept_quit = false
 	_rng.randomize()
 	_last_usec = Time.get_ticks_usec()
 	_init_button_styles()
@@ -214,9 +220,33 @@ func _wire_ground_signals() -> void:
 	ground_ctrl.stalling_mate.connect(_on_ground_stalling_mate)
 
 
-func _exit_tree() -> void:
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		request_quit()
+
+
+func request_quit() -> void:
+	if _quitting:
+		return
+	_quitting = true
+	_quit_remaining = 0.14
+	_quit_frames = 6
 	get_tree().paused = false
 	Engine.time_scale = 1.0
+	if sound_fx != null and is_instance_valid(sound_fx):
+		sound_fx.shutdown()
+
+
+func _exit_tree() -> void:
+	var tree: SceneTree = get_tree()
+	if tree != null:
+		tree.paused = false
+		tree.auto_accept_quit = true
+	Engine.time_scale = 1.0
+	if sound_fx != null and is_instance_valid(sound_fx):
+		sound_fx.shutdown()
+	_style_selected = null
+	_style_normal = null
 
 
 func _init_button_styles() -> void:
@@ -318,7 +348,7 @@ func _on_resume_pressed() -> void:
 
 
 func _on_quit_pressed() -> void:
-	get_tree().quit()
+	request_quit()
 
 
 func _refresh_title_buttons() -> void:
@@ -381,6 +411,7 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 	_reset_stats()
 
 	match_state = "playing"
+	_input_grace_timer = 0.14
 	title_overlay.visible = false
 	pause_overlay.visible = false
 	over_overlay.visible = false
@@ -463,6 +494,7 @@ func set_paused(paused: bool) -> void:
 			Engine.time_scale = 1.0
 		_saved_time_scale = 1.0
 		match_state = "playing"
+		_input_grace_timer = 0.14
 		guide_overlay.visible = false
 		pause_overlay.visible = false
 		_update_hud()
@@ -579,7 +611,7 @@ func _destroy_judokas() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_echo():
+	if _quitting or event.is_echo():
 		return
 	if event.is_action_pressed("toggle_mute"):
 		_on_toggle_mute()
@@ -617,6 +649,13 @@ func _process(_delta: float) -> void:
 	var real_dt: float = clampf(float(now_us - _last_usec) / 1000000.0, 0.0, 0.1)
 	_last_usec = now_us
 
+	if _quitting:
+		_quit_remaining -= real_dt
+		_quit_frames -= 1
+		if _quit_remaining <= 0.0 and _quit_frames <= 0:
+			get_tree().quit()
+		return
+
 	if match_state == "playing" or _match_over_overlay_pending:
 		if _hitstop_remaining > 0.0:
 			_hitstop_remaining -= real_dt
@@ -638,6 +677,8 @@ func _process(_delta: float) -> void:
 			flush_match_over_overlay()
 
 	if match_state == "playing":
+		if _input_grace_timer > 0.0:
+			_input_grace_timer = maxf(0.0, _input_grace_timer - real_dt)
 		if round_active:
 			_tick_clock(real_dt)
 
@@ -695,6 +736,31 @@ func _on_clock_expired() -> void:
 		_update_hud()
 
 
+func _mouse_blocked_by_grace() -> bool:
+	return _input_grace_timer > 0.0 and (
+		Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or
+		Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or
+		Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE) or
+		Input.is_mouse_button_pressed(MOUSE_BUTTON_XBUTTON1)
+	)
+
+
+func _p1_just_pressed(uni_action: String, kb_action: String) -> bool:
+	if Input.is_action_just_pressed(kb_action):
+		return true
+	if p1_mouse_enabled and not _mouse_blocked_by_grace():
+		return Input.is_action_just_pressed(uni_action)
+	return false
+
+
+func _p1_pressed(uni_action: String, kb_action: String) -> bool:
+	if Input.is_action_pressed(kb_action):
+		return true
+	if p1_mouse_enabled and not _mouse_blocked_by_grace():
+		return Input.is_action_pressed(uni_action)
+	return false
+
+
 func _physics_process(delta: float) -> void:
 	if get_tree().paused or match_state != "playing":
 		return
@@ -710,10 +776,11 @@ func _physics_process(delta: float) -> void:
 			p1.set_input(
 				p1_x,
 				p1_y,
-				Input.is_action_just_pressed("p1_grab"),
-				Input.is_action_just_pressed("p1_seoi"),
+				_p1_just_pressed("p1_primary", "p1_grab"),
+				false,
 				Input.is_action_just_pressed("p1_osoto"),
-				Input.is_action_just_pressed("p1_shoot")
+				_p1_just_pressed("p1_special", "p1_shoot"),
+				_p1_just_pressed("p1_secondary", "p1_seoi")
 			)
 
 			if vs_ai:
@@ -725,30 +792,61 @@ func _physics_process(delta: float) -> void:
 					p2_x,
 					p2_y,
 					Input.is_action_just_pressed("p2_grab"),
-					Input.is_action_just_pressed("p2_seoi"),
+					false,
 					Input.is_action_just_pressed("p2_osoto"),
-					Input.is_action_just_pressed("p2_shoot")
+					Input.is_action_just_pressed("p2_shoot"),
+					Input.is_action_just_pressed("p2_seoi")
 				)
 
 			_check_out_of_bounds(delta)
 
 
 func _process_ground_physics(delta: float) -> void:
-	var hold_sub_or_pin: bool = ground_ctrl.sub_active or ground_ctrl.pin_enabled
-	var p1_sub_in: bool = Input.is_action_pressed("p1_osoto") if hold_sub_or_pin else Input.is_action_just_pressed("p1_osoto")
+	var p1_spec_just: bool = _p1_just_pressed("p1_special", "p1_shoot")
+	var p1_spec_held: bool = _p1_pressed("p1_special", "p1_shoot")
+	var p1_osoto_just: bool = Input.is_action_just_pressed("p1_osoto")
+	var p1_osoto_held: bool = Input.is_action_pressed("p1_osoto")
+	var p1_sub_in: bool = false
+	var p1_stand_in: bool = false
+	if ground_ctrl.sub_active:
+		p1_sub_in = p1_osoto_held or p1_spec_held
+	elif ground_ctrl.top_id == 1:
+		p1_sub_in = (p1_osoto_held or p1_spec_held) if ground_ctrl.pin_enabled else (p1_osoto_just or p1_spec_just)
+	else:
+		if ground_ctrl.can_stand_up(1):
+			p1_stand_in = p1_spec_just
+			p1_sub_in = p1_osoto_just
+		else:
+			p1_sub_in = p1_osoto_just or p1_spec_just
+
 	ground_ctrl.set_player_input(
 		1,
 		Input.get_axis("p1_left", "p1_right"),
 		Input.get_axis("p1_up", "p1_down"),
-		Input.is_action_pressed("p1_grab"),
-		Input.is_action_just_pressed("p1_seoi"),
+		_p1_pressed("p1_primary", "p1_grab"),
+		_p1_just_pressed("p1_secondary", "p1_seoi"),
 		p1_sub_in,
-		Input.is_action_just_pressed("p1_shoot")
+		p1_stand_in
 	)
 	if vs_ai:
 		ai.update_ground_controls(2, ground_ctrl, delta)
 	else:
-		var p2_sub_in: bool = Input.is_action_pressed("p2_osoto") if hold_sub_or_pin else Input.is_action_just_pressed("p2_osoto")
+		var p2_spec_just: bool = Input.is_action_just_pressed("p2_shoot")
+		var p2_spec_held: bool = Input.is_action_pressed("p2_shoot")
+		var p2_osoto_just: bool = Input.is_action_just_pressed("p2_osoto")
+		var p2_osoto_held: bool = Input.is_action_pressed("p2_osoto")
+		var p2_sub_in: bool = false
+		var p2_stand_in: bool = false
+		if ground_ctrl.sub_active:
+			p2_sub_in = p2_osoto_held or p2_spec_held
+		elif ground_ctrl.top_id == 2:
+			p2_sub_in = (p2_osoto_held or p2_spec_held) if ground_ctrl.pin_enabled else (p2_osoto_just or p2_spec_just)
+		else:
+			if ground_ctrl.can_stand_up(2):
+				p2_stand_in = p2_spec_just
+				p2_sub_in = p2_osoto_just
+			else:
+				p2_sub_in = p2_osoto_just or p2_spec_just
 		ground_ctrl.set_player_input(
 			2,
 			Input.get_axis("p2_left", "p2_right"),
@@ -756,7 +854,7 @@ func _process_ground_physics(delta: float) -> void:
 			Input.is_action_pressed("p2_grab"),
 			Input.is_action_just_pressed("p2_seoi"),
 			p2_sub_in,
-			Input.is_action_just_pressed("p2_shoot")
+			p2_stand_in
 		)
 	ground_ctrl.step(delta)
 
@@ -2100,17 +2198,16 @@ func _draw_vfx() -> void:
 func _draw_grip_link(attacker: Judoka, defender: Judoka) -> void:
 	if not attacker.is_gripping:
 		return
-	var a: Vector2 = attacker._get_lead_arm().to_global(Vector2(0.0, 16.0))
-	var b: Vector2 = defender.get_lapel_world_pos()
+	var contact: Vector2 = defender.get_lapel_world_pos()
 	var tension: float = clampf(attacker.grip_tension, 0.0, 1.0)
 	var base_col: Color = Color("e3b84f") if attacker.judoka_id == 1 else Color("77b5f0")
 	var hot_col: Color = Color("d95b3c")
 	var tension_col: Color = base_col.lerp(hot_col, maxf(0.0, (tension - 0.35) / 0.65))
-	var lw: float = lerpf(2.2, 4.2, tension)
-	grip_overlay.draw_line(a, b, Color(0.12, 0.09, 0.07, 0.45), lw + 2.4)
-	grip_overlay.draw_line(a, b, tension_col, lw)
-	grip_overlay.draw_circle(b, 5.2 + tension * 1.4, tension_col)
-	grip_overlay.draw_arc(b, 5.2 + tension * 1.4, 0.0, TAU, 12, Color("29211a"), 1.5)
+	var r: float = 5.6 + tension * 0.9
+	if tension > 0.25:
+		grip_overlay.draw_circle(contact, r + 3.2, Color(tension_col.r, tension_col.g, tension_col.b, 0.22 + tension * 0.24))
+	grip_overlay.draw_circle(contact, r, tension_col)
+	grip_overlay.draw_arc(contact, r, 0.0, TAU, 16, Color("29211a"), 1.5)
 
 
 func _draw_tsukuri_ring(j: Judoka) -> void:
