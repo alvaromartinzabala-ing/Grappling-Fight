@@ -22,6 +22,7 @@ const POS_BACK_CONTROL: String = "back_control"
 const SUB_RNC: String = "rear_naked_choke"
 const SUB_COLLAR: String = "collar_choke"
 const SUB_ARMBAR: String = "armbar"
+const SUB_KIMURA: String = "kimura"
 const SUB_GUILLOTINE: String = "guillotine"
 const SUB_TRIANGLE: String = "triangle"
 
@@ -83,6 +84,9 @@ var sub_sweet_pos: float = 0.0
 var sub_attacker_cursor: float = 0.0
 var sub_defender_cursor: float = 0.0
 var sub_escape_flash: float = 0.0
+var weight_vector_x: float = 0.0
+var weight_magnitude: float = 0.0
+var weight_origin: Vector2 = Vector2.ZERO
 var _sub_sweet_phase: float = 0.0
 var _sub_escape_cd: float = 0.0
 var _sub_inputs: Dictionary = {}
@@ -109,9 +113,10 @@ static func get_position_rank(pos_id: String) -> int:
 
 static func get_submission_label(sid: String) -> String:
 	match sid:
-		SUB_RNC: return "MATALEÓN"
-		SUB_COLLAR: return "COLLAR CHOKE"
+		SUB_RNC: return "RNC"
+		SUB_COLLAR: return "SOLAPA"
 		SUB_ARMBAR: return "ARMBAR"
+		SUB_KIMURA: return "KIMURA"
 		SUB_GUILLOTINE: return "GUILLOTINA"
 		SUB_TRIANGLE: return "TRIÁNGULO"
 		_: return "SUMISIÓN"
@@ -125,7 +130,7 @@ static func select_submission(pos_id: String, attire: String, from_bottom: bool 
 		POS_BACK_CONTROL:
 			return SUB_COLLAR if is_gi else SUB_RNC
 		POS_SIDE_CONTROL:
-			return SUB_COLLAR if is_gi else SUB_ARMBAR
+			return SUB_COLLAR if is_gi else SUB_KIMURA
 		POS_MOUNT:
 			return SUB_ARMBAR
 		_:
@@ -173,6 +178,9 @@ func reset() -> void:
 	sub_attacker_cursor = 0.0
 	sub_defender_cursor = 0.0
 	sub_escape_flash = 0.0
+	weight_vector_x = 0.0
+	weight_magnitude = 0.0
+	weight_origin = Vector2.ZERO
 	_sub_sweet_phase = 0.0
 	_sub_escape_cd = 0.0
 	_clear_sub_inputs()
@@ -534,6 +542,9 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		var dir: Vector2 = to_att / maxf(d, 0.001)
 		def_j.torso.apply_central_force(dir * 1350.0)
 		att_j.torso.apply_central_force(-dir * 650.0)
+	if sub_id == SUB_ARMBAR or sub_id == SUB_KIMURA:
+		var arm_dir: Vector2 = (att_j.torso.global_position - def_j.get_joint_target_pos(sub_id)).normalized()
+		def_j._get_lead_arm().apply_central_force(arm_dir * (380.0 + sub_progress * 420.0))
 
 	var is_collar: bool = sub_id == SUB_COLLAR and attire_mode == "gi"
 	_sub_sweet_phase += delta * (1.42 if is_collar else 1.65)
@@ -616,7 +627,22 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 		if sub_active:
 			j.sub_locked_as_attacker = j.judoka_id == sub_attacker_id
 			j.sub_locked_as_defender = j.judoka_id == sub_defender_id
-			j.ground_sub_target_pos = opp.torso.global_position
+			j.ground_sub_target_pos = opp.get_joint_target_pos(sub_id) if j.sub_locked_as_attacker else j.get_joint_target_pos(sub_id)
 		else:
 			j.sub_locked_as_attacker = false
 			j.sub_locked_as_defender = false
+
+	# Real mat weight vector whenever a fighter holds top control (or active Pin)
+	var has_ctrl_top: bool = active and top_id != 0 and (current_pos == POS_GUARD or current_pos == POS_SIDE_CONTROL or current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or pin_active)
+	if has_ctrl_top:
+		var top_j: Judoka = p1 if top_id == 1 else p2
+		var bot_j: Judoka = p2 if top_id == 1 else p1
+		var dx_w: float = (top_j.get_torso_center().x - bot_j.get_torso_center().x) + top_j.move_input * 18.0 + top_j.torso.linear_velocity.x * 0.08
+		weight_vector_x = clampf(dx_w / 46.0, -1.0, 1.0)
+		var d_w: float = top_j.get_torso_center().distance_to(bot_j.get_torso_center())
+		var raw_mag: float = clampf(1.0 - maxf(0.0, d_w - 20.0) / 105.0, 0.18, 1.0)
+		weight_magnitude = clampf(raw_mag * (1.0 if top_j.sprawling_active or pin_active else 0.78), 0.18, 1.0)
+		weight_origin = Vector2(bot_j.get_torso_center().x, 6.0)
+	else:
+		weight_vector_x = move_toward(weight_vector_x, 0.0, 0.12)
+		weight_magnitude = 0.0

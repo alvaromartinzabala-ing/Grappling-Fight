@@ -37,6 +37,9 @@ const NOGI_GRIP_BREAK_DIST: float = 90.0
 const NOGI_GRIP_BREAK_COOLDOWN: float = 0.42
 const GRIP_STIFFNESS: float = 46.0
 const GRIP_DAMPING: float = 10.5
+const SECONDARY_GRIP_STIFFNESS: float = 34.0
+const SECONDARY_GRIP_DAMPING: float = 9.0
+const SWEAT_STAMINA_THRESHOLD: float = 35.0
 
 const THROW_MAX_DIST: float = 98.0
 const TSUKURI_DURATION: float = 0.22
@@ -164,11 +167,14 @@ var last_torso_vel: Vector2 = Vector2.ZERO
 var last_head_vel: Vector2 = Vector2.ZERO
 
 var is_gripping: bool = false
+var is_secondary_gripping: bool = false
+var secondary_grip_tension: float = 0.0
 var is_downed: bool = false
 var round_ended: bool = false
 var is_winner: bool = false
 var ambient_idle: bool = false
 var _grip_joint: DampedSpringJoint2D
+var _secondary_grip_joint: DampedSpringJoint2D
 var _controls_enabled: bool = true
 
 var _gi_main: Color = Color("f5f2ea")
@@ -564,6 +570,26 @@ func get_lapel_world_pos() -> Vector2:
 	return torso.to_global(Vector2(float(facing) * 14.0, -16.0))
 
 
+func get_secondary_target_world_pos() -> Vector2:
+	if in_ground_exchange:
+		return torso.to_global(Vector2(-float(facing) * 6.0, 14.0))
+	return _get_lead_arm().to_global(Vector2(0.0, 12.0))
+
+
+func get_joint_target_pos(sub_id: String) -> Vector2:
+	if sub_id == "armbar" or sub_id == "kimura":
+		return _get_lead_arm().to_global(Vector2(0.0, 2.0))
+	return head.to_global(Vector2(0.0, 12.0))
+
+
+func get_active_grip_count() -> int:
+	return (1 if is_gripping else 0) + (1 if is_secondary_gripping else 0)
+
+
+func is_sweaty_slip() -> bool:
+	return attire_mode == "nogi" and stamina < SWEAT_STAMINA_THRESHOLD
+
+
 func get_center_world_pos() -> Vector2:
 	return torso.global_position
 
@@ -771,7 +797,11 @@ func _execute_kaeshi(counter_tech: String) -> void:
 
 func _handle_grab_action() -> void:
 	if is_gripping:
-		release_grip(true)
+		if move_input * float(-facing) > 0.2 or is_secondary_gripping:
+			release_grip(true)
+			return
+		if not try_secondary_grab():
+			release_grip(true)
 		return
 	if opponent != null and opponent.is_gripping and move_input * float(-facing) > 0.2:
 		try_grip_break()
@@ -829,7 +859,55 @@ func try_grab() -> bool:
 	return true
 
 
+func try_secondary_grab() -> bool:
+	if opponent == null or opponent.round_ended or not is_gripping or is_secondary_gripping or stun_timer > 0.0 or round_ended:
+		return false
+	var trail_arm: RigidBody2D = _get_trail_arm()
+	var grab_rng: float = get_grab_range() + (18.0 if in_ground_exchange else 12.0)
+	var rest_len: float = get_grip_rest_len() + 6.0
+	var hand_pos: Vector2 = trail_arm.to_global(Vector2(0.0, 24.0))
+	var target_pos: Vector2 = opponent.get_secondary_target_world_pos()
+	var torso_dist: float = torso.global_position.distance_to(opponent.torso.global_position)
+	if hand_pos.distance_to(target_pos) > grab_rng or torso_dist > get_grip_break_dist() + (GROUND_GRIP_BREAK_BONUS if in_ground_exchange else 4.0):
+		return false
+	if joint_container == null:
+		return false
+	var joint := DampedSpringJoint2D.new()
+	joint.name = "SecondaryGripJoint_%d" % judoka_id
+	joint.position = hand_pos
+	var dir_vec: Vector2 = target_pos - hand_pos
+	if dir_vec.length_squared() < 1.0:
+		dir_vec = Vector2(float(facing), 0.0)
+	joint.rotation = dir_vec.angle() - PI * 0.5
+	joint.length = clampf(dir_vec.length(), rest_len, grab_rng)
+	joint.rest_length = rest_len
+	joint.stiffness = SECONDARY_GRIP_STIFFNESS * (0.65 if is_sweaty_slip() else 1.0)
+	joint.damping = SECONDARY_GRIP_DAMPING * (0.78 if is_sweaty_slip() else 1.0)
+	joint.disable_collision = true
+	joint_container.add_child(joint)
+	joint.node_a = trail_arm.get_path()
+	joint.node_b = (opponent.torso if in_ground_exchange else opponent._get_lead_arm()).get_path()
+	_secondary_grip_joint = joint
+	is_secondary_gripping = true
+	secondary_grip_tension = 0.25
+	return true
+
+
+func release_secondary_grip() -> void:
+	if _secondary_grip_joint != null and is_instance_valid(_secondary_grip_joint):
+		_secondary_grip_joint.node_a = NodePath()
+		_secondary_grip_joint.node_b = NodePath()
+		var p: Node = _secondary_grip_joint.get_parent()
+		if p != null:
+			p.remove_child(_secondary_grip_joint)
+		_secondary_grip_joint.queue_free()
+	_secondary_grip_joint = null
+	secondary_grip_tension = 0.0
+	is_secondary_gripping = false
+
+
 func release_grip(emit_evt: bool = true) -> void:
+	release_secondary_grip()
 	if _grip_joint != null and is_instance_valid(_grip_joint):
 		_grip_joint.node_a = NodePath()
 		_grip_joint.node_b = NodePath()
@@ -875,8 +953,37 @@ func _update_grip(delta: float) -> void:
 		return
 	if in_ground_exchange:
 		grip_tension = lerpf(grip_tension, clampf((dist - get_grip_rest_len()) / 60.0, 0.22, 0.72), minf(1.0, delta * 8.0))
+		if is_secondary_gripping:
+			if _secondary_grip_joint == null or not is_instance_valid(_secondary_grip_joint):
+				release_secondary_grip()
+			else:
+				var sg_d: float = _get_trail_arm().to_global(Vector2(0.0, 24.0)).distance_to(opponent.get_secondary_target_world_pos())
+				var sg_brk: float = break_dist + 10.0 - (12.0 if is_sweaty_slip() else 0.0)
+				if sg_d > sg_brk or torso_dist > sg_brk:
+					release_secondary_grip()
+				else:
+					_secondary_grip_joint.stiffness = SECONDARY_GRIP_STIFFNESS * (0.65 if is_sweaty_slip() else 1.0)
+					secondary_grip_tension = lerpf(secondary_grip_tension, clampf((sg_d - get_grip_rest_len()) / 56.0, 0.20, 0.80), minf(1.0, delta * 8.0))
 		return
 	var leverage: float = _get_grip_leverage()
+	if is_secondary_gripping:
+		leverage = clampf(leverage + (0.14 if not is_sweaty_slip() else 0.06), 0.62, 1.62)
+	if is_secondary_gripping:
+		if _secondary_grip_joint == null or not is_instance_valid(_secondary_grip_joint) or opponent == null or round_ended:
+			release_secondary_grip()
+		else:
+			var sec_hand: Vector2 = _get_trail_arm().to_global(Vector2(0.0, 24.0))
+			var sec_tgt: Vector2 = opponent.get_secondary_target_world_pos()
+			var sec_dist: float = sec_hand.distance_to(sec_tgt)
+			var sec_break: float = break_dist + 8.0 - (12.0 if is_sweaty_slip() else 0.0)
+			if sec_dist > sec_break or torso_dist > sec_break:
+				release_secondary_grip()
+			else:
+				_secondary_grip_joint.stiffness = SECONDARY_GRIP_STIFFNESS * (0.65 if is_sweaty_slip() else 1.0)
+				_secondary_grip_joint.damping = SECONDARY_GRIP_DAMPING * (0.78 if is_sweaty_slip() else 1.0)
+				secondary_grip_tension = lerpf(secondary_grip_tension, clampf((sec_dist - get_grip_rest_len()) / 52.0, 0.18, 0.88), minf(1.0, delta * 9.0))
+	else:
+		secondary_grip_tension = move_toward(secondary_grip_tension, 0.0, delta * 4.0)
 	var resist: float = LOW_POSTURE_KUZUSHI_RESIST if opponent.is_low_posture() else 1.0
 	var toward_me: Vector2 = (torso.global_position - opponent.torso.global_position).normalized()
 	var pull_strength: float = move_input * float(-facing)
@@ -1211,8 +1318,8 @@ func _apply_ground_pd(delta: float) -> void:
 		if stamina > 4.0:
 			stamina = maxf(0.0, stamina - 5.0 * delta)
 	else:
-		torso.linear_damp = 2.6
-		torso.angular_damp = 4.6
+		torso.linear_damp = 1.85 if is_sweaty_slip() else 2.6
+		torso.angular_damp = 4.0 if is_sweaty_slip() else 4.6
 	head.angular_damp = 6.0
 	front_arm.angular_damp = 4.8
 	back_arm.angular_damp = 4.8
@@ -1717,8 +1824,10 @@ func _draw_arm(body: RigidBody2D) -> void:
 	var shoulder := Vector2(0.0, -22.0)
 
 	var hand := Vector2(f * 5.0, 22.0)
-	if is_lead and is_gripping and opponent != null:
+	if is_lead and is_gripping:
 		hand = body.to_local(opponent.get_lapel_world_pos())
+	elif not is_lead and is_secondary_gripping and opponent != null:
+		hand = body.to_local(opponent.get_secondary_target_world_pos())
 	elif (sub_locked_as_attacker or sub_locked_as_defender) and opponent != null:
 		hand = body.to_local(ground_sub_target_pos)
 	elif framing_active and opponent != null:
@@ -1760,5 +1869,7 @@ func _draw_arm(body: RigidBody2D) -> void:
 	vis.draw_arc(hand, 6.8, 0.0, TAU, 16, _skin_shade.darkened(0.28), 1.4)
 	if is_lead and is_gripping:
 		vis.draw_arc(hand, 8.4, 0.0, TAU, 16, Color("e3b24c"), 2.0)
+	elif not is_lead and is_secondary_gripping:
+		vis.draw_arc(hand, 7.6, 0.0, TAU, 16, Color("5ad1eb") if is_sweaty_slip() else Color("e3b24c"), 1.8)
 	if grip_break_flash > 0.0 and is_lead:
 		vis.draw_arc(hand, 13.5, 0.0, TAU, 16, Color("e06a4a", grip_break_flash * 3.0), 2.6)

@@ -243,6 +243,7 @@ var _ambient_time: float = 0.0
 var _last_dock_sig: String = ""
 var _last_dock_labels: Array[String] = []
 var _capture_ground_2d: bool = false
+var _capture_pilar2: bool = false
 var _capture_frame: int = 0
 var _capture_phase: int = 0
 var _capture_dir: String = "/tmp/gf_ground_2d"
@@ -305,8 +306,14 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-ground-2d" in uargs:
+	if "--capture-pilar2" in uargs:
+		_capture_pilar2 = true
+		_capture_dir = "/tmp/gf_pilar2"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_start_capture_pilar2()
+	elif "--capture-ground-2d" in uargs:
 		_capture_ground_2d = true
+		_capture_dir = "/tmp/gf_ground_2d"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
 		_start_capture_ground_2d()
 
@@ -1493,7 +1500,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_ground_2d:
+	if _capture_pilar2:
+		_step_capture_pilar2(real_dt)
+	elif _capture_ground_2d:
 		_step_capture_ground_2d(real_dt)
 
 
@@ -1562,6 +1571,10 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if round_active:
+		if _capture_pilar2:
+			_apply_capture_pilar2_inputs()
+			ground_judge.step(delta, p1, p2)
+			return
 		if _capture_ground_2d:
 			_apply_capture_inputs()
 			ground_judge.step(delta, p1, p2)
@@ -1974,12 +1987,11 @@ func _on_ground_escape(escaper_id: int) -> void:
 		award_grappling_points(escaper_id, PTS_ESCAPE, "Escape", true)
 
 
-func _on_submission_window(_attacker_id: int, _defender_id: int, sub_id: String) -> void:
+func _on_submission_window(_attacker_id: int, _defender_id: int, _sub_id: String) -> void:
 	if match_state != "playing":
 		return
 	sound_fx.play_entry()
 	_shake_power = maxf(_shake_power, 4.5)
-	_spawn_callout(Vector2(ground_judge.origin_x, -108.0), GroundJudge.get_submission_label(sub_id), Color("f5b942"))
 
 
 func _on_submission_completed(attacker_id: int, _defender_id: int, sub_id: String) -> void:
@@ -2661,6 +2673,7 @@ func _draw_dojo() -> void:
 		_draw_shadow(p1)
 	if p2 != null:
 		_draw_shadow(p2)
+	_draw_weight_vector()
 
 
 func _draw_shadow(j: Judoka) -> void:
@@ -2716,9 +2729,65 @@ func _draw_ground_telemetry() -> void:
 	if ground_judge.sub_escape_flash > 0.0:
 		grip_overlay.draw_arc(Vector2(ox, -40.0), 52.0, 0.0, TAU, 24, Color("5ad1eb", ground_judge.sub_escape_flash * 2.2), 3.8)
 	if ground_judge.sub_active:
-		var bar_x: float = (p1.torso.global_position.x + p2.torso.global_position.x) * 0.5
-		var bar_y: float = minf(p1.torso.global_position.y, p2.torso.global_position.y) - 82.0
-		_draw_submission_bar(bar_x, bar_y)
+		var def_j: Judoka = p2 if ground_judge.sub_attacker_id == 1 else p1
+		var target_pt: Vector2 = def_j.get_joint_target_pos(ground_judge.sub_id)
+		_draw_diegetic_submission_arc(target_pt)
+
+
+func _draw_weight_vector() -> void:
+	if not ground_judge.active or ground_judge.weight_magnitude <= 0.05:
+		return
+	var ox: float = ground_judge.weight_origin.x
+	var shift_x: float = ground_judge.weight_vector_x * 26.0
+	var mag: float = clampf(ground_judge.weight_magnitude, 0.0, 1.0)
+	var sh_pts := PackedVector2Array()
+	var rx: float = lerpf(36.0, 62.0, mag)
+	var ry: float = lerpf(6.0, 9.5, mag)
+	for i in range(18):
+		var a: float = TAU * float(i) / 18.0
+		sh_pts.append(Vector2(ox + shift_x + cos(a) * rx, 6.0 + sin(a) * ry))
+	backdrop.draw_colored_polygon(sh_pts, Color(0.08, 0.06, 0.04, 0.24 + mag * 0.24))
+
+	var dir_s: float = signf(ground_judge.weight_vector_x)
+	if absf(ground_judge.weight_vector_x) < 0.08:
+		return
+	var arrow_len: float = lerpf(18.0, 48.0, mag)
+	var p0 := Vector2(ox, 16.0)
+	var p1_pt := Vector2(ox + dir_s * arrow_len, 16.0)
+	var arrow_col := Color("F5C556", 0.36 + mag * 0.32)
+	backdrop.draw_line(p0, p1_pt, arrow_col, 3.0)
+	backdrop.draw_line(p1_pt, p1_pt + Vector2(-dir_s * 8.0, -5.0), arrow_col, 2.5)
+	backdrop.draw_line(p1_pt, p1_pt + Vector2(-dir_s * 8.0, 5.0), arrow_col, 2.5)
+
+
+func _draw_diegetic_submission_arc(joint_pos: Vector2) -> void:
+	var r: float = 28.0
+	var prog: float = clampf(ground_judge.sub_progress, 0.0, 1.0)
+	var fill_col: Color = Color("F5C556").lerp(Color("E04636"), prog)
+	grip_overlay.draw_arc(joint_pos, r, 0.0, TAU, 28, Color(0.08, 0.06, 0.04, 0.65), 6.5)
+	grip_overlay.draw_arc(joint_pos, r, -PI * 0.5, -PI * 0.5 + TAU * maxf(0.02, prog), 28, fill_col, 4.2)
+
+	# Upper sweet-spot leverage wedge + attacker/defender ticks on the arc
+	var a_min: float = -PI * 0.88
+	var a_max: float = -PI * 0.12
+	var sweet_a: float = lerpf(a_min, a_max, ground_judge.sub_sweet_pos * 0.5 + 0.5)
+	var aligned: bool = absf(ground_judge.sub_attacker_cursor - ground_judge.sub_sweet_pos) < 0.24
+	grip_overlay.draw_arc(joint_pos, r + 7.5, sweet_a - 0.18, sweet_a + 0.18, 12, Color("FFE482", 0.95) if aligned else Color("D9A94E", 0.72), 3.2)
+
+	var att_a: float = lerpf(a_min, a_max, ground_judge.sub_attacker_cursor * 0.5 + 0.5)
+	var att_col: Color = Color("F2E8D0") if ground_judge.sub_attacker_id == 1 else Color("5996F0")
+	grip_overlay.draw_line(joint_pos + Vector2.from_angle(att_a) * (r + 3.0), joint_pos + Vector2.from_angle(att_a) * (r + 12.5), att_col, 3.0)
+
+	var def_a: float = lerpf(a_min, a_max, ground_judge.sub_defender_cursor * 0.5 + 0.5)
+	grip_overlay.draw_line(joint_pos + Vector2.from_angle(def_a) * (r + 3.5), joint_pos + Vector2.from_angle(def_a) * (r + 11.0), Color("72C79A"), 2.4)
+
+	var lbl: String = GroundJudge.get_submission_label(ground_judge.sub_id)
+	var font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
+	var sz: Vector2 = font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+	var clear_y: float = minf(joint_pos.y - r - 14.0, minf(p1.head.global_position.y, p2.head.global_position.y) - 24.0)
+	var txt_pos := Vector2(joint_pos.x - sz.x * 0.5, clear_y)
+	grip_overlay.draw_string_outline(font, txt_pos, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 3, Color(0.08, 0.06, 0.04, 0.92))
+	grip_overlay.draw_string(font, txt_pos, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, fill_col.lightened(0.22))
 
 
 func _draw_defend_badge(pos: Vector2) -> void:
@@ -2738,34 +2807,101 @@ func _draw_defend_badge(pos: Vector2) -> void:
 	grip_overlay.draw_string(font, pos + Vector2(-sz.x * 0.5, 5.0), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("F2E8D0", pulse))
 
 
-func _draw_submission_bar(ox: float, y0: float = -134.0) -> void:
-	var bar_w: float = 188.0
-	var bar_h: float = 14.0
-	var x0: float = ox - bar_w * 0.5
-	grip_overlay.draw_rect(Rect2(x0 - 3.0, y0 - 3.0, bar_w + 6.0, bar_h + 6.0), Color(0.07, 0.055, 0.043, 0.92))
-	grip_overlay.draw_rect(Rect2(x0, y0, bar_w, bar_h), Color("D9A94E"), false, 1.8)
+func _start_capture_pilar2() -> void:
+	start_match(false, 0, "grappling", "gi", true)
+	_banner_remaining = 0.0
+	banner_label.visible = false
+	sub_banner_label.visible = false
+	_capture_phase = 0
+	_capture_frame = 0
+	_capture_shot_timer = 0.0
+	_capture_saving = false
+	_capture_placed_pin = false
 
-	var aligned: bool = absf(ground_judge.sub_attacker_cursor - ground_judge.sub_sweet_pos) < 0.24
-	var sweet_x: float = x0 + (ground_judge.sub_sweet_pos * 0.5 + 0.5) * bar_w
-	var zone_w: float = bar_w * 0.22
-	var zx: float = clampf(sweet_x - zone_w * 0.5, x0 + 1.0, x0 + bar_w - zone_w - 1.0)
-	var sweet_col: Color = Color("FFE482", 0.95) if aligned else Color(0.90, 0.69, 0.28, 0.80)
-	grip_overlay.draw_rect(Rect2(zx, y0 + 1.0, zone_w, bar_h - 2.0), sweet_col)
-	if aligned:
-		grip_overlay.draw_arc(Vector2(sweet_x, y0 + bar_h * 0.5), 14.0 + sin(_ambient_time * 24.0) * 3.0, 0.0, TAU, 16, Color("F5C556", 0.65), 2.0)
 
-	var att_x: float = x0 + (ground_judge.sub_attacker_cursor * 0.5 + 0.5) * bar_w
-	var att_col: Color = Color("F2E8D0") if ground_judge.sub_attacker_id == 1 else Color("4B84DB")
-	grip_overlay.draw_rect(Rect2(att_x - 3.0, y0 - 4.0, 6.0, bar_h + 8.0), att_col)
+func _apply_capture_pilar2_inputs() -> void:
+	if p1 == null or p2 == null:
+		return
+	_capture_frame += 1
+	if _capture_phase == 0:
+		var d: float = p1.torso.global_position.distance_to(p2.torso.global_position)
+		if d > 66.0:
+			p1.set_input(1.0, 0.0, false, false, false, false, false, false)
+			p2.set_input(-0.5, 0.0, false, false, false, false, false, false)
+		else:
+			p1.set_input(0.0, 0.15, false, false, false, false, false, false)
+			p2.set_input(0.0, 0.15, false, false, false, false, false, false)
+			if not p1.is_gripping:
+				p1.try_grab()
+			elif not p1.is_secondary_gripping:
+				p1.try_secondary_grab()
+			if not p2.is_gripping:
+				p2.try_grab()
+	elif _capture_phase == 1:
+		p1.set_input(0.55, 0.85, false, false, false, false, false, false)
+		p2.set_input(0.0, 0.0, false, false, false, false, false, false)
+	elif _capture_phase == 2:
+		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+		ground_judge.set_submission_input(2, 0.0, 0.0, false, false)
+		p1.set_input(0.0, 0.0, false, false, false, false, false, false)
+		p2.set_input(0.0, 0.0, false, false, false, false, false, false)
 
-	var def_x: float = x0 + (ground_judge.sub_defender_cursor * 0.5 + 0.5) * bar_w
-	grip_overlay.draw_rect(Rect2(def_x - 2.5, y0 - 3.0, 5.0, bar_h + 6.0), Color("E86D54"))
-	if absf(ground_judge.sub_defender_cursor - ground_judge.sub_sweet_pos) > 0.60:
-		grip_overlay.draw_arc(Vector2(def_x, y0 + bar_h * 0.5), 10.0, 0.0, TAU, 12, Color("5AD1EB", 0.60), 1.8)
 
-	var font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
-	grip_overlay.draw_string(font, Vector2(x0 - 18.0, y0 + 12.0), "A", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("F2E8D0", 0.92))
-	grip_overlay.draw_string(font, Vector2(x0 + bar_w + 8.0, y0 + 12.0), "D", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("F2E8D0", 0.92))
+func _step_capture_pilar2(real_dt: float) -> void:
+	if _capture_saving or p1 == null or p2 == null:
+		return
+	_capture_shot_timer += real_dt
+	var save_name: String = ""
+	if _capture_phase == 0 and p1.is_gripping and p1.is_secondary_gripping and _capture_shot_timer > 0.7:
+		save_name = "01_dual_tether_clinch.png"
+	elif _capture_phase == 0 and _capture_shot_timer > 2.2:
+		save_name = "01_dual_tether_clinch.png"
+	elif _capture_phase == 1:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			p1.release_grip(false)
+			p2.release_grip(false)
+			p2.place_in_pose(Vector2(24.0, -22.0), PI * 0.5)
+			p1.place_in_pose(Vector2(-18.0, -50.0), 1.24)
+			ground_judge.mark_takedown_scored(1)
+			ground_judge.current_pos = GroundJudge.POS_SIDE_CONTROL
+			p1.ground_role = "top"
+			p2.ground_role = "bottom"
+			p1.try_grab()
+			p1.try_secondary_grab()
+		elif _capture_shot_timer >= 0.72:
+			save_name = "02_weight_vector_ground.png"
+	elif _capture_phase == 2:
+		if not ground_judge.sub_active:
+			p1.release_grip(false)
+			p2.release_grip(false)
+			p2.place_in_pose(Vector2(22.0, -22.0), PI * 0.5)
+			p1.place_in_pose(Vector2(-8.0, -56.0), 0.78)
+			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_MOUNT)
+			ground_judge.sub_progress = 0.58
+			ground_judge.sub_sweet_pos = 0.10
+			ground_judge.sub_attacker_cursor = 0.12
+		elif _capture_shot_timer >= 0.35:
+			save_name = "03_diegetic_submission_arc.png"
+	elif _capture_phase >= 3:
+		_capture_pilar2 = false
+		request_quit()
+		return
+
+	if save_name != "":
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, save_name])
+		print("CAP2 %s grips=%d/%d sub=%s prog=%.2f wvec=(%.2f,%.2f)" % [
+			save_name, p1.get_active_grip_count(), p2.get_active_grip_count(),
+			ground_judge.sub_id if ground_judge.sub_active else "none",
+			ground_judge.sub_progress, ground_judge.weight_vector_x, ground_judge.weight_magnitude
+		])
+		_capture_phase += 1
+		_capture_shot_timer = 0.0
+		_capture_saving = false
 
 
 func _start_capture_ground_2d() -> void:
@@ -2885,18 +3021,25 @@ func _draw_vfx() -> void:
 
 
 func _draw_grip_link(attacker: Judoka, defender: Judoka) -> void:
-	if not attacker.is_gripping:
-		return
-	var contact: Vector2 = defender.get_lapel_world_pos()
-	var tension: float = clampf(attacker.grip_tension, 0.0, 1.0)
-	var base_col: Color = Color("e3b84f") if attacker.judoka_id == 1 else Color("77b5f0")
-	var hot_col: Color = Color("d95b3c")
-	var tension_col: Color = base_col.lerp(hot_col, maxf(0.0, (tension - 0.35) / 0.65))
-	var r: float = 5.6 + tension * 0.9
-	if tension > 0.25:
-		grip_overlay.draw_circle(contact, r + 3.2, Color(tension_col.r, tension_col.g, tension_col.b, 0.22 + tension * 0.24))
-	grip_overlay.draw_circle(contact, r, tension_col)
-	grip_overlay.draw_arc(contact, r, 0.0, TAU, 16, Color("29211a"), 1.5)
+	if attacker.is_gripping:
+		var contact: Vector2 = defender.get_lapel_world_pos()
+		var tension: float = clampf(attacker.grip_tension, 0.0, 1.0)
+		var base_col: Color = Color("e3b84f") if attacker.judoka_id == 1 else Color("77b5f0")
+		var hot_col: Color = Color("d95b3c")
+		var tension_col: Color = base_col.lerp(hot_col, maxf(0.0, (tension - 0.35) / 0.65))
+		var r: float = 5.6 + tension * 0.9
+		if tension > 0.25:
+			grip_overlay.draw_circle(contact, r + 3.2, Color(tension_col.r, tension_col.g, tension_col.b, 0.22 + tension * 0.24))
+		grip_overlay.draw_circle(contact, r, tension_col)
+		grip_overlay.draw_arc(contact, r, 0.0, TAU, 16, Color("29211a"), 1.5)
+	if attacker.is_secondary_gripping:
+		var contact2: Vector2 = defender.get_secondary_target_world_pos()
+		var t2: float = clampf(attacker.secondary_grip_tension, 0.0, 1.0)
+		var col2: Color = Color("5ad1eb") if attacker.is_sweaty_slip() else (Color("e8c468") if attacker.judoka_id == 1 else Color("89c4f8"))
+		var r2: float = 4.6 + t2 * 0.7
+		grip_overlay.draw_circle(contact2, r2 + 2.2, Color(col2.r, col2.g, col2.b, 0.18 + t2 * 0.2))
+		grip_overlay.draw_circle(contact2, r2, col2)
+		grip_overlay.draw_arc(contact2, r2, 0.0, TAU, 14, Color("29211a"), 1.3)
 
 
 func _draw_tsukuri_ring(j: Judoka) -> void:

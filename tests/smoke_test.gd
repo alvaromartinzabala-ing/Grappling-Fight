@@ -347,11 +347,32 @@ func _run_checks() -> void:
 			break
 	_assert(_sweep_count == 1 and gj.top_id == 2 and main.p2_points == p2_pts_before_sweep + 2, "Sweep reversal did not award +2 pts / invert top")
 
-	# (4) Gi exclusivity + bottom guard triangle + live submission duel escape & tap-out
+	# (4) Gi exclusivity + KIMURA + bottom guard triangle + live submission duel + dual tether & weight vector
 	_assert(GroundJudge.select_submission(GroundJudge.POS_BACK_CONTROL, "nogi") == GroundJudge.SUB_RNC, "No-Gi back_control should select rear_naked_choke")
 	_assert(GroundJudge.select_submission(GroundJudge.POS_BACK_CONTROL, "gi") == GroundJudge.SUB_COLLAR, "Gi back_control should select collar_choke")
-	_assert(GroundJudge.select_submission(GroundJudge.POS_SIDE_CONTROL, "nogi") != GroundJudge.SUB_COLLAR, "collar_choke must be exclusive to Gi")
+	_assert(GroundJudge.select_submission(GroundJudge.POS_SIDE_CONTROL, "nogi") == GroundJudge.SUB_KIMURA, "No-Gi side_control should select kimura")
 	_assert(GroundJudge.select_submission(GroundJudge.POS_SIDE_CONTROL, "gi") == GroundJudge.SUB_COLLAR, "Gi side_control should select collar_choke")
+
+	# Dual-tether grip creation, leverage, sweaty slip in NO-GI, and 0-orphan cleanup
+	main.start_match(false, 1, "grappling", "nogi")
+	await _walk_until_close(main, 64.0)
+	_assert(main.p1.try_grab() and main.p1.try_secondary_grab(), "Dual tether failed to attach both primary and secondary grips")
+	_assert(main.p1.get_active_grip_count() == 2 and main.joints_root.get_child_count() == 2, "Expected 2 active grip joints")
+	main.p1.stamina = 20.0
+	_assert(main.p1.is_sweaty_slip(), "NO-GI stamina < 35% should activate sweaty slip")
+	main.p1.release_grip(false)
+	_assert(main.p1.get_active_grip_count() == 0 and main.joints_root.get_child_count() == 0, "Dual tether release left orphan grip joints")
+
+	# Verify weight vector non-zero during top control
+	main.start_match(false, 1, "grappling", "gi")
+	gj = main.ground_judge
+	await physics_frame
+	main.p2.place_in_pose(Vector2(24.0, -22.0), PI * 0.5)
+	main.p1.place_in_pose(Vector2(-24.0, -50.0), 1.25)
+	gj.mark_takedown_scored(1)
+	gj.current_pos = GroundJudge.POS_SIDE_CONTROL
+	gj.step(1.0 / 60.0, main.p1, main.p2)
+	_assert(gj.weight_magnitude > 0.20 and absf(gj.weight_vector_x) > 0.15, "Weight vector should be non-zero in top control (%.2f, %.2f)" % [gj.weight_vector_x, gj.weight_magnitude])
 
 	_sub_events.clear()
 	main.start_match(false, 1, "sub_only", "nogi")
@@ -360,6 +381,7 @@ func _run_checks() -> void:
 	main._place_pair_on_mat(0.0, 1, 2)
 	gj.force_start_submission(1, main.p1, main.p2, GroundJudge.POS_BACK_CONTROL)
 	_assert(gj.sub_active and _sub_events.size() >= 1 and _sub_events[0] == GroundJudge.SUB_RNC, "Expected active RNC duel in No-Gi back_control")
+	_assert(main.p2.get_joint_target_pos(GroundJudge.SUB_RNC).is_finite(), "Diegetic joint target invalid")
 
 	# Escape duel test (defense + burst drives sub_progress -> 0.0)
 	_sub_escape_count = 0
