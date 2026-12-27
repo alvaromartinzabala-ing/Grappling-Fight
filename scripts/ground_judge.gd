@@ -361,6 +361,16 @@ func step(delta: float, p1: Judoka, p2: Judoka) -> void:
 		_sync_fighter_ground_state(p1, p2, 0.0, 0.0)
 		return
 
+	if ruleset_mode == "judo":
+		active = false
+		current_pos = POS_STANDING
+		top_id = 0
+		bottom_id = 0
+		weight_magnitude = 0.0
+		weight_vector_x = 0.0
+		_sync_fighter_ground_state(p1, p2, 999.0, 999.0)
+		return
+
 	var info: Dictionary = classify_raw(p1, p2)
 	raw_pos = str(info["pos"])
 	var r_top: int = int(info["top"])

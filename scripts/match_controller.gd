@@ -232,6 +232,7 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _vfx_particles: Array[Dictionary] = []
 var _vfx_rings: Array[Dictionary] = []
 var _vfx_callouts: Array[Dictionary] = []
+var _mat_marks: Array[Dictionary] = []
 var _ambient_motes: Array[Dictionary] = []
 var _options_return_state: String = "title"
 var _guide_return_focus: Control
@@ -244,6 +245,7 @@ var _last_dock_sig: String = ""
 var _last_dock_labels: Array[String] = []
 var _capture_ground_2d: bool = false
 var _capture_pilar2: bool = false
+var _capture_pilar3: bool = false
 var _capture_frame: int = 0
 var _capture_phase: int = 0
 var _capture_dir: String = "/tmp/gf_ground_2d"
@@ -306,7 +308,12 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar2" in uargs:
+	if "--capture-pilar3" in uargs:
+		_capture_pilar3 = true
+		_capture_dir = "/tmp/gf_pilar3"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_start_capture_pilar3()
+	elif "--capture-pilar2" in uargs:
 		_capture_pilar2 = true
 		_capture_dir = "/tmp/gf_pilar2"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -1186,6 +1193,7 @@ func return_to_title() -> void:
 	_vfx_particles.clear()
 	_vfx_rings.clear()
 	_vfx_callouts.clear()
+	_mat_marks.clear()
 	_destroy_judokas()
 	round_number = 1
 	_spawn_judokas()
@@ -1500,7 +1508,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar2:
+	if _capture_pilar3:
+		_step_capture_pilar3(real_dt)
+	elif _capture_pilar2:
 		_step_capture_pilar2(real_dt)
 	elif _capture_ground_2d:
 		_step_capture_ground_2d(real_dt)
@@ -1571,6 +1581,10 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if round_active:
+		if _capture_pilar3:
+			_apply_capture_pilar3_inputs()
+			ground_judge.step(delta, p1, p2)
+			return
 		if _capture_pilar2:
 			_apply_capture_pilar2_inputs()
 			ground_judge.step(delta, p1, p2)
@@ -1661,18 +1675,32 @@ func _check_out_of_bounds(delta: float) -> void:
 		trigger_mate()
 
 
-func _spawn_dust(pos: Vector2, count: int, speed_scale: float, size_scale: float) -> void:
+func _spawn_dust(pos: Vector2, count: int, speed_scale: float, size_scale: float, dir_vel: Vector2 = Vector2.ZERO) -> void:
 	for _i in range(count):
 		if _vfx_particles.size() >= MAX_DUST_PARTICLES:
 			_vfx_particles.remove_at(0)
+		var base_vx: float = _rng.randf_range(-105.0, 105.0) * speed_scale + clampf(dir_vel.x * 0.42, -160.0, 160.0)
+		var base_vy: float = _rng.randf_range(-78.0, -18.0) * speed_scale - minf(48.0, absf(dir_vel.y) * 0.14)
 		_vfx_particles.append({
 			"pos": pos + Vector2(_rng.randf_range(-10.0, 10.0), _rng.randf_range(-4.0, 2.0)),
-			"vel": Vector2(_rng.randf_range(-105.0, 105.0) * speed_scale, _rng.randf_range(-78.0, -18.0) * speed_scale),
+			"vel": Vector2(base_vx, base_vy),
 			"r": _rng.randf_range(3.5, 7.5) * size_scale,
 			"life": 0.0,
 			"max_life": _rng.randf_range(0.28, 0.56),
 			"color": Color("dfd5bc") if _rng.randf() < 0.6 else Color("c7b996"),
 		})
+
+
+func _spawn_mat_mark(world_x: float, width: float, strength: float = 1.0) -> void:
+	if _mat_marks.size() >= 28:
+		_mat_marks.remove_at(0)
+	_mat_marks.append({
+		"x": world_x,
+		"w": clampf(width, 14.0, 52.0),
+		"alpha": clampf(0.18 * strength, 0.10, 0.28),
+		"life": 0.0,
+		"max_life": 2.5,
+	})
 
 
 func _spawn_ring(pos: Vector2, r_end: float, col: Color, dur: float) -> void:
@@ -1745,6 +1773,16 @@ func _update_vfx(real_dt: float) -> void:
 			co["life"] = life_c
 		idx -= 1
 
+	idx = _mat_marks.size() - 1
+	while idx >= 0:
+		var mk: Dictionary = _mat_marks[idx]
+		var life_m: float = float(mk["life"]) + real_dt
+		if life_m >= float(mk["max_life"]):
+			_mat_marks.remove_at(idx)
+		else:
+			mk["life"] = life_m
+		idx -= 1
+
 
 func _trigger_hitstop(chain_slowmo: bool) -> void:
 	Engine.time_scale = HITSTOP_SCALE
@@ -1758,7 +1796,9 @@ func _on_footstep(judoka_id: int, intensity: float) -> void:
 	sound_fx.play_footstep(intensity)
 	var j: Judoka = p1 if judoka_id == 1 else p2
 	if j != null:
-		_spawn_dust(Vector2(j.torso.global_position.x, -1.0), 2, 0.35 * intensity, 0.65)
+		_spawn_dust(Vector2(j.torso.global_position.x, -1.0), 2, 0.35 * intensity, 0.65, -j.torso.linear_velocity * 0.5)
+		if intensity > 0.65:
+			_spawn_mat_mark(j.torso.global_position.x, 20.0 * intensity, 0.65)
 
 
 func _on_grip_changed(_judoka_id: int, active: bool) -> void:
@@ -1864,7 +1904,8 @@ func _on_judoka_impact(judoka_id: int, impact_speed: float, back_dot: float, _bo
 	_shake_power = maxf(_shake_power, intensity * 14.5)
 	var fallen: Judoka = p1 if judoka_id == 1 else p2
 	if fallen != null:
-		_spawn_dust(Vector2(fallen.torso.global_position.x, -2.0), int(round(lerpf(4.0, 12.0, intensity))), lerpf(0.5, 1.35, intensity), lerpf(0.8, 1.35, intensity))
+		_spawn_dust(Vector2(fallen.torso.global_position.x, -2.0), int(round(lerpf(4.0, 12.0, intensity))), lerpf(0.5, 1.35, intensity), lerpf(0.8, 1.35, intensity), fallen.last_torso_vel)
+		_spawn_mat_mark(fallen.torso.global_position.x, lerpf(22.0, 48.0, intensity), lerpf(0.8, 1.4, intensity))
 	if not round_active:
 		return
 	if fallen == null or not fallen.can_score_from_fall():
@@ -2312,6 +2353,7 @@ func reset_round() -> void:
 	_vfx_particles.clear()
 	_vfx_rings.clear()
 	_vfx_callouts.clear()
+	_mat_marks.clear()
 	round_number += 1
 	round_active = true
 	_destroy_judokas()
@@ -2669,6 +2711,13 @@ func _draw_dojo() -> void:
 	for m: Dictionary in _ambient_motes:
 		backdrop.draw_circle(Vector2(float(m["x"]), float(m["y"])), float(m["r"]), mote_col)
 
+	for mk: Dictionary in _mat_marks:
+		var t_m: float = clampf(float(mk["life"]) / maxf(float(mk["max_life"]), 0.001), 0.0, 1.0)
+		var ma: float = float(mk["alpha"]) * (1.0 - t_m)
+		var mx: float = float(mk["x"])
+		var mw: float = float(mk["w"])
+		backdrop.draw_rect(Rect2(mx - mw * 0.5, 2.0, mw, 5.5), Color(0.10, 0.08, 0.06, ma))
+
 	if p1 != null:
 		_draw_shadow(p1)
 	if p2 != null:
@@ -2805,6 +2854,131 @@ func _draw_defend_badge(pos: Vector2) -> void:
 	var font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
 	var sz: Vector2 = font.get_string_size("S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
 	grip_overlay.draw_string(font, pos + Vector2(-sz.x * 0.5, 5.0), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("F2E8D0", pulse))
+
+
+func _start_capture_pilar3() -> void:
+	start_match(false, 0, "judo", "gi", true)
+	_banner_remaining = 0.0
+	banner_label.visible = false
+	sub_banner_label.visible = false
+	_capture_phase = 0
+	_capture_frame = 0
+	_capture_shot_timer = 0.0
+	_capture_saving = false
+	_capture_placed_pin = false
+
+
+func _apply_capture_pilar3_inputs() -> void:
+	if p1 == null or p2 == null:
+		return
+	_capture_frame += 1
+	if _capture_phase == 0:
+		p1.set_input(0.35 if p1.torso.global_position.distance_to(p2.torso.global_position) > 84.0 else 0.0, 0.0, false, false, false, false, false, false)
+		p2.set_input(-0.25 if p1.torso.global_position.distance_to(p2.torso.global_position) > 84.0 else 0.0, 0.0, false, false, false, false, false, false)
+	elif _capture_phase == 1:
+		p1.set_input(0.35 if p1.torso.global_position.distance_to(p2.torso.global_position) > 84.0 else 0.0, 0.0, false, false, false, false, false, false)
+		p2.set_input(-0.25 if p1.torso.global_position.distance_to(p2.torso.global_position) > 84.0 else 0.0, 0.0, false, false, false, false, false, false)
+	elif _capture_phase == 2:
+		p1.set_input(0.0, 0.0, false, false, false, false, false, false)
+		p2.set_input(0.0, 0.0, false, false, false, false, false, false)
+	elif _capture_phase == 3:
+		p1.set_input(0.45, 0.8, false, false, false, false, false, false)
+		p2.set_input(0.0, 0.0, false, false, false, false, false, false)
+	elif _capture_phase == 4:
+		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+		ground_judge.set_submission_input(2, 0.0, 0.0, false, false)
+		p1.set_input(0.0, 0.0, false, false, false, false, false, false)
+		p2.set_input(0.0, 0.0, false, false, false, false, false, false)
+
+
+func _step_capture_pilar3(real_dt: float) -> void:
+	if _capture_saving or p1 == null or p2 == null:
+		return
+	_capture_shot_timer += real_dt
+	var save_name: String = ""
+	if _capture_phase == 0 and _capture_shot_timer >= 0.72:
+		save_name = "01_standing_gi_lighting.png"
+	elif _capture_phase == 1:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "wrestling", "nogi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+		elif _capture_shot_timer >= 0.70:
+			save_name = "02_standing_nogi_singlet.png"
+	elif _capture_phase == 2:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "judo", "gi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p1.place_in_pose(Vector2(-32.0, -92.0), 0.36)
+			p2.place_in_pose(Vector2(18.0, -142.0), -0.95)
+			p1.active_technique = "seoi"
+			p2.thrown_timer = 1.0
+			p2.thrown_power = 0.9
+			p1.torso.apply_central_impulse(Vector2(1600.0, -400.0))
+			p1.torso.apply_torque_impulse(9500.0)
+			p2.torso.apply_central_impulse(Vector2(-1800.0, -800.0))
+			p2.torso.apply_torque_impulse(-11000.0)
+			_spawn_dust(Vector2(-12.0, -2.0), 10, 1.1, 1.1, Vector2(-190.0, -60.0))
+			_spawn_mat_mark(-18.0, 36.0, 1.2)
+		elif _capture_shot_timer >= 0.24:
+			save_name = "03_seoi_verlet_belt.png"
+	elif _capture_phase == 3:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "grappling", "gi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p2.place_in_pose(Vector2(24.0, -22.0), PI * 0.5)
+			p1.place_in_pose(Vector2(-18.0, -50.0), 1.24)
+			ground_judge.mark_takedown_scored(1)
+			ground_judge.current_pos = GroundJudge.POS_SIDE_CONTROL
+			p1.ground_role = "top"
+			p2.ground_role = "bottom"
+			p1.try_grab()
+			p1.try_secondary_grab()
+			_spawn_mat_mark(18.0, 44.0, 1.2)
+		elif _capture_shot_timer >= 0.65:
+			save_name = "04_ground_dual_skeleton.png"
+	elif _capture_phase == 4:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "sub_only", "nogi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p2.place_in_pose(Vector2(22.0, -22.0), PI * 0.5)
+			p1.place_in_pose(Vector2(-8.0, -56.0), 0.78)
+			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_MOUNT)
+			ground_judge.sub_progress = 0.62
+			ground_judge.sub_sweet_pos = 0.08
+			ground_judge.sub_attacker_cursor = 0.10
+		elif _capture_shot_timer >= 0.32:
+			save_name = "05_submission_final_look.png"
+	elif _capture_phase >= 5:
+		_capture_pilar3 = false
+		request_quit()
+		return
+
+	if save_name != "":
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, save_name])
+		print("CAP3 %s mode=%s/%s pos=%s sub=%s marks=%d" % [
+			save_name, ruleset_mode, attire_mode, ground_judge.current_pos,
+			ground_judge.sub_id if ground_judge.sub_active else "none", _mat_marks.size()
+		])
+		_capture_phase += 1
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
 
 
 func _start_capture_pilar2() -> void:
