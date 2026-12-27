@@ -113,7 +113,63 @@ func _run_checks() -> void:
 	var main := main_packed.instantiate() as MatchController
 	root.add_child(main)
 	await physics_frame
-	_assert(main.match_state == "title" and main.title_overlay.visible, "Expected title screen on boot")
+	_assert(main.match_state == "title" and main.title_screen.visible and main.p1.ambient_idle and main.p2.ambient_idle, "Expected title screen on boot with alive preview fighters")
+
+	# (0) Etapa 2: Theme, SettingsManager persistence, and Screen Navigation checks
+	var theme_res: Theme = UiThemeBuilder.get_dojo_theme()
+	_assert(theme_res != null and theme_res.default_font_size >= 16, "Dojo theme invalid or font < 16px")
+
+	var tmp_cfg: String = "user://test_settings_smoke.cfg"
+	var sm := SettingsManager.new()
+	sm.master_volume = 0.42
+	sm.sfx_volume = 0.61
+	sm.ui_volume = 0.33
+	sm.fullscreen = true
+	sm.p1_mouse_enabled = false
+	_assert(sm.save_settings(tmp_cfg) == OK, "SettingsManager save failed")
+	var sm2 := SettingsManager.new()
+	sm2.load_settings(tmp_cfg)
+	_assert(is_equal_approx(sm2.master_volume, 0.42) and is_equal_approx(sm2.sfx_volume, 0.61) and is_equal_approx(sm2.ui_volume, 0.33) and sm2.fullscreen and not sm2.p1_mouse_enabled, "SettingsManager load round-trip mismatch")
+	sm2.apply_to_sound(main.sound_fx)
+	_assert(is_equal_approx(main.sound_fx.master_volume, 0.42) and is_equal_approx(main.sound_fx.ui_volume, 0.33), "SettingsManager did not sync volumes to SoundFx")
+	sm2.reset_defaults(false, tmp_cfg)
+	_assert(is_equal_approx(sm2.master_volume, 0.85) and not sm2.fullscreen and sm2.p1_mouse_enabled, "SettingsManager reset_defaults failed")
+	sm2.apply_to_sound(main.sound_fx)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_cfg))
+
+	main.open_setup_screen()
+	_assert(main.match_state == "setup" and main.setup_screen.visible and not main.title_screen.visible, "Setup screen open failed")
+	main._on_select_ruleset("wrestling")
+	_assert(main.attire_mode == "nogi" and main.p1.wrestling_singlet, "Wrestling smart default should select nogi singlet")
+	main._on_select_ruleset("judo")
+	_assert(main.attire_mode == "gi" and not main.p1.wrestling_singlet, "Judo smart default should select gi")
+	main._on_select_mode(false)
+	_assert(not main.diff_section.visible, "Belt difficulty must hide in 2P LOCAL")
+	main._on_select_mode(true)
+	_assert(main.diff_section.visible, "Belt difficulty must show in VS IA")
+
+	main.open_options_screen("title")
+	_assert(main.match_state == "options" and main.options_screen.visible, "Options screen open failed")
+	main.close_options_screen()
+	_assert(main.match_state == "title" and main.title_screen.visible, "Options close did not return to title")
+
+	main.set_guide_open(true)
+	_assert(main.guide_overlay.visible and main.guide_stand_rows.get_child_count() >= 5 and main.guide_ground_rows.get_child_count() >= 5, "Visual guide rows missing")
+	main.set_guide_open(false)
+	_assert(not main.guide_overlay.visible, "Visual guide close failed")
+
+	main.open_vs_screen()
+	_assert(main.match_state == "vs" and main.vs_screen.visible, "VS screen open failed")
+	main.skip_vs_screen()
+	_assert(main.match_state == "playing" and main.top_bar.visible and not main.vs_screen.visible, "VS skip did not enter match")
+	main.set_paused(true)
+	_assert(main.match_state == "paused" and main.pause_tech_list.get_child_count() >= 4, "Pause tech list missing")
+	main.open_options_screen("paused")
+	_assert(main.match_state == "options" and main.options_screen.visible, "Pause -> Options failed")
+	main.close_options_screen()
+	_assert(main.match_state == "paused" and main.pause_overlay.visible, "Options -> Pause failed")
+	main.return_to_title()
+	_assert(main.match_state == "title" and main.title_screen.visible and not main.setup_screen.visible and not main.vs_screen.visible and not main.options_screen.visible and main.p1.ambient_idle, "return_to_title did not reset all screens")
 
 	# (1) Judo GI regression suite
 	main.start_match(false, 1, "judo", "gi")
@@ -597,6 +653,9 @@ func _run_checks() -> void:
 		main.sound_fx.play_tatami_slam(1.0)
 		main.sound_fx.play_tap()
 		main.sound_fx.play_footstep(1.0)
+		main.sound_fx.play_ui_hover()
+		main.sound_fx.play_ui_confirm()
+		main.sound_fx.play_ui_back()
 		main.sound_fx.play_signal("ippon")
 	_assert(main.sound_fx._voices.size() <= SoundFx.MAX_VOICES, "SoundFx exceeded MAX_VOICES")
 	main.sound_fx.set_muted(true)
@@ -640,7 +699,7 @@ func _run_checks() -> void:
 	_assert(not gc.active and main.joints_root.get_child_count() == 0, "p1_special did not stand up from bottom closed_guard")
 
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 AUDIT_OK=1 PIN_HOLD_L=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 AUDIT_OK=1 PIN_HOLD_L=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, max_step_jump, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 

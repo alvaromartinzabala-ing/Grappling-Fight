@@ -8,6 +8,9 @@ const NORMAL_VOLUME_DB: float = -5.5
 const MAX_VOICES: int = 16
 
 var muted: bool = false
+var master_volume: float = 0.85
+var sfx_volume: float = 0.90
+var ui_volume: float = 0.75
 var _player: AudioStreamPlayer
 var _playback: AudioStreamGeneratorPlayback
 var _voices: Array[Dictionary] = []
@@ -51,6 +54,12 @@ func set_muted(val: bool) -> void:
 		_voices.clear()
 
 
+func set_volumes(master: float, sfx: float, ui: float) -> void:
+	master_volume = clampf(master, 0.0, 1.0)
+	sfx_volume = clampf(sfx, 0.0, 1.0)
+	ui_volume = clampf(ui, 0.0, 1.0)
+
+
 func toggle_mute() -> bool:
 	set_muted(not muted)
 	return muted
@@ -83,7 +92,9 @@ func _process(_delta: float) -> void:
 				idx -= 1
 				continue
 			var env: float = 1.0 - (t / dur)
-			var gain: float = float(v["gain"])
+			var bus_str: String = str(v.get("bus", "sfx"))
+			var bus_gain: float = master_volume * (ui_volume if bus_str == "ui" else sfx_volume)
+			var gain: float = float(v["gain"]) * bus_gain
 			var kind: String = str(v["kind"])
 			if kind == "thud":
 				var f0: float = float(v["f0"])
@@ -282,3 +293,41 @@ func play_signal(signal_name: String) -> void:
 			"phase": 0.0,
 			"gain": 0.18,
 		})
+
+
+func play_ui_hover() -> void:
+	_push_voice({
+		"bus": "ui",
+		"kind": "tone",
+		"t": 0.0,
+		"dur": 0.042,
+		"freq": 620.0,
+		"phase": 0.0,
+		"gain": 0.09,
+	})
+
+
+func play_ui_confirm() -> void:
+	_push_voice({
+		"bus": "ui",
+		"kind": "hyoshigi",
+		"delay": 0.0,
+		"t": 0.0,
+		"dur": 0.068,
+		"p1": 0.0,
+		"p2": 0.0,
+		"gain": 0.24,
+	})
+
+
+func play_ui_back() -> void:
+	_push_voice({
+		"bus": "ui",
+		"kind": "thud",
+		"t": 0.0,
+		"dur": 0.075,
+		"f0": 240.0,
+		"f1": 140.0,
+		"phase": 0.0,
+		"gain": 0.18,
+	})

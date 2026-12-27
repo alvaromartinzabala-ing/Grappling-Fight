@@ -148,6 +148,7 @@ var is_gripping: bool = false
 var is_downed: bool = false
 var round_ended: bool = false
 var is_winner: bool = false
+var ambient_idle: bool = false
 var _grip_joint: DampedSpringJoint2D
 var _controls_enabled: bool = true
 
@@ -1078,6 +1079,8 @@ func _apply_balance_pd(delta: float) -> void:
 		crouch_offset = 30.0
 	elif is_shooting:
 		crouch_offset = 34.0
+	elif ambient_idle:
+		crouch_offset = 5.0 + sin(age_timer * 2.4 + float(judoka_id) * 1.4) * 3.8
 	var target_y: float = TARGET_TORSO_Y + clampf(crouch_offset, -10.0, 36.0)
 
 	if grounded and posture_factor > 0.05:
@@ -1112,6 +1115,8 @@ func _apply_balance_pd(delta: float) -> void:
 			_last_walk_sin_sign = 0
 
 	var target_torso_rot: float = 0.0 if is_getting_up else (move_input * 0.10 + kuzushi * -0.24 * f)
+	if ambient_idle and not is_getting_up:
+		target_torso_rot = f * 0.07 + sin(age_timer * 1.7 + float(judoka_id)) * 0.032
 	if not is_getting_up and active_technique == "seoi":
 		target_torso_rot = f * 0.44
 	elif not is_getting_up and active_technique == "osoto":
@@ -1146,6 +1151,10 @@ func _apply_balance_pd(delta: float) -> void:
 	var trail_arm: RigidBody2D = _get_trail_arm()
 	var lead_arm_rel: float = -f * 0.45
 	var trail_arm_rel: float = -f * 0.30
+	if ambient_idle and not is_getting_up:
+		var sway: float = sin(age_timer * 2.4 + float(judoka_id) * 0.9) * 0.14
+		lead_arm_rel = -f * (0.62 + sway)
+		trail_arm_rel = -f * (0.38 - sway * 0.6)
 	if not is_getting_up and active_technique == "seoi":
 		lead_arm_rel = -f * 1.75
 		trail_arm_rel = -f * 1.55

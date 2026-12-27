@@ -61,31 +61,62 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var ground_pos_label: Label = $HUD/GroundHUD/VBox/PosLabel
 @onready var ground_fill: ColorRect = $HUD/GroundHUD/VBox/Track/Fill
 
-@onready var title_overlay: Control = $HUD/TitleOverlay
-@onready var btn_rule_judo: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow/RuleJudo
-@onready var btn_rule_sub: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow/RuleSubOnly
-@onready var btn_rule_grappling: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow/RuleGrappling
-@onready var btn_rule_wrestling: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/RulesetRow/RuleWrestling
-@onready var btn_attire_gi: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/AttireRow/AttireGi
-@onready var btn_attire_nogi: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/AttireRow/AttireNoGi
-@onready var btn_mode_ai: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/ModeRow/ModeVSAI
-@onready var btn_mode_2p: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/ModeRow/Mode2P
-@onready var diff_section: Control = $HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection
-@onready var btn_diff_0: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection/DiffRow/Diff0
-@onready var btn_diff_1: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection/DiffRow/Diff1
-@onready var btn_diff_2: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/DiffSection/DiffRow/Diff2
-@onready var btn_start: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/StartBtn
-@onready var btn_title_guide: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/TitleActionsRow/GuideBtn
-@onready var btn_quit: Button = $HUD/TitleOverlay/Center/TitleCard/VBox/TitleActionsRow/QuitBtn
+const VS_DURATION_REAL_SEC: float = 1.25
+const AMBIENT_MOTE_COUNT: int = 24
+const BELT_NAMES: Array[String] = ["CINTURÓN BLANCO", "CINTURÓN VIOLETA", "CINTURÓN NEGRO"]
+const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("7E4EB8"), Color("1D1B18")]
+
+@onready var title_screen: Control = $HUD/TitleScreen
+@onready var btn_play: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/PlayBtn
+@onready var btn_practice: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/PracticeBtn
+@onready var btn_title_guide: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/TitleGuideBtn
+@onready var btn_title_options: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/TitleOptionsBtn
+@onready var btn_quit: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/QuitBtn
+
+@onready var setup_screen: Control = $HUD/SetupScreen
+@onready var btn_rule_judo: Button = $HUD/SetupScreen/Panel/VBox/ModeGrid/RuleJudo
+@onready var btn_rule_sub: Button = $HUD/SetupScreen/Panel/VBox/ModeGrid/RuleSubOnly
+@onready var btn_rule_grappling: Button = $HUD/SetupScreen/Panel/VBox/ModeGrid/RuleGrappling
+@onready var btn_rule_wrestling: Button = $HUD/SetupScreen/Panel/VBox/ModeGrid/RuleWrestling
+@onready var btn_attire_gi: Button = $HUD/SetupScreen/Panel/VBox/AttireRow/AttireGi
+@onready var btn_attire_nogi: Button = $HUD/SetupScreen/Panel/VBox/AttireRow/AttireNoGi
+@onready var btn_mode_ai: Button = $HUD/SetupScreen/Panel/VBox/ModeRow/ModeVSAI
+@onready var btn_mode_2p: Button = $HUD/SetupScreen/Panel/VBox/ModeRow/Mode2P
+@onready var diff_section: Control = $HUD/SetupScreen/Panel/VBox/DiffSection
+@onready var btn_diff_0: Button = $HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow/Diff0
+@onready var btn_diff_1: Button = $HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow/Diff1
+@onready var btn_diff_2: Button = $HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow/Diff2
+@onready var btn_setup_back: Button = $HUD/SetupScreen/Panel/VBox/FooterRow/SetupBackBtn
+@onready var btn_start: Button = $HUD/SetupScreen/Panel/VBox/FooterRow/StartBtn
+
+@onready var vs_screen: Control = $HUD/VsScreen
+@onready var vs_sash: ColorRect = $HUD/VsScreen/Sash
+@onready var vs_meta_label: Label = $HUD/VsScreen/Center/VBox/VsMetaLabel
+
+@onready var options_screen: Control = $HUD/OptionsScreen
+@onready var master_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/MasterRow/MasterSlider
+@onready var master_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/MasterRow/MasterVal
+@onready var sfx_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/SfxRow/SfxSlider
+@onready var sfx_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/SfxRow/SfxVal
+@onready var ui_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/UiRow/UiSlider
+@onready var ui_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/UiRow/UiVal
+@onready var fullscreen_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/FullscreenToggle
+@onready var btn_ctrl_mouse: Button = $HUD/OptionsScreen/Center/Card/VBox/CtrlRow/CtrlMouseBtn
+@onready var btn_ctrl_kb: Button = $HUD/OptionsScreen/Center/Card/VBox/CtrlRow/CtrlKbBtn
+@onready var btn_opt_reset: Button = $HUD/OptionsScreen/Center/Card/VBox/OptFooter/OptResetBtn
+@onready var btn_opt_back: Button = $HUD/OptionsScreen/Center/Card/VBox/OptFooter/OptBackBtn
 
 @onready var pause_overlay: Control = $HUD/PauseOverlay
-@onready var btn_resume: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/ResumeBtn
-@onready var btn_restart_match: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/RestartMatchBtn
-@onready var btn_mute: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/MuteBtn
-@onready var btn_pause_guide: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/PauseGuideBtn
-@onready var btn_menu: Button = $HUD/PauseOverlay/Center/PauseCard/VBox/MenuBtn
+@onready var btn_resume: Button = $HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/ResumeBtn
+@onready var btn_restart_match: Button = $HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/RestartMatchBtn
+@onready var btn_pause_options: Button = $HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/PauseOptionsBtn
+@onready var btn_pause_guide: Button = $HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/PauseGuideBtn
+@onready var btn_menu: Button = $HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/MenuBtn
+@onready var pause_tech_list: VBoxContainer = $HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PauseTechList
 
 @onready var guide_overlay: Control = $HUD/GuideOverlay
+@onready var guide_stand_rows: VBoxContainer = $HUD/GuideOverlay/Center/GuideCard/VBox/Cols/StandCol/StandRows
+@onready var guide_ground_rows: VBoxContainer = $HUD/GuideOverlay/Center/GuideCard/VBox/Cols/GroundCol/GroundRows
 @onready var btn_close_guide: Button = $HUD/GuideOverlay/Center/GuideCard/VBox/CloseGuideBtn
 
 @onready var over_overlay: Control = $HUD/MatchOverOverlay
@@ -94,6 +125,8 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var stats_label: Label = $HUD/MatchOverOverlay/Center/OverCard/VBox/StatsLabel
 @onready var btn_rematch: Button = $HUD/MatchOverOverlay/Center/OverCard/VBox/RematchBtn
 @onready var btn_over_menu: Button = $HUD/MatchOverOverlay/Center/OverCard/VBox/OverMenuBtn
+
+var settings: SettingsManager = SettingsManager.new()
 
 var p1: Judoka
 var p2: Judoka
@@ -156,10 +189,16 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _vfx_particles: Array[Dictionary] = []
 var _vfx_rings: Array[Dictionary] = []
 var _vfx_callouts: Array[Dictionary] = []
+var _ambient_motes: Array[Dictionary] = []
 var _ground_pose: Dictionary = {}
 var _ground_arc_lift: float = 0.0
-var _style_selected: StyleBoxFlat
-var _style_normal: StyleBoxFlat
+var _options_return_state: String = "title"
+var _guide_return_focus: Control
+var _vs_remaining: float = 0.0
+var _vs_grace: float = 0.0
+var _screen_tween: Tween
+var _syncing_options: bool = false
+var _ambient_time: float = 0.0
 
 
 static func evaluate_fall_score(impact_speed: float, back_dot: float) -> String:
@@ -196,8 +235,15 @@ func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	_rng.randomize()
 	_last_usec = Time.get_ticks_usec()
-	_init_button_styles()
+	settings.load_settings()
+	p1_mouse_enabled = settings.p1_mouse_enabled
+	settings.apply_to_sound(sound_fx)
+	settings.apply_fullscreen()
+	_init_ambient_motes()
+	_build_mode_cards()
+	_build_visual_guide()
 	_wire_ui()
+	_wire_focus_neighbors()
 	backdrop.draw.connect(_draw_dojo)
 	grip_overlay.draw.connect(_draw_overlay)
 	_wire_ground_signals()
@@ -238,6 +284,9 @@ func request_quit() -> void:
 
 
 func _exit_tree() -> void:
+	if _screen_tween != null and _screen_tween.is_valid():
+		_screen_tween.kill()
+	_screen_tween = null
 	var tree: SceneTree = get_tree()
 	if tree != null:
 		tree.paused = false
@@ -245,37 +294,260 @@ func _exit_tree() -> void:
 	Engine.time_scale = 1.0
 	if sound_fx != null and is_instance_valid(sound_fx):
 		sound_fx.shutdown()
-	_style_selected = null
-	_style_normal = null
 
 
-func _init_button_styles() -> void:
-	_style_selected = StyleBoxFlat.new()
-	_style_selected.bg_color = Color(0.28, 0.21, 0.12, 0.96)
-	_style_selected.border_width_left = 2
-	_style_selected.border_width_top = 2
-	_style_selected.border_width_right = 2
-	_style_selected.border_width_bottom = 2
-	_style_selected.border_color = Color(0.92, 0.74, 0.34, 0.95)
-	_style_selected.corner_radius_top_left = 4
-	_style_selected.corner_radius_top_right = 4
-	_style_selected.corner_radius_bottom_right = 4
-	_style_selected.corner_radius_bottom_left = 4
+func _init_ambient_motes() -> void:
+	_ambient_motes.clear()
+	for _i in range(AMBIENT_MOTE_COUNT):
+		_ambient_motes.append({
+			"x": _rng.randf_range(-560.0, 560.0),
+			"y": _rng.randf_range(-340.0, -24.0),
+			"vx": _rng.randf_range(5.0, 14.0),
+			"vy": _rng.randf_range(-5.0, 4.0),
+			"r": _rng.randf_range(1.6, 3.6),
+			"phase": _rng.randf_range(0.0, TAU),
+		})
 
-	_style_normal = StyleBoxFlat.new()
-	_style_normal.bg_color = Color(0.14, 0.12, 0.1, 0.85)
-	_style_normal.border_width_left = 1
-	_style_normal.border_width_top = 1
-	_style_normal.border_width_right = 1
-	_style_normal.border_width_bottom = 1
-	_style_normal.border_color = Color(0.42, 0.36, 0.28, 0.65)
-	_style_normal.corner_radius_top_left = 4
-	_style_normal.corner_radius_top_right = 4
-	_style_normal.corner_radius_bottom_right = 4
-	_style_normal.corner_radius_bottom_left = 4
+
+func _update_ambient_motes(dt: float) -> void:
+	_ambient_time += dt
+	for m: Dictionary in _ambient_motes:
+		var nx: float = float(m["x"]) + float(m["vx"]) * dt
+		var ny: float = float(m["y"]) + (float(m["vy"]) + sin(_ambient_time * 1.1 + float(m["phase"])) * 4.0) * dt
+		if nx > 590.0:
+			nx = -590.0
+		if ny > -16.0:
+			ny = -345.0
+		elif ny < -350.0:
+			ny = -20.0
+		m["x"] = nx
+		m["y"] = ny
+
+
+func _build_mode_cards() -> void:
+	var cards: Array[Dictionary] = [
+		{"btn": btn_rule_judo, "id": "judo", "title": "JUDO", "desc": "Ippon o 2 Waza-ari · Sin piernas · 02:00"},
+		{"btn": btn_rule_sub, "id": "sub_only", "title": "SUB ONLY", "desc": "Solo victoria por sumisión · 03:00"},
+		{"btn": btn_rule_grappling, "id": "grappling", "title": "GRAPPLING", "desc": "Puntos, posición o sumisión · 03:00"},
+		{"btn": btn_rule_wrestling, "id": "wrestling", "title": "WRESTLING", "desc": "Pin 2.2 s, Tech Fall +10 o pts · 02:00"},
+	]
+	for info: Dictionary in cards:
+		var btn: Button = info["btn"] as Button
+		for c: Node in btn.get_children():
+			c.queue_free()
+		var hbox := HBoxContainer.new()
+		hbox.set_anchors_preset(Control.PRESET_FULL_RECT)
+		hbox.offset_left = 10.0
+		hbox.offset_top = 8.0
+		hbox.offset_right = -10.0
+		hbox.offset_bottom = -8.0
+		hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hbox.add_theme_constant_override("separation", 10)
+		var icon := UiGlyphs.ModeIcon.new(str(info["id"]))
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hbox.add_child(icon)
+		var vb := VBoxContainer.new()
+		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_theme_constant_override("separation", 2)
+		var t_lbl := Label.new()
+		t_lbl.text = str(info["title"])
+		t_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		t_lbl.add_theme_font_override("font", UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH))
+		t_lbl.add_theme_font_size_override("font_size", 18)
+		t_lbl.add_theme_color_override("font_color", UiThemeBuilder.WASHI)
+		vb.add_child(t_lbl)
+		var d_lbl := Label.new()
+		d_lbl.text = str(info["desc"])
+		d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		d_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		d_lbl.add_theme_font_size_override("font_size", 16)
+		d_lbl.add_theme_color_override("font_color", UiThemeBuilder.MUTED)
+		vb.add_child(d_lbl)
+		hbox.add_child(vb)
+		btn.add_child(hbox)
+
+
+func _make_guide_row(glyphs: Array[Control], desc: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var badge_box := HBoxContainer.new()
+	badge_box.custom_minimum_size = Vector2(158.0, 0.0)
+	badge_box.add_theme_constant_override("separation", 5)
+	for g: Control in glyphs:
+		badge_box.add_child(g)
+	row.add_child(badge_box)
+	var lbl := Label.new()
+	lbl.text = desc
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 16)
+	lbl.add_theme_color_override("font_color", UiThemeBuilder.WASHI)
+	row.add_child(lbl)
+	return row
+
+
+func _build_visual_guide() -> void:
+	for c: Node in guide_stand_rows.get_children():
+		c.queue_free()
+	for c: Node in guide_ground_rows.get_children():
+		c.queue_free()
+
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("A"), UiGlyphs.make_keycap("D")], "Avanzar / retroceder"))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("S", Color("72C79A"))], "Defender: Bogyo y Sprawl"))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("left"), UiGlyphs.make_keycap("J")], "Agarrar (atrás+J rompe agarre)"))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("right"), UiGlyphs.make_keycap("K")], "Proyectar (Seoi/Osoto) · Kaeshi"))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Espacio"), UiGlyphs.make_keycap("H")], "Derribo a pierna (no Judo)"))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("L", UiThemeBuilder.MUTED)], "Atajo directo Osoto-gari"))
+
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("A"), UiGlyphs.make_keycap("D")], "Peso / palanca en sumisión"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("S", Color("72C79A"))], "Framing y defensa de manos"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("left"), UiGlyphs.make_keycap("J")], "Presión · apretar llave / Pin"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("right"), UiGlyphs.make_keycap("K")], "Pasar / barrer / escapar"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Espacio"), UiGlyphs.make_keycap("H")], "Sumisión (arriba) · Pararse (abajo)"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("L", UiThemeBuilder.MUTED)], "Atajo sumisión (incl. Triángulo)"))
+
+
+func _rebuild_pause_tech_list() -> void:
+	for c: Node in pause_tech_list.get_children():
+		c.queue_free()
+	var g_key: String = "Clic Izq / J" if p1_mouse_enabled else "J"
+	var t_key: String = "Clic Der / K" if p1_mouse_enabled else "K"
+	var s_key: String = "Espacio / H" if p1_mouse_enabled else "H"
+	var rows: Array[Array] = [
+		["A / D", "Mover · peso · palanca"],
+		["S", "Bogyo · Sprawl · Framing · Def."],
+		[g_key, "Agarrar · presión · apretar"],
+		[t_key, "Proyectar · Kaeshi · Pasar · Barrer"],
+	]
+	if ruleset_mode != "judo":
+		rows.append([s_key, "Derribo a pierna · pararse (abajo)"])
+	if ruleset_mode == "wrestling":
+		rows.append([g_key + " / L", "Sostener Pin (2.2 s)"])
+	elif ruleset_mode != "judo":
+		rows.append([s_key + " / L", "Atacar sumisión (tap-out)"])
+	rows.append(["L", "Atajo directo Osoto-gari"])
+	for item: Array in rows:
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 10)
+		var kc := UiGlyphs.make_keycap(str(item[0]))
+		kc.custom_minimum_size = Vector2(126.0, 0.0)
+		hb.add_child(kc)
+		var lbl := Label.new()
+		lbl.text = str(item[1])
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 16)
+		lbl.add_theme_color_override("font_color", UiThemeBuilder.WASHI)
+		hb.add_child(lbl)
+		pause_tech_list.add_child(hb)
+
+
+func _fade_in_screen(ctrl: Control) -> void:
+	if _screen_tween != null and _screen_tween.is_valid():
+		_screen_tween.kill()
+	ctrl.modulate.a = 0.0
+	ctrl.visible = true
+	_screen_tween = create_tween()
+	_screen_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_screen_tween.set_trans(Tween.TRANS_CUBIC)
+	_screen_tween.set_ease(Tween.EASE_OUT)
+	_screen_tween.tween_property(ctrl, "modulate:a", 1.0, 0.18)
+
+
+func _pulse_button(btn: Button, target_scale: float) -> void:
+	btn.pivot_offset = btn.size * 0.5
+	var tw: Tween = btn.create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.set_trans(Tween.TRANS_CUBIC)
+	tw.set_ease(Tween.EASE_OUT)
+	tw.tween_property(btn, "scale", Vector2(target_scale, target_scale), 0.12)
+
+
+func _wire_button_fx(btn: Button, kind: String = "confirm") -> void:
+	btn.mouse_entered.connect(func() -> void:
+		sound_fx.play_ui_hover()
+		_pulse_button(btn, 1.03)
+	)
+	btn.focus_entered.connect(func() -> void:
+		sound_fx.play_ui_hover()
+		_pulse_button(btn, 1.03)
+	)
+	btn.mouse_exited.connect(func() -> void:
+		_pulse_button(btn, 1.0)
+	)
+	btn.focus_exited.connect(func() -> void:
+		_pulse_button(btn, 1.0)
+	)
+	btn.pressed.connect(func() -> void:
+		if kind == "back":
+			sound_fx.play_ui_back()
+		else:
+			sound_fx.play_ui_confirm()
+	)
+
+
+func _wire_focus_neighbors() -> void:
+	var title_btns: Array[Button] = [btn_play, btn_practice, btn_title_guide, btn_title_options, btn_quit]
+	for i in range(title_btns.size()):
+		title_btns[i].focus_neighbor_top = title_btns[(i - 1 + title_btns.size()) % title_btns.size()].get_path()
+		title_btns[i].focus_neighbor_bottom = title_btns[(i + 1) % title_btns.size()].get_path()
+
+	btn_rule_judo.focus_neighbor_right = btn_rule_sub.get_path()
+	btn_rule_sub.focus_neighbor_left = btn_rule_judo.get_path()
+	btn_rule_judo.focus_neighbor_bottom = btn_rule_grappling.get_path()
+	btn_rule_sub.focus_neighbor_bottom = btn_rule_wrestling.get_path()
+	btn_rule_grappling.focus_neighbor_top = btn_rule_judo.get_path()
+	btn_rule_grappling.focus_neighbor_right = btn_rule_wrestling.get_path()
+	btn_rule_grappling.focus_neighbor_bottom = btn_attire_gi.get_path()
+	btn_rule_wrestling.focus_neighbor_top = btn_rule_sub.get_path()
+	btn_rule_wrestling.focus_neighbor_left = btn_rule_grappling.get_path()
+	btn_rule_wrestling.focus_neighbor_bottom = btn_attire_nogi.get_path()
+	btn_attire_gi.focus_neighbor_right = btn_attire_nogi.get_path()
+	btn_attire_nogi.focus_neighbor_left = btn_attire_gi.get_path()
+	btn_mode_ai.focus_neighbor_right = btn_mode_2p.get_path()
+	btn_mode_2p.focus_neighbor_left = btn_mode_ai.get_path()
+	btn_diff_0.focus_neighbor_right = btn_diff_1.get_path()
+	btn_diff_1.focus_neighbor_left = btn_diff_0.get_path()
+	btn_diff_1.focus_neighbor_right = btn_diff_2.get_path()
+	btn_diff_2.focus_neighbor_left = btn_diff_1.get_path()
+	btn_setup_back.focus_neighbor_right = btn_start.get_path()
+	btn_start.focus_neighbor_left = btn_setup_back.get_path()
+
+	var pause_btns: Array[Button] = [btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_menu]
+	for i in range(pause_btns.size()):
+		pause_btns[i].focus_neighbor_top = pause_btns[(i - 1 + pause_btns.size()) % pause_btns.size()].get_path()
+		pause_btns[i].focus_neighbor_bottom = pause_btns[(i + 1) % pause_btns.size()].get_path()
+
+	btn_ctrl_mouse.focus_neighbor_right = btn_ctrl_kb.get_path()
+	btn_ctrl_kb.focus_neighbor_left = btn_ctrl_mouse.get_path()
+	btn_opt_reset.focus_neighbor_right = btn_opt_back.get_path()
+	btn_opt_back.focus_neighbor_left = btn_opt_reset.get_path()
+	btn_rematch.focus_neighbor_bottom = btn_over_menu.get_path()
+	btn_over_menu.focus_neighbor_top = btn_rematch.get_path()
 
 
 func _wire_ui() -> void:
+	UiThemeBuilder.apply_primary_button(btn_play)
+	UiThemeBuilder.apply_primary_button(btn_start)
+	UiThemeBuilder.apply_primary_button(btn_resume)
+	UiThemeBuilder.apply_primary_button(btn_rematch)
+	UiThemeBuilder.apply_primary_button(btn_close_guide)
+
+	for b: Button in [btn_play, btn_practice, btn_title_guide, btn_title_options, btn_rule_judo, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_start, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch]:
+		_wire_button_fx(b, "confirm")
+	for b: Button in [btn_quit, btn_setup_back, btn_opt_reset, btn_opt_back, btn_menu, btn_over_menu, btn_close_guide]:
+		_wire_button_fx(b, "back")
+
+	btn_play.pressed.connect(open_setup_screen)
+	btn_practice.pressed.connect(_on_practice_pressed)
+	btn_title_guide.pressed.connect(set_guide_open.bind(true))
+	btn_title_options.pressed.connect(open_options_screen.bind("title"))
+	btn_quit.pressed.connect(_on_quit_pressed)
+
 	btn_rule_judo.pressed.connect(_on_select_ruleset.bind("judo"))
 	btn_rule_sub.pressed.connect(_on_select_ruleset.bind("sub_only"))
 	btn_rule_grappling.pressed.connect(_on_select_ruleset.bind("grappling"))
@@ -287,13 +559,21 @@ func _wire_ui() -> void:
 	btn_diff_0.pressed.connect(_on_select_diff.bind(0))
 	btn_diff_1.pressed.connect(_on_select_diff.bind(1))
 	btn_diff_2.pressed.connect(_on_select_diff.bind(2))
-	btn_start.pressed.connect(_on_start_pressed)
-	btn_title_guide.pressed.connect(set_guide_open.bind(true))
-	btn_quit.pressed.connect(_on_quit_pressed)
+	btn_setup_back.pressed.connect(return_to_title)
+	btn_start.pressed.connect(open_vs_screen)
+
+	master_slider.value_changed.connect(_on_master_slider_changed)
+	sfx_slider.value_changed.connect(_on_sfx_slider_changed)
+	ui_slider.value_changed.connect(_on_ui_slider_changed)
+	fullscreen_toggle.toggled.connect(_on_fullscreen_toggled)
+	btn_ctrl_mouse.pressed.connect(_on_select_p1_mouse.bind(true))
+	btn_ctrl_kb.pressed.connect(_on_select_p1_mouse.bind(false))
+	btn_opt_reset.pressed.connect(_on_options_reset)
+	btn_opt_back.pressed.connect(close_options_screen)
 
 	btn_resume.pressed.connect(_on_resume_pressed)
 	btn_restart_match.pressed.connect(_on_start_pressed)
-	btn_mute.pressed.connect(_on_toggle_mute)
+	btn_pause_options.pressed.connect(open_options_screen.bind("paused"))
 	btn_pause_guide.pressed.connect(set_guide_open.bind(true))
 	btn_menu.pressed.connect(return_to_title)
 
@@ -302,41 +582,189 @@ func _wire_ui() -> void:
 	btn_close_guide.pressed.connect(set_guide_open.bind(false))
 
 
+func open_setup_screen() -> void:
+	match_state = "setup"
+	title_screen.visible = false
+	options_screen.visible = false
+	vs_screen.visible = false
+	guide_overlay.visible = false
+	_refresh_setup_buttons()
+	_refresh_preview_fighters()
+	_fade_in_screen(setup_screen)
+	btn_start.grab_focus()
+
+
+func open_options_screen(from_state: String = "title") -> void:
+	_options_return_state = from_state
+	match_state = "options"
+	title_screen.visible = false
+	setup_screen.visible = false
+	pause_overlay.visible = false
+	guide_overlay.visible = false
+	_sync_options_ui()
+	_fade_in_screen(options_screen)
+	btn_opt_back.grab_focus()
+
+
+func close_options_screen() -> void:
+	settings.save_settings()
+	options_screen.visible = false
+	if _options_return_state == "paused":
+		match_state = "paused"
+		_rebuild_pause_tech_list()
+		_fade_in_screen(pause_overlay)
+		btn_resume.grab_focus()
+	else:
+		match_state = "title"
+		_fade_in_screen(title_screen)
+		btn_play.grab_focus()
+
+
+func open_vs_screen() -> void:
+	match_state = "vs"
+	title_screen.visible = false
+	setup_screen.visible = false
+	options_screen.visible = false
+	guide_overlay.visible = false
+	pause_overlay.visible = false
+	over_overlay.visible = false
+	top_bar.visible = false
+	_vs_remaining = VS_DURATION_REAL_SEC
+	_vs_grace = 0.16
+	var rule_tag: String = "JUDO" if ruleset_mode == "judo" else ("SUB ONLY" if ruleset_mode == "sub_only" else ("WRESTLING" if ruleset_mode == "wrestling" else "GRAPPLING"))
+	var att_tag: String = "NO-GI" if attire_mode == "nogi" else "GI"
+	var rival_tag: String = BELT_NAMES[clampi(ai_difficulty, 0, 2)] if vs_ai else "2P LOCAL"
+	vs_meta_label.text = "%s · %s · %s" % [rule_tag, att_tag, rival_tag]
+	vs_sash.scale = Vector2(1.0, 0.2)
+	vs_sash.pivot_offset = vs_sash.size * 0.5
+	_fade_in_screen(vs_screen)
+	var stw: Tween = vs_sash.create_tween()
+	stw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	stw.set_trans(Tween.TRANS_CUBIC)
+	stw.set_ease(Tween.EASE_OUT)
+	stw.tween_property(vs_sash, "scale", Vector2(1.0, 1.0), 0.22)
+	sound_fx.play_signal("start")
+
+
+func skip_vs_screen() -> void:
+	if match_state != "vs":
+		return
+	vs_screen.visible = false
+	start_match(vs_ai, ai_difficulty, ruleset_mode, attire_mode)
+
+
 func set_guide_open(open: bool) -> void:
-	guide_overlay.visible = open
+	if open:
+		_guide_return_focus = get_viewport().gui_get_focus_owner()
+		_fade_in_screen(guide_overlay)
+		btn_close_guide.grab_focus()
+	else:
+		guide_overlay.visible = false
+		if _guide_return_focus != null and is_instance_valid(_guide_return_focus) and _guide_return_focus.is_visible_in_tree():
+			_guide_return_focus.grab_focus()
+		_guide_return_focus = null
+
+
+func _sync_options_ui() -> void:
+	_syncing_options = true
+	master_slider.value = roundf(settings.master_volume * 100.0)
+	sfx_slider.value = roundf(settings.sfx_volume * 100.0)
+	ui_slider.value = roundf(settings.ui_volume * 100.0)
+	master_val_label.text = "%d %%" % int(roundf(settings.master_volume * 100.0))
+	sfx_val_label.text = "%d %%" % int(roundf(settings.sfx_volume * 100.0))
+	ui_val_label.text = "%d %%" % int(roundf(settings.ui_volume * 100.0))
+	fullscreen_toggle.button_pressed = settings.fullscreen
+	UiThemeBuilder.apply_toggle_button(btn_ctrl_mouse, settings.p1_mouse_enabled)
+	UiThemeBuilder.apply_toggle_button(btn_ctrl_kb, not settings.p1_mouse_enabled)
+	_syncing_options = false
+
+
+func _on_master_slider_changed(val: float) -> void:
+	if _syncing_options:
+		return
+	settings.master_volume = clampf(val / 100.0, 0.0, 1.0)
+	master_val_label.text = "%d %%" % int(roundf(val))
+	settings.apply_to_sound(sound_fx)
+
+
+func _on_sfx_slider_changed(val: float) -> void:
+	if _syncing_options:
+		return
+	settings.sfx_volume = clampf(val / 100.0, 0.0, 1.0)
+	sfx_val_label.text = "%d %%" % int(roundf(val))
+	settings.apply_to_sound(sound_fx)
+
+
+func _on_ui_slider_changed(val: float) -> void:
+	if _syncing_options:
+		return
+	settings.ui_volume = clampf(val / 100.0, 0.0, 1.0)
+	ui_val_label.text = "%d %%" % int(roundf(val))
+	settings.apply_to_sound(sound_fx)
+
+
+func _on_fullscreen_toggled(toggled_on: bool) -> void:
+	if _syncing_options:
+		return
+	settings.fullscreen = toggled_on
+	settings.apply_fullscreen()
+	settings.save_settings()
+
+
+func _on_select_p1_mouse(enabled: bool) -> void:
+	settings.p1_mouse_enabled = enabled
+	p1_mouse_enabled = enabled
+	_sync_options_ui()
+	settings.save_settings()
+
+
+func _on_options_reset() -> void:
+	settings.reset_defaults(true)
+	p1_mouse_enabled = settings.p1_mouse_enabled
+	settings.apply_to_sound(sound_fx)
+	settings.apply_fullscreen()
+	_sync_options_ui()
+
+
+func _refresh_preview_fighters() -> void:
+	if match_state in ["title", "setup", "options"]:
+		_destroy_judokas()
+		_spawn_judokas()
+		p1.set_controls_enabled(false)
+		p2.set_controls_enabled(false)
+		p1.ambient_idle = true
+		p2.ambient_idle = true
 
 
 func _on_select_ruleset(mode: String) -> void:
 	ruleset_mode = mode
 	if mode == "wrestling":
 		attire_mode = "nogi"
-	_refresh_title_buttons()
-	if match_state == "title":
-		_destroy_judokas()
-		_spawn_judokas()
-		p1.set_controls_enabled(false)
-		p2.set_controls_enabled(false)
+	elif mode == "judo":
+		attire_mode = "gi"
+	_refresh_setup_buttons()
+	_refresh_preview_fighters()
 
 
 func _on_select_attire(attire: String) -> void:
 	attire_mode = attire
-	_refresh_title_buttons()
-	if match_state == "title":
-		_destroy_judokas()
-		_spawn_judokas()
-		p1.set_controls_enabled(false)
-		p2.set_controls_enabled(false)
+	_refresh_setup_buttons()
+	_refresh_preview_fighters()
 
 
 func _on_select_mode(use_ai: bool) -> void:
 	vs_ai = use_ai
-	_refresh_title_buttons()
+	_refresh_setup_buttons()
 
 
 func _on_select_diff(level: int) -> void:
 	ai_difficulty = clampi(level, 0, 2)
 	ai.set_difficulty(ai_difficulty)
-	_refresh_title_buttons()
+	_refresh_setup_buttons()
+
+
+func _on_practice_pressed() -> void:
+	start_match(true, 0, ruleset_mode, attire_mode)
 
 
 func _on_start_pressed() -> void:
@@ -351,19 +779,30 @@ func _on_quit_pressed() -> void:
 	request_quit()
 
 
-func _refresh_title_buttons() -> void:
-	btn_rule_judo.add_theme_stylebox_override("normal", _style_selected if ruleset_mode == "judo" else _style_normal)
-	btn_rule_sub.add_theme_stylebox_override("normal", _style_selected if ruleset_mode == "sub_only" else _style_normal)
-	btn_rule_grappling.add_theme_stylebox_override("normal", _style_selected if ruleset_mode == "grappling" else _style_normal)
-	btn_rule_wrestling.add_theme_stylebox_override("normal", _style_selected if ruleset_mode == "wrestling" else _style_normal)
-	btn_attire_gi.add_theme_stylebox_override("normal", _style_selected if attire_mode == "gi" else _style_normal)
-	btn_attire_nogi.add_theme_stylebox_override("normal", _style_selected if attire_mode == "nogi" else _style_normal)
-	btn_mode_ai.add_theme_stylebox_override("normal", _style_selected if vs_ai else _style_normal)
-	btn_mode_2p.add_theme_stylebox_override("normal", _style_selected if not vs_ai else _style_normal)
+func _refresh_setup_buttons() -> void:
+	var mode_map: Dictionary = {
+		"judo": btn_rule_judo,
+		"sub_only": btn_rule_sub,
+		"grappling": btn_rule_grappling,
+		"wrestling": btn_rule_wrestling,
+	}
+	for k: String in mode_map.keys():
+		var b: Button = mode_map[k] as Button
+		var sel: bool = ruleset_mode == k
+		b.add_theme_stylebox_override("normal", UiThemeBuilder.make_card_style(sel))
+		b.add_theme_stylebox_override("hover", UiThemeBuilder.make_card_style(true))
+
+	UiThemeBuilder.apply_toggle_button(btn_attire_gi, attire_mode == "gi")
+	UiThemeBuilder.apply_toggle_button(btn_attire_nogi, attire_mode == "nogi")
+	UiThemeBuilder.apply_toggle_button(btn_mode_ai, vs_ai)
+	UiThemeBuilder.apply_toggle_button(btn_mode_2p, not vs_ai)
 	diff_section.visible = vs_ai
-	btn_diff_0.add_theme_stylebox_override("normal", _style_selected if ai_difficulty == 0 else _style_normal)
-	btn_diff_1.add_theme_stylebox_override("normal", _style_selected if ai_difficulty == 1 else _style_normal)
-	btn_diff_2.add_theme_stylebox_override("normal", _style_selected if ai_difficulty == 2 else _style_normal)
+	var belt_btns: Array[Button] = [btn_diff_0, btn_diff_1, btn_diff_2]
+	for i in range(3):
+		var sel_b: bool = ai_difficulty == i
+		belt_btns[i].add_theme_stylebox_override("normal", UiThemeBuilder.make_belt_style(BELT_COLORS[i], sel_b))
+		belt_btns[i].add_theme_stylebox_override("hover", UiThemeBuilder.make_belt_style(BELT_COLORS[i], true))
+		belt_btns[i].add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT if sel_b else UiThemeBuilder.WASHI)
 
 
 func _reset_stats() -> void:
@@ -412,7 +851,10 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 
 	match_state = "playing"
 	_input_grace_timer = 0.14
-	title_overlay.visible = false
+	title_screen.visible = false
+	setup_screen.visible = false
+	vs_screen.visible = false
+	options_screen.visible = false
 	pause_overlay.visible = false
 	over_overlay.visible = false
 	guide_overlay.visible = false
@@ -451,6 +893,9 @@ func return_to_title() -> void:
 	ground_ctrl.stop()
 	ground_hud.visible = false
 	guide_overlay.visible = false
+	setup_screen.visible = false
+	vs_screen.visible = false
+	options_screen.visible = false
 	_vfx_particles.clear()
 	_vfx_rings.clear()
 	_vfx_callouts.clear()
@@ -461,16 +906,18 @@ func return_to_title() -> void:
 	_spawn_judokas()
 	p1.set_controls_enabled(false)
 	p2.set_controls_enabled(false)
+	p1.ambient_idle = true
+	p2.ambient_idle = true
 
-	title_overlay.visible = true
 	pause_overlay.visible = false
 	over_overlay.visible = false
 	top_bar.visible = false
 	controls_bar.visible = false
 	banner_label.visible = false
 	sub_banner_label.visible = false
-	_refresh_title_buttons()
-	_update_mute_button()
+	_refresh_setup_buttons()
+	_fade_in_screen(title_screen)
+	btn_play.grab_focus()
 
 
 func set_paused(paused: bool) -> void:
@@ -482,8 +929,9 @@ func set_paused(paused: bool) -> void:
 		get_tree().paused = true
 		match_state = "paused"
 		ground_hud.visible = false
-		pause_overlay.visible = true
-		_update_mute_button()
+		_rebuild_pause_tech_list()
+		_fade_in_screen(pause_overlay)
+		btn_resume.grab_focus()
 	else:
 		if match_state != "paused":
 			return
@@ -496,17 +944,13 @@ func set_paused(paused: bool) -> void:
 		match_state = "playing"
 		_input_grace_timer = 0.14
 		guide_overlay.visible = false
+		options_screen.visible = false
 		pause_overlay.visible = false
 		_update_hud()
 
 
 func _on_toggle_mute() -> void:
 	sound_fx.toggle_mute()
-	_update_mute_button()
-
-
-func _update_mute_button() -> void:
-	btn_mute.text = "SONIDO: OFF" if sound_fx.muted else "SONIDO: ON"
 
 
 func _leg_takedowns_enabled() -> bool:
@@ -613,20 +1057,42 @@ func _destroy_judokas() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _quitting or event.is_echo():
 		return
+	if event is InputEventKey:
+		var fk := event as InputEventKey
+		if fk.pressed and fk.physical_keycode == KEY_F11:
+			settings.fullscreen = not settings.fullscreen
+			settings.apply_fullscreen()
+			settings.save_settings()
+			if options_screen.visible:
+				_sync_options_ui()
+			return
 	if event.is_action_pressed("toggle_mute"):
 		_on_toggle_mute()
 		return
+	if match_state == "vs":
+		if _vs_grace <= 0.0 and (event.is_action_pressed("ui_accept") or event.is_action_pressed("p1_special") or (event is InputEventMouseButton and (event as InputEventMouseButton).pressed)):
+			skip_vs_screen()
+		return
 	if event.is_action_pressed("pause_game"):
 		if guide_overlay.visible:
+			sound_fx.play_ui_back()
 			set_guide_open(false)
+			return
+		if match_state == "options":
+			sound_fx.play_ui_back()
+			close_options_screen()
+			return
+		if match_state == "setup":
+			sound_fx.play_ui_back()
+			return_to_title()
 			return
 		if match_state == "playing":
 			set_paused(true)
 		elif match_state == "paused":
 			set_paused(false)
 		return
-	if match_state == "title" and not guide_overlay.visible and event.is_action_pressed("ui_accept"):
-		start_match(vs_ai, ai_difficulty, ruleset_mode, attire_mode)
+	if match_state == "setup" and not guide_overlay.visible and event.is_action_pressed("ui_accept"):
+		open_vs_screen()
 		return
 	if match_state != "playing":
 		return
@@ -655,6 +1121,14 @@ func _process(_delta: float) -> void:
 		if _quit_remaining <= 0.0 and _quit_frames <= 0:
 			get_tree().quit()
 		return
+
+	_update_ambient_motes(real_dt)
+
+	if match_state == "vs":
+		_vs_grace = maxf(0.0, _vs_grace - real_dt)
+		_vs_remaining -= real_dt
+		if _vs_remaining <= 0.0:
+			skip_vs_screen()
 
 	if match_state == "playing" or _match_over_overlay_pending:
 		if _hitstop_remaining > 0.0:
@@ -1568,7 +2042,13 @@ func _update_camera(real_dt: float) -> void:
 		return
 	var target_pos: Vector2
 	var desired_zoom: float
-	if ground_ctrl.active and match_state == "playing":
+	if match_state == "title":
+		target_pos = Vector2(-132.0, -102.0)
+		desired_zoom = 1.18
+	elif match_state == "setup":
+		target_pos = Vector2(-180.0, -98.0)
+		desired_zoom = 1.06
+	elif ground_ctrl.active and match_state == "playing":
 		target_pos = Vector2(clampf(ground_ctrl.origin_x, -260.0, 260.0), -48.0)
 		desired_zoom = 1.22
 	elif _ippon_focus_active and match_state == "playing":
@@ -1687,50 +2167,106 @@ func _apply_kuzushi_bar(fill: ColorRect, val: float, dir_sign: float) -> void:
 
 
 func _draw_dojo() -> void:
-	backdrop.draw_rect(Rect2(-1200.0, -760.0, 2400.0, 760.0), Color("efe5d1"))
-	backdrop.draw_rect(Rect2(-1200.0, -760.0, 2400.0, 120.0), Color("e2d4b8"))
-	var panel_xs: Array[float] = [-540.0, -320.0, 120.0, 340.0]
-	for px: float in panel_xs:
-		backdrop.draw_rect(Rect2(px, -360.0, 200.0, 270.0), Color("f7f1e3"))
-		backdrop.draw_rect(Rect2(px, -360.0, 200.0, 270.0), Color("6e4c36"), false, 5.0)
-		for gx in range(1, 4):
-			var lx: float = px + float(gx) * 50.0
-			backdrop.draw_line(Vector2(lx, -360.0), Vector2(lx, -90.0), Color("9a7759"), 2.0)
-		for gy in range(1, 5):
-			var ly: float = -360.0 + float(gy) * 54.0
-			backdrop.draw_line(Vector2(px, ly), Vector2(px + 200.0, ly), Color("9a7759"), 2.0)
-	var pillar_xs: Array[float] = [-670.0, -100.0, 80.0, 650.0]
-	for px: float in pillar_xs:
-		backdrop.draw_rect(Rect2(px, -760.0, 22.0, 760.0), Color("5b3d2b"))
-		backdrop.draw_rect(Rect2(px + 15.0, -760.0, 7.0, 760.0), Color("462d1f"))
-	backdrop.draw_rect(Rect2(-1200.0, -90.0, 2400.0, 90.0), Color("4b3324"))
-	backdrop.draw_rect(Rect2(-1200.0, -92.0, 2400.0, 6.0), Color("704f37"))
-	backdrop.draw_rect(Rect2(-56.0, -370.0, 112.0, 198.0), Color("c4b28f"))
-	backdrop.draw_rect(Rect2(-44.0, -352.0, 88.0, 160.0), Color("f7f2e6"))
-	backdrop.draw_rect(Rect2(-64.0, -376.0, 128.0, 8.0), Color("3c281b"))
-	backdrop.draw_rect(Rect2(-64.0, -174.0, 128.0, 9.0), Color("3c281b"))
-	backdrop.draw_arc(Vector2(0.0, -295.0), 22.0, 0.25, TAU - 0.15, 28, Color("29231f"), 4.2)
-	backdrop.draw_line(Vector2(-16.0, -252.0), Vector2(18.0, -252.0), Color("29231f"), 3.6)
-	backdrop.draw_line(Vector2(0.0, -264.0), Vector2(0.0, -214.0), Color("29231f"), 4.0)
-	backdrop.draw_line(Vector2(-14.0, -226.0), Vector2(14.0, -226.0), Color("29231f"), 3.2)
-	backdrop.draw_rect(Rect2(16.0, -218.0, 10.0, 10.0), Color("b83a2d"))
-	backdrop.draw_rect(Rect2(-1200.0, 0.0, 2400.0, 400.0), Color("3e2b1f"))
-	backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 42.0), Color("8d7f55"))
-	backdrop.draw_rect(Rect2(-SHIAI_JO_OUT_X, 0.0, SHIAI_JO_OUT_X * 2.0, 42.0), Color("b53a2c"))
-	backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 42.0), Color("b3b473"))
-	var mat_w: float = 130.0
-	for i in range(-3, 3):
-		var mx: float = float(i) * mat_w
-		var shade: Color = Color("b7b878") if (i % 2 == 0) else Color("a6a868")
-		backdrop.draw_rect(Rect2(mx, 0.0, mat_w, 42.0), shade)
-		backdrop.draw_line(Vector2(mx, 0.0), Vector2(mx, 42.0), Color("4f593b"), 2.4)
-		for wy in range(1, 5):
-			var yy: float = float(wy) * 8.0
-			backdrop.draw_line(Vector2(mx + 2.0, yy), Vector2(mx + mat_w - 2.0, yy), Color("96985e", 0.45), 1.0)
+	if ruleset_mode == "wrestling":
+		# Championship wrestling arena
+		backdrop.draw_rect(Rect2(-1200.0, -760.0, 2400.0, 760.0), Color("161A24"))
+		backdrop.draw_rect(Rect2(-1200.0, -480.0, 2400.0, 390.0), Color("1E2433"))
+		for row_i in range(4):
+			var by: float = -360.0 + float(row_i) * 58.0
+			backdrop.draw_rect(Rect2(-900.0, by, 1800.0, 26.0), Color("252D40") if row_i % 2 == 0 else Color("1B202E"))
+		var spot_l := PackedVector2Array([Vector2(-380.0, -680.0), Vector2(-180.0, -680.0), Vector2(-20.0, 0.0), Vector2(-560.0, 0.0)])
+		var spot_r := PackedVector2Array([Vector2(180.0, -680.0), Vector2(380.0, -680.0), Vector2(560.0, 0.0), Vector2(20.0, 0.0)])
+		backdrop.draw_colored_polygon(spot_l, Color(0.85, 0.88, 1.0, 0.06))
+		backdrop.draw_colored_polygon(spot_r, Color(0.85, 0.88, 1.0, 0.06))
+		backdrop.draw_rect(Rect2(-1200.0, -90.0, 2400.0, 90.0), Color("12151E"))
+		backdrop.draw_rect(Rect2(-1200.0, 0.0, 2400.0, 400.0), Color("0E1118"))
+		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 42.0), Color("1D3F7E"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_OUT_X, 0.0, SHIAI_JO_OUT_X * 2.0, 42.0), Color("A83228"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 42.0), Color("2453A1"))
+		backdrop.draw_rect(Rect2(-110.0, 2.0, 220.0, 38.0), Color("1D3F7E"))
+		backdrop.draw_rect(Rect2(-110.0, 2.0, 220.0, 38.0), Color("F2E8D0", 0.72), false, 3.0)
+		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 3.0), Color("D9A94E", 0.6))
+	elif ruleset_mode == "grappling" or ruleset_mode == "sub_only":
+		# Modern competition grappling dojo
+		backdrop.draw_rect(Rect2(-1200.0, -760.0, 2400.0, 760.0), Color("231E1B"))
+		backdrop.draw_rect(Rect2(-1200.0, -760.0, 2400.0, 140.0), Color("181412"))
+		var slat_x: float = -720.0
+		while slat_x <= 720.0:
+			backdrop.draw_rect(Rect2(slat_x, -420.0, 18.0, 330.0), Color("322822"))
+			slat_x += 44.0
+		var beam_c := PackedVector2Array([Vector2(-240.0, -680.0), Vector2(240.0, -680.0), Vector2(540.0, 0.0), Vector2(-540.0, 0.0)])
+		backdrop.draw_colored_polygon(beam_c, Color(0.95, 0.85, 0.65, 0.065))
+		backdrop.draw_rect(Rect2(-56.0, -356.0, 112.0, 176.0), Color("1A1410"))
+		backdrop.draw_rect(Rect2(-56.0, -356.0, 112.0, 176.0), Color("D9A94E", 0.75), false, 3.0)
+		backdrop.draw_arc(Vector2(0.0, -270.0), 28.0, 0.15, TAU - 0.15, 28, Color("D9A94E"), 4.2)
+		backdrop.draw_rect(Rect2(-1200.0, -90.0, 2400.0, 90.0), Color("161210"))
+		backdrop.draw_rect(Rect2(-1200.0, -92.0, 2400.0, 5.0), Color("D9A94E", 0.55))
+		backdrop.draw_rect(Rect2(-1200.0, 0.0, 2400.0, 400.0), Color("120E0B"))
+		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 42.0), Color("4E473E"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_OUT_X, 0.0, SHIAI_JO_OUT_X * 2.0, 42.0), Color("A83228"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 42.0), Color("8E8678"))
+		var mat_wg: float = 130.0
+		for i in range(-3, 3):
+			var mxg: float = float(i) * mat_wg
+			backdrop.draw_rect(Rect2(mxg, 0.0, mat_wg, 42.0), Color("968D7E") if (i % 2 == 0) else Color("857D6F"))
+			backdrop.draw_line(Vector2(mxg, 0.0), Vector2(mxg, 42.0), Color("3A332D"), 2.0)
+		backdrop.draw_line(Vector2(-TATAMI_OUTER_X, 0.0), Vector2(TATAMI_OUTER_X, 0.0), Color("D9A94E", 0.72), 2.5)
+	else:
+		# Classic warm Judo dojo with lit shoji windows and sunlight beams
+		backdrop.draw_rect(Rect2(-1200.0, -760.0, 2400.0, 760.0), Color("efe5d1"))
+		backdrop.draw_rect(Rect2(-1200.0, -760.0, 2400.0, 120.0), Color("e2d4b8"))
+		var panel_xs: Array[float] = [-540.0, -320.0, 120.0, 340.0]
+		for px: float in panel_xs:
+			backdrop.draw_rect(Rect2(px, -360.0, 200.0, 270.0), Color("fbf5e6"))
+			backdrop.draw_rect(Rect2(px, -360.0, 200.0, 270.0), Color("6e4c36"), false, 5.0)
+			for gx in range(1, 4):
+				var lx: float = px + float(gx) * 50.0
+				backdrop.draw_line(Vector2(lx, -360.0), Vector2(lx, -90.0), Color("9a7759"), 2.0)
+			for gy in range(1, 5):
+				var ly: float = -360.0 + float(gy) * 54.0
+				backdrop.draw_line(Vector2(px, ly), Vector2(px + 200.0, ly), Color("9a7759"), 2.0)
+		var ray1 := PackedVector2Array([Vector2(120.0, -360.0), Vector2(320.0, -360.0), Vector2(180.0, 0.0), Vector2(-110.0, 0.0)])
+		var ray2 := PackedVector2Array([Vector2(340.0, -360.0), Vector2(540.0, -360.0), Vector2(420.0, 0.0), Vector2(140.0, 0.0)])
+		backdrop.draw_colored_polygon(ray1, Color(1.0, 0.94, 0.76, 0.14))
+		backdrop.draw_colored_polygon(ray2, Color(1.0, 0.94, 0.76, 0.11))
+		var pillar_xs: Array[float] = [-670.0, -100.0, 80.0, 650.0]
+		for px: float in pillar_xs:
+			backdrop.draw_rect(Rect2(px, -760.0, 22.0, 760.0), Color("5b3d2b"))
+			backdrop.draw_rect(Rect2(px + 15.0, -760.0, 7.0, 760.0), Color("462d1f"))
+		backdrop.draw_rect(Rect2(-1200.0, -90.0, 2400.0, 90.0), Color("4b3324"))
+		backdrop.draw_rect(Rect2(-1200.0, -92.0, 2400.0, 6.0), Color("704f37"))
+		backdrop.draw_rect(Rect2(-56.0, -370.0, 112.0, 198.0), Color("c4b28f"))
+		backdrop.draw_rect(Rect2(-44.0, -352.0, 88.0, 160.0), Color("f7f2e6"))
+		backdrop.draw_rect(Rect2(-64.0, -376.0, 128.0, 8.0), Color("3c281b"))
+		backdrop.draw_rect(Rect2(-64.0, -174.0, 128.0, 9.0), Color("3c281b"))
+		backdrop.draw_arc(Vector2(0.0, -295.0), 22.0, 0.25, TAU - 0.15, 28, Color("29231f"), 4.2)
+		backdrop.draw_line(Vector2(-16.0, -252.0), Vector2(18.0, -252.0), Color("29231f"), 3.6)
+		backdrop.draw_line(Vector2(0.0, -264.0), Vector2(0.0, -214.0), Color("29231f"), 4.0)
+		backdrop.draw_line(Vector2(-14.0, -226.0), Vector2(14.0, -226.0), Color("29231f"), 3.2)
+		backdrop.draw_rect(Rect2(16.0, -218.0, 10.0, 10.0), Color("b83a2d"))
+		backdrop.draw_rect(Rect2(-1200.0, 0.0, 2400.0, 400.0), Color("3e2b1f"))
+		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 42.0), Color("8d7f55"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_OUT_X, 0.0, SHIAI_JO_OUT_X * 2.0, 42.0), Color("A83228"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 42.0), Color("b3b473"))
+		var mat_w: float = 130.0
+		for i in range(-3, 3):
+			var mx: float = float(i) * mat_w
+			var shade: Color = Color("b7b878") if (i % 2 == 0) else Color("a6a868")
+			backdrop.draw_rect(Rect2(mx, 0.0, mat_w, 42.0), shade)
+			backdrop.draw_line(Vector2(mx, 0.0), Vector2(mx, 42.0), Color("4f593b"), 2.4)
+			for wy in range(1, 5):
+				var yy: float = float(wy) * 8.0
+				backdrop.draw_line(Vector2(mx + 2.0, yy), Vector2(mx + mat_w - 2.0, yy), Color("96985e", 0.45), 1.0)
+		backdrop.draw_line(Vector2(-TATAMI_OUTER_X, 0.0), Vector2(TATAMI_OUTER_X, 0.0), Color("454c33"), 2.0)
+
 	backdrop.draw_rect(Rect2(-SPAWN_OFFSET_X - 24.0, 1.0, 48.0, 6.0), Color("f5f2ea"))
 	backdrop.draw_rect(Rect2(SPAWN_OFFSET_X - 24.0, 1.0, 48.0, 6.0), Color("2859ad"))
 	backdrop.draw_line(Vector2(-TATAMI_OUTER_X, 42.0), Vector2(TATAMI_OUTER_X, 42.0), Color("2e2016"), 3.0)
-	backdrop.draw_line(Vector2(-TATAMI_OUTER_X, 0.0), Vector2(TATAMI_OUTER_X, 0.0), Color("454c33"), 2.0)
+
+	var mote_col: Color = Color("F7E9C4", 0.34) if ruleset_mode == "judo" else (Color("D9C79E", 0.28) if ruleset_mode != "wrestling" else Color("BFD5FF", 0.24))
+	for m: Dictionary in _ambient_motes:
+		backdrop.draw_circle(Vector2(float(m["x"]), float(m["y"])), float(m["r"]), mote_col)
+
 	if p1 != null and not ground_ctrl.active:
 		_draw_shadow(p1)
 	if p2 != null and not ground_ctrl.active:
