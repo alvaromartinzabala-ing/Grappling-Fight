@@ -674,27 +674,34 @@ theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
 
 [node name="DiffRow" type="HBoxContainer" parent="HUD/SetupScreen/Panel/VBox/DiffSection"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 8
 
 [node name="Diff0" type="Button" parent="HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 custom_minimum_size = Vector2(0, 46)
-text = "CINTURÓN BLANCO"
+text = "BLANCO"
 theme_override_font_sizes/font_size = 16
 
 [node name="Diff1" type="Button" parent="HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 custom_minimum_size = Vector2(0, 46)
-text = "CINTURÓN VIOLETA"
+text = "AZUL"
 theme_override_font_sizes/font_size = 16
 
 [node name="Diff2" type="Button" parent="HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 custom_minimum_size = Vector2(0, 46)
-text = "CINTURÓN NEGRO"
+text = "VIOLETA"
+theme_override_font_sizes/font_size = 16
+
+[node name="Diff3" type="Button" parent="HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 46)
+text = "NEGRO"
 theme_override_font_sizes/font_size = 16
 
 [node name="Spacer" type="Control" parent="HUD/SetupScreen/Panel/VBox"]
@@ -810,7 +817,7 @@ theme_override_colors/font_color = Color(0.45, 0.68, 0.98, 1)
 [node name="VsMetaLabel" type="Label" parent="HUD/VsScreen/Center/VBox"]
 layout_mode = 2
 horizontal_alignment = 1
-text = "JUDO · GI · CINTURÓN VIOLETA"
+text = "JUDO · GI · CINTURÓN AZUL"
 theme_override_fonts/font = ExtResource("4_bold")
 theme_override_font_sizes/font_size = 20
 theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)

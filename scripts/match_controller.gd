@@ -67,8 +67,8 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 
 const VS_DURATION_REAL_SEC: float = 1.25
 const AMBIENT_MOTE_COUNT: int = 24
-const BELT_NAMES: Array[String] = ["CINTURÓN BLANCO", "CINTURÓN VIOLETA", "CINTURÓN NEGRO"]
-const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("7E4EB8"), Color("1D1B18")]
+const BELT_NAMES: Array[String] = ["CINTURÓN BLANCO", "CINTURÓN AZUL", "CINTURÓN VIOLETA", "CINTURÓN NEGRO"]
+const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4EB8"), Color("1D1B18")]
 
 @onready var title_screen: Control = $HUD/TitleScreen
 @onready var btn_play: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/PlayBtn
@@ -90,6 +90,7 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("7E4EB8"), Color("1D1B
 @onready var btn_diff_0: Button = $HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow/Diff0
 @onready var btn_diff_1: Button = $HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow/Diff1
 @onready var btn_diff_2: Button = $HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow/Diff2
+@onready var btn_diff_3: Button = $HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow/Diff3
 @onready var btn_setup_back: Button = $HUD/SetupScreen/Panel/VBox/FooterRow/SetupBackBtn
 @onready var btn_start: Button = $HUD/SetupScreen/Panel/VBox/FooterRow/StartBtn
 
@@ -264,6 +265,7 @@ var _capture_pilar2: bool = false
 var _capture_pilar3: bool = false
 var _capture_pilar31: bool = false
 var _capture_pilar32: bool = false
+var _capture_pilar33: bool = false
 var _capture_frame: int = 0
 var _capture_phase: int = 0
 var _capture_dir: String = "/tmp/gf_ground_2d"
@@ -327,7 +329,12 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar3-2" in uargs:
+	if "--capture-pilar3-3" in uargs:
+		_capture_pilar33 = true
+		_capture_dir = "/tmp/gf_pilar3_3"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_start_capture_pilar33()
+	elif "--capture-pilar3-2" in uargs:
 		_capture_pilar32 = true
 		_capture_dir = "/tmp/gf_pilar3_2"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -593,7 +600,8 @@ func _build_visual_guide() -> void:
 	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("left"), UiGlyphs.make_keycap("J")], "Presión · apretar llave / Pin"))
 	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("right"), UiGlyphs.make_keycap("K")], "Pasar / barrer / escapar"))
 	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Espacio"), UiGlyphs.make_keycap("H")], "Sumisión (arriba) · Pararse (abajo)"))
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("L", UiThemeBuilder.MUTED)], "Atajo sumisión (incl. Triángulo)"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("L", UiThemeBuilder.MUTED)], "Sumisión (Tri. Brazo / Tobillo / Armbar)"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Shift"), UiGlyphs.make_keycap("Q")], "Foco: cámara lenta (Tab en Práctica)"))
 
 
 func _rebuild_pause_tech_list() -> void:
@@ -614,7 +622,8 @@ func _rebuild_pause_tech_list() -> void:
 		rows.append([g_key + " / L", "Sostener Pin (2.2 s)"])
 	elif ruleset_mode != "judo":
 		rows.append([s_key + " / L", "Atacar sumisión (tap-out)"])
-	rows.append(["L", "Atajo directo Osoto-gari"])
+	rows.append(["L", "Atajo Osoto / sumisión"])
+	rows.append(["Shift / Q", "Foco (cámara lenta · Tab en Práctica)"])
 	for item: Array in rows:
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 10)
@@ -700,6 +709,8 @@ func _wire_focus_neighbors() -> void:
 	btn_diff_1.focus_neighbor_left = btn_diff_0.get_path()
 	btn_diff_1.focus_neighbor_right = btn_diff_2.get_path()
 	btn_diff_2.focus_neighbor_left = btn_diff_1.get_path()
+	btn_diff_2.focus_neighbor_right = btn_diff_3.get_path()
+	btn_diff_3.focus_neighbor_left = btn_diff_2.get_path()
 	btn_setup_back.focus_neighbor_right = btn_start.get_path()
 	btn_start.focus_neighbor_left = btn_setup_back.get_path()
 
@@ -726,7 +737,7 @@ func _wire_ui() -> void:
 	UiThemeBuilder.apply_primary_button(btn_start_free)
 	UiThemeBuilder.apply_primary_button(btn_tut_go_combat)
 
-	for b: Button in [btn_play, btn_practice, btn_title_guide, btn_title_options, btn_rule_judo, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_start, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
+	for b: Button in [btn_play, btn_practice, btn_title_guide, btn_title_options, btn_rule_judo, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3, btn_start, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
 		_wire_button_fx(b, "confirm")
 	for b: Button in [btn_quit, btn_setup_back, btn_opt_reset, btn_opt_back, btn_menu, btn_over_menu, btn_close_guide, btn_practice_back, btn_tut_exit]:
 		_wire_button_fx(b, "back")
@@ -778,6 +789,7 @@ func _wire_ui() -> void:
 	btn_diff_0.pressed.connect(_on_select_diff.bind(0))
 	btn_diff_1.pressed.connect(_on_select_diff.bind(1))
 	btn_diff_2.pressed.connect(_on_select_diff.bind(2))
+	btn_diff_3.pressed.connect(_on_select_diff.bind(3))
 	btn_setup_back.pressed.connect(return_to_title)
 	btn_start.pressed.connect(open_vs_screen)
 
@@ -853,7 +865,7 @@ func open_vs_screen() -> void:
 	_vs_grace = 0.16
 	var rule_tag: String = "JUDO" if ruleset_mode == "judo" else ("SUB ONLY" if ruleset_mode == "sub_only" else ("WRESTLING" if ruleset_mode == "wrestling" else "GRAPPLING"))
 	var att_tag: String = "NO-GI" if attire_mode == "nogi" else "GI"
-	var rival_tag: String = BELT_NAMES[clampi(ai_difficulty, 0, 2)] if vs_ai else "2P LOCAL"
+	var rival_tag: String = BELT_NAMES[clampi(ai_difficulty, 0, 3)] if vs_ai else "2P LOCAL"
 	vs_meta_label.text = "%s · %s · %s" % [rule_tag, att_tag, rival_tag]
 	vs_sash.scale = Vector2(1.0, 0.2)
 	vs_sash.pivot_offset = vs_sash.size * 0.5
@@ -989,9 +1001,11 @@ func _on_select_mode(use_ai: bool) -> void:
 
 
 func _on_select_diff(level: int) -> void:
-	ai_difficulty = clampi(level, 0, 2)
+	ai_difficulty = clampi(level, 0, 3)
 	ai.set_difficulty(ai_difficulty)
 	_refresh_setup_buttons()
+	if p2 != null and vs_ai and attire_mode == "gi":
+		p2._belt_color = BELT_COLORS[ai_difficulty]
 
 
 func _on_practice_pressed() -> void:
@@ -1192,8 +1206,8 @@ func _refresh_setup_buttons() -> void:
 	UiThemeBuilder.apply_toggle_button(btn_mode_ai, vs_ai)
 	UiThemeBuilder.apply_toggle_button(btn_mode_2p, not vs_ai)
 	diff_section.visible = vs_ai
-	var belt_btns: Array[Button] = [btn_diff_0, btn_diff_1, btn_diff_2]
-	for i in range(3):
+	var belt_btns: Array[Button] = [btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3]
+	for i in range(4):
 		var sel_b: bool = ai_difficulty == i
 		belt_btns[i].add_theme_stylebox_override("normal", UiThemeBuilder.make_belt_style(BELT_COLORS[i], sel_b))
 		belt_btns[i].add_theme_stylebox_override("hover", UiThemeBuilder.make_belt_style(BELT_COLORS[i], true))
@@ -1235,7 +1249,7 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 	_ippon_focus_active = false
 
 	vs_ai = use_ai
-	ai_difficulty = clampi(ai_diff, 0, 2)
+	ai_difficulty = clampi(ai_diff, 0, 3)
 	ai.set_difficulty(ai_difficulty)
 	ruleset_mode = ruleset if ruleset in ["judo", "sub_only", "grappling", "wrestling"] else "judo"
 	attire_mode = "nogi" if attire == "nogi" else "gi"
@@ -1400,6 +1414,8 @@ func _spawn_judokas() -> void:
 	p2.position = Vector2(SPAWN_OFFSET_X, 0.0)
 	add_child(p1)
 	add_child(p2)
+	if vs_ai and attire_mode == "gi":
+		p2._belt_color = BELT_COLORS[clampi(ai_difficulty, 0, 3)]
 	p1.impact_reported.connect(_on_judoka_impact)
 	p2.impact_reported.connect(_on_judoka_impact)
 	p1.grip_changed.connect(_on_grip_changed)
@@ -1634,7 +1650,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar32:
+	if _capture_pilar33:
+		_step_capture_pilar33(real_dt)
+	elif _capture_pilar32:
 		_step_capture_pilar32(real_dt)
 	elif _capture_pilar31:
 		_step_capture_pilar31(real_dt)
@@ -1738,6 +1756,10 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if round_active:
+		if _capture_pilar33:
+			_apply_capture_pilar33_inputs()
+			ground_judge.step(delta, p1, p2)
+			return
 		if _capture_pilar32:
 			_apply_capture_pilar32_inputs()
 			ground_judge.step(delta, p1, p2)
@@ -2080,7 +2102,7 @@ func _on_judoka_impact(judoka_id: int, impact_speed: float, back_dot: float, _bo
 	if ruleset_mode == "grappling" or ruleset_mode == "sub_only" or ruleset_mode == "wrestling":
 		if ground_judge.has_scored_takedown():
 			return
-		var valid_takedown: bool = impact_speed >= 95.0 and (absf(back_dot) >= 0.22 or absf(fallen.torso.rotation) >= 0.85)
+		var valid_takedown: bool = impact_speed >= 95.0 and (absf(back_dot) >= 0.22 or absf(fallen.torso.rotation) >= 0.85 or (fallen.thrown_timer > 0.0 and fallen.torso.global_position.y >= -52.0))
 		if not valid_takedown:
 			return
 		var fall_x: float = fallen.torso.global_position.x
@@ -2147,7 +2169,7 @@ func _on_ground_position_changed(new_pos: String, top_id: int, _bottom_id: int, 
 	_spawn_dust(Vector2(ground_judge.origin_x, -2.0), 7, 0.85, 0.95)
 	sound_fx.play_signal("waza_ari")
 	_shake_power = maxf(_shake_power, 7.5)
-	if reason == "Pasaje de Guardia":
+	if reason == "Pase de Guardia":
 		var pk: String = "p1_pass" if top_id == 1 else "p2_pass"
 		stats[pk] = int(stats[pk]) + 1
 	elif reason == "Barrido":
@@ -2160,10 +2182,20 @@ func _on_ground_position_changed(new_pos: String, top_id: int, _bottom_id: int, 
 			award_pts = PTS_NEAR_FALL
 			award_reason = "Near Fall"
 		award_grappling_points(top_id, award_pts, award_reason, true)
+	elif pts == 0 and new_pos == GroundJudge.POS_GUARD and not ground_judge.has_scored_takedown() and (ruleset_mode == "grappling" or ruleset_mode == "wrestling"):
+		var bot_j: Judoka = p2 if top_id == 1 else p1
+		if bot_j != null and (bot_j.thrown_timer > 0.0 or bot_j.stun_timer > 0.0):
+			ground_judge.mark_takedown_scored(top_id)
+			award_grappling_points(top_id, PTS_TAKEDOWN, "Takedown", true)
+			if top_id == 1:
+				tutorial.notify_takedown_to_ground()
+		else:
+			var lbl_g: String = GroundJudge.get_position_label(new_pos)
+			_spawn_callout(Vector2(ground_judge.origin_x, -108.0), lbl_g, Color("f0c45d"))
 	else:
 		var lbl: String = GroundJudge.get_position_label(new_pos)
 		_spawn_callout(Vector2(ground_judge.origin_x, -108.0), lbl, Color("f0c45d"))
-	if top_id == 1 and reason == "Pasaje de Guardia":
+	if top_id == 1 and reason == "Pase de Guardia":
 		tutorial.notify_pass_or_frame()
 	_update_hud()
 
@@ -3029,6 +3061,122 @@ func _draw_defend_badge(pos: Vector2) -> void:
 	grip_overlay.draw_string(font, pos + Vector2(-sz.x * 0.5, 5.0), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("F2E8D0", pulse))
 
 
+func _start_capture_pilar33() -> void:
+	start_match(false, 1, "sub_only", "nogi", true)
+	_banner_remaining = 0.0
+	banner_label.visible = false
+	sub_banner_label.visible = false
+	_capture_phase = 0
+	_capture_frame = 0
+	_capture_shot_timer = 0.0
+	_capture_saving = false
+	_capture_placed_pin = false
+
+
+func _apply_capture_pilar33_inputs() -> void:
+	if p1 == null or p2 == null:
+		return
+	_capture_frame += 1
+	p1.set_input(0.0, 0.0, false, false, false, false, false, false)
+	p2.set_input(0.0, 0.0, false, false, false, false, false, false)
+	if (_capture_phase == 0 or _capture_phase == 1) and ground_judge.sub_active:
+		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+	elif _capture_phase == 3:
+		p1.set_input(0.35, 0.72, false, false, false, false, false, false)
+		p2.set_input(0.0, 0.85, false, false, false, false, false, false)
+
+
+func _step_capture_pilar33(real_dt: float) -> void:
+	if _capture_saving or p1 == null or p2 == null:
+		return
+	_capture_shot_timer += real_dt
+	var save_name: String = ""
+	if _capture_phase == 0:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 1, "sub_only", "nogi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p2.place_in_pose(Vector2(22.0, -20.0), PI * 0.5)
+			p1.place_in_pose(Vector2(14.0, -56.0), 0.96)
+			p1._set_throw_passthrough(0.65)
+			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_MOUNT, GroundJudge.SUB_ARM_TRIANGLE)
+			ground_judge.sub_progress = 0.62
+			ground_judge.sub_sweet_pos = 0.04
+			ground_judge.sub_attacker_cursor = 0.06
+			ground_judge.step(0.016, p1, p2)
+		elif _capture_shot_timer >= 0.42:
+			save_name = "01_arm_triangle_mount.png"
+	elif _capture_phase == 1:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 1, "sub_only", "nogi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p2.place_in_pose(Vector2(56.0, -22.0), PI * 0.5)
+			p1.place_in_pose(Vector2(-32.0, -26.0), -0.56)
+			p1._set_throw_passthrough(0.65)
+			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_GUARD, GroundJudge.SUB_ANKLE_LOCK)
+			ground_judge.sub_progress = 0.58
+			ground_judge.sub_sweet_pos = 0.04
+			ground_judge.sub_attacker_cursor = 0.06
+			ground_judge.step(0.016, p1, p2)
+		elif _capture_shot_timer >= 0.46:
+			save_name = "02_ankle_lock_2d.png"
+	elif _capture_phase == 2:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			return_to_title()
+			open_setup_screen()
+			_on_select_ruleset("judo")
+			_on_select_mode(true)
+			_on_select_diff(1)
+			setup_screen.modulate.a = 1.0
+		elif _capture_shot_timer >= 0.30:
+			save_name = "03_belt_selector_4belts.png"
+	elif _capture_phase == 3:
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(true, 1, "grappling", "gi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p2.place_in_pose(Vector2(22.0, -20.0), PI * 0.5)
+			p1.place_in_pose(Vector2(-8.0, -52.0), 0.72)
+			ground_judge.mark_takedown_scored(1)
+			ground_judge.current_pos = GroundJudge.POS_MOUNT
+			p1.ground_role = "top"
+			p2.ground_role = "bottom"
+			p1.try_grab()
+			p1.try_secondary_grab()
+		elif _capture_shot_timer >= 0.48:
+			save_name = "04_ground_mount_clean.png"
+	elif _capture_phase >= 4:
+		_capture_pilar33 = false
+		_reset_focus_state()
+		request_quit()
+		return
+
+	if save_name != "":
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, save_name])
+		print("CAP33 %s state=%s pos=%s sub=%s diff=%d jt=%s p1=%s p2=%s" % [
+			save_name, match_state, ground_judge.current_pos,
+			ground_judge.sub_id if ground_judge.sub_active else "none", ai_difficulty,
+			str(p2.get_joint_target_pos(ground_judge.sub_id)) if ground_judge.sub_active else "na",
+			str(p1.torso.global_position), str(p2.torso.global_position)
+		])
+		_capture_phase += 1
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+
+
 func _start_capture_pilar32() -> void:
 	start_match(false, 0, "wrestling", "nogi", true)
 	_banner_remaining = 0.0
@@ -3154,13 +3302,13 @@ func _step_capture_pilar32(real_dt: float) -> void:
 			p2.place_in_pose(Vector2(24.0, -22.0), PI * 0.5)
 			p1.place_in_pose(Vector2(-20.0, -48.0), 1.05)
 			ground_judge.mark_takedown_scored(1)
-			ground_judge.current_pos = GroundJudge.POS_SIDE_CONTROL
+			ground_judge.current_pos = GroundJudge.POS_MOUNT
 			p1.ground_role = "top"
 			p2.ground_role = "bottom"
 			p1.try_grab()
 			p1.try_secondary_grab()
 		elif _capture_shot_timer >= 0.48:
-			save_name = "05_side_control_clean.png"
+			save_name = "05_mount_clean.png"
 	elif _capture_phase == 5:
 		if not _capture_placed_pin:
 			_capture_placed_pin = true
@@ -3472,7 +3620,7 @@ func _step_capture_pilar3(real_dt: float) -> void:
 			p2.place_in_pose(Vector2(24.0, -22.0), PI * 0.5)
 			p1.place_in_pose(Vector2(-18.0, -50.0), 1.24)
 			ground_judge.mark_takedown_scored(1)
-			ground_judge.current_pos = GroundJudge.POS_SIDE_CONTROL
+			ground_judge.current_pos = GroundJudge.POS_MOUNT
 			p1.ground_role = "top"
 			p2.ground_role = "bottom"
 			p1.try_grab()
@@ -3573,7 +3721,7 @@ func _step_capture_pilar2(real_dt: float) -> void:
 			p2.place_in_pose(Vector2(24.0, -22.0), PI * 0.5)
 			p1.place_in_pose(Vector2(-18.0, -50.0), 1.24)
 			ground_judge.mark_takedown_scored(1)
-			ground_judge.current_pos = GroundJudge.POS_SIDE_CONTROL
+			ground_judge.current_pos = GroundJudge.POS_MOUNT
 			p1.ground_role = "top"
 			p2.ground_role = "bottom"
 			p1.try_grab()

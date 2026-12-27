@@ -15,16 +15,15 @@ signal stalling_mate()
 const POS_STANDING: String = "standing"
 const POS_SCRAMBLE: String = "scramble"
 const POS_GUARD: String = "guard"
-const POS_SIDE_CONTROL: String = "side_control"
 const POS_MOUNT: String = "mount"
 const POS_BACK_CONTROL: String = "back_control"
 
 const SUB_RNC: String = "rear_naked_choke"
 const SUB_COLLAR: String = "collar_choke"
 const SUB_ARMBAR: String = "armbar"
-const SUB_KIMURA: String = "kimura"
+const SUB_ARM_TRIANGLE: String = "arm_triangle"
+const SUB_ANKLE_LOCK: String = "ankle_lock"
 const SUB_GUILLOTINE: String = "guillotine"
-const SUB_TRIANGLE: String = "triangle"
 
 const CONSOLIDATE_SEC: float = 0.60
 const STAND_CONFIRM_SEC: float = 0.28
@@ -96,7 +95,6 @@ static func get_position_label(pos_id: String) -> String:
 	match pos_id:
 		POS_SCRAMBLE: return "SCRAMBLE"
 		POS_GUARD: return "GUARDIA"
-		POS_SIDE_CONTROL: return "CONTROL LATERAL"
 		POS_MOUNT: return "MONTADA"
 		POS_BACK_CONTROL: return "ESPALDA"
 		_: return "DE PIE"
@@ -105,36 +103,41 @@ static func get_position_label(pos_id: String) -> String:
 static func get_position_rank(pos_id: String) -> int:
 	match pos_id:
 		POS_GUARD: return 1
-		POS_SIDE_CONTROL: return 2
-		POS_MOUNT: return 3
-		POS_BACK_CONTROL: return 4
+		POS_MOUNT: return 2
+		POS_BACK_CONTROL: return 3
 		_: return 0
 
 
 static func get_submission_label(sid: String) -> String:
 	match sid:
-		SUB_RNC: return "RNC"
+		SUB_RNC: return "MATALEÓN"
 		SUB_COLLAR: return "SOLAPA"
 		SUB_ARMBAR: return "ARMBAR"
-		SUB_KIMURA: return "KIMURA"
+		SUB_ARM_TRIANGLE: return "TRI. BRAZO"
+		SUB_ANKLE_LOCK: return "TOBILLO"
 		SUB_GUILLOTINE: return "GUILLOTINA"
-		SUB_TRIANGLE: return "TRIÁNGULO"
 		_: return "SUMISIÓN"
 
 
-static func select_submission(pos_id: String, attire: String, from_bottom: bool = false) -> String:
+static func select_submission(pos_id: String, attire: String, from_bottom: bool = false, variant: int = 0) -> String:
 	var is_gi: bool = attire == "gi"
 	if from_bottom:
-		return SUB_TRIANGLE if pos_id == POS_GUARD else SUB_GUILLOTINE
+		if variant == 1 and (pos_id == POS_GUARD or pos_id == POS_SCRAMBLE):
+			return SUB_ANKLE_LOCK
+		return SUB_GUILLOTINE
 	match pos_id:
 		POS_BACK_CONTROL:
 			return SUB_COLLAR if is_gi else SUB_RNC
-		POS_SIDE_CONTROL:
-			return SUB_COLLAR if is_gi else SUB_KIMURA
 		POS_MOUNT:
-			return SUB_ARMBAR
+			if is_gi and variant == 2:
+				return SUB_COLLAR
+			return SUB_ARM_TRIANGLE if variant == 1 else SUB_ARMBAR
+		POS_GUARD:
+			if is_gi and variant == 0:
+				return SUB_COLLAR
+			return SUB_ANKLE_LOCK if variant == 1 else SUB_GUILLOTINE
 		_:
-			return SUB_GUILLOTINE
+			return SUB_ANKLE_LOCK if variant == 1 else SUB_GUILLOTINE
 
 
 func _init() -> void:
@@ -189,7 +192,7 @@ func reset() -> void:
 func configure(mode: String, attire: String) -> void:
 	ruleset_mode = mode
 	attire_mode = "nogi" if attire == "nogi" else "gi"
-	submissions_allowed = mode != "wrestling"
+	submissions_allowed = mode != "wrestling" and mode != "judo"
 	pin_enabled = mode == "wrestling"
 
 
@@ -232,7 +235,7 @@ func set_submission_input(pid: int, move_x: float, posture_y: float, squeeze_hel
 func can_attempt_submission(pid: int, p1: Judoka, p2: Judoka) -> bool:
 	if not submissions_allowed or sub_active or not active:
 		return false
-	if current_pos == POS_STANDING or current_pos == POS_SCRAMBLE:
+	if current_pos == POS_STANDING:
 		return false
 	var attacker: Judoka = p1 if pid == 1 else p2
 	var defender: Judoka = p2 if pid == 1 else p1
@@ -241,10 +244,10 @@ func can_attempt_submission(pid: int, p1: Judoka, p2: Judoka) -> bool:
 	if attacker.torso.global_position.distance_to(defender.torso.global_position) > 108.0:
 		return false
 	if pid == top_id:
-		return current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or current_pos == POS_SIDE_CONTROL or current_pos == POS_GUARD
-	if pid == bottom_id and current_pos == POS_GUARD:
+		return current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or current_pos == POS_GUARD or current_pos == POS_SCRAMBLE
+	if pid == bottom_id and (current_pos == POS_GUARD or current_pos == POS_SCRAMBLE):
 		return true
-	return false
+	return current_pos == POS_SCRAMBLE
 
 
 func try_start_submission(attacker_id: int, p1: Judoka, p2: Judoka) -> bool:
@@ -255,7 +258,16 @@ func try_start_submission(attacker_id: int, p1: Judoka, p2: Judoka) -> bool:
 	var defender: Judoka = p2 if attacker_id == 1 else p1
 	attacker.stamina = maxf(0.0, attacker.stamina - SUB_ENTRY_COST)
 	sub_active = true
-	sub_id = select_submission(current_pos, attire_mode, attacker_id == bottom_id)
+	var variant: int = 0
+	if current_pos == POS_MOUNT:
+		if attire_mode == "gi" and attacker.posture_input > 0.55:
+			variant = 2
+		elif attacker.move_input * float(attacker.facing) > 0.2:
+			variant = 1
+	elif current_pos == POS_GUARD or current_pos == POS_SCRAMBLE:
+		if attacker.move_input * float(attacker.facing) < -0.2:
+			variant = 1
+	sub_id = select_submission(current_pos, attire_mode, attacker_id == bottom_id, variant)
 	sub_attacker_id = attacker_id
 	sub_defender_id = defender_id
 	sub_progress = SUB_START_PROGRESS
@@ -274,7 +286,7 @@ func try_start_submission(attacker_id: int, p1: Judoka, p2: Judoka) -> bool:
 	return true
 
 
-func force_start_submission(attacker_id: int, p1: Judoka, p2: Judoka, pos_override: String = "") -> void:
+func force_start_submission(attacker_id: int, p1: Judoka, p2: Judoka, pos_override: String = "", sub_override: String = "") -> void:
 	if not submissions_allowed or p1 == null or p2 == null:
 		return
 	if pos_override != "":
@@ -283,8 +295,11 @@ func force_start_submission(attacker_id: int, p1: Judoka, p2: Judoka, pos_overri
 		top_id = attacker_id
 		bottom_id = 2 if attacker_id == 1 else 1
 	var defender_id: int = 2 if attacker_id == 1 else 1
+	if sub_override != "" and not (sub_override == SUB_COLLAR and attire_mode != "gi"):
+		sub_id = sub_override
+	else:
+		sub_id = select_submission(current_pos, attire_mode, attacker_id == bottom_id)
 	sub_active = true
-	sub_id = select_submission(current_pos, attire_mode, attacker_id == bottom_id)
 	sub_attacker_id = attacker_id
 	sub_defender_id = defender_id
 	sub_progress = SUB_START_PROGRESS
@@ -335,10 +350,8 @@ func classify_raw(p1: Judoka, p2: Judoka) -> Dictionary:
 
 	var pos_res: String = POS_SCRAMBLE
 	if bot_back >= 0.45 or bot_h <= 46.0:
-		if dist_x <= 38.0 and (top_h - bot_h) >= 18.0:
+		if dist_x <= 58.0 and (top_h - bot_h) >= 14.0:
 			pos_res = POS_MOUNT
-		elif dist_x <= 78.0 and top_h <= 76.0:
-			pos_res = POS_SIDE_CONTROL
 		elif dist_x <= 120.0:
 			pos_res = POS_GUARD
 	elif not bot_j.is_facing_opponent(top_j) and dist <= 98.0 and (top_j.torso.global_position.x - bot_j.torso.global_position.x) * float(bot_j.facing) < 0.0:
@@ -465,12 +478,13 @@ func _consolidate_position(new_pos: String, new_top: int) -> void:
 		sweep_completed.emit(new_top, new_bot)
 	elif new_rank > prev_scored:
 		_highest_rank_scored[new_top] = new_rank
-		if new_pos == POS_SIDE_CONTROL:
-			pts = PTS_GUARD_PASS
-			reason = "Pasaje de Guardia"
-		elif new_pos == POS_MOUNT:
-			pts = PTS_MOUNT
-			reason = "Montada"
+		if new_pos == POS_MOUNT:
+			if prev_pos == POS_GUARD and prev_top == new_top:
+				pts = PTS_GUARD_PASS
+				reason = "Pase de Guardia"
+			else:
+				pts = PTS_MOUNT
+				reason = "Montada"
 		elif new_pos == POS_BACK_CONTROL:
 			pts = PTS_BACK
 			reason = "Toma de Espalda"
@@ -554,7 +568,6 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 	if sub_id == SUB_ARMBAR:
 		var def_f: float = float(def_j.facing)
 		var att_f: float = float(att_j.facing)
-		# Keep defender pinned flat supine on the mat (legs down/bent, never vertical spikes)
 		var def_flat_rot: float = PI * 0.5 if def_f < 0.0 else -PI * 0.5
 		var d_err: float = wrapf(def_flat_rot - def_j.torso.rotation, -PI, PI)
 		def_j.torso.apply_torque(clampf(d_err * 240000.0 - def_j.torso.angular_velocity * 48000.0, -320000.0, 320000.0))
@@ -562,7 +575,6 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		def_j.torso.apply_central_force(Vector2(0.0, def_fy))
 		def_j.front_leg.apply_central_force(Vector2(0.0, 3000.0))
 		def_j.back_leg.apply_central_force(Vector2(0.0, 3000.0))
-		# Seat attacker firmly on the mat beside defender's shoulder, leaning back with legs horizontal over chest/collar
 		var seat_x: float = def_j.torso.global_position.x - att_f * 54.0
 		var seat_err: float = seat_x - att_j.torso.global_position.x
 		var att_fy: float = clampf((-28.0 - att_j.torso.global_position.y) * 380.0 - att_j.torso.linear_velocity.y * 85.0, -800.0, 14500.0)
@@ -574,9 +586,49 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		for al: RigidBody2D in [att_j.front_leg, att_j.back_leg]:
 			var l_err: float = wrapf(leg_horiz - al.rotation, -PI, PI)
 			al.apply_torque(clampf(l_err * 58000.0 - al.angular_velocity * 12000.0, -75000.0, 75000.0))
-	if sub_id == SUB_ARMBAR or sub_id == SUB_KIMURA:
 		var arm_dir: Vector2 = (att_j.get_anatomical_anchor("hip") - def_j.get_joint_target_pos(sub_id)).normalized()
 		def_j._get_lead_arm().apply_central_force(arm_dir * (480.0 + sub_progress * 440.0))
+	elif sub_id == SUB_ARM_TRIANGLE:
+		var def_f_at: float = float(def_j.facing)
+		var att_f_at: float = float(att_j.facing)
+		var def_flat_at: float = PI * 0.5 if def_f_at < 0.0 else -PI * 0.5
+		var d_err_at: float = wrapf(def_flat_at - def_j.torso.rotation, -PI, PI)
+		def_j.torso.apply_torque(clampf(d_err_at * 240000.0 - def_j.torso.angular_velocity * 46000.0, -300000.0, 300000.0))
+		var def_fy_at: float = clampf((-20.0 - def_j.torso.global_position.y) * 260.0 - def_j.torso.linear_velocity.y * 85.0, -1400.0, 8800.0)
+		def_j.torso.apply_central_force(Vector2(-def_j.torso.linear_velocity.x * 160.0, def_fy_at))
+		def_j.front_leg.apply_central_force(Vector2(0.0, 2600.0))
+		def_j.back_leg.apply_central_force(Vector2(0.0, 2600.0))
+		var top_x_at: float = def_j.torso.global_position.x - att_f_at * 4.0
+		var att_fx_at: float = clampf((top_x_at - att_j.torso.global_position.x) * 260.0 - att_j.torso.linear_velocity.x * 90.0, -6800.0, 6800.0)
+		var att_fy_at: float = clampf((-52.0 - att_j.torso.global_position.y) * 320.0 - att_j.torso.linear_velocity.y * 85.0, -1200.0, 9600.0)
+		att_j.torso.apply_central_force(Vector2(att_fx_at, att_fy_at))
+		var att_lean_at: float = att_f_at * 0.92
+		var a_err_at: float = wrapf(att_lean_at - att_j.torso.rotation, -PI, PI)
+		att_j.torso.apply_torque(clampf(a_err_at * 160000.0 - att_j.torso.angular_velocity * 32000.0, -240000.0, 240000.0))
+	elif sub_id == SUB_ANKLE_LOCK:
+		var def_f_ak: float = float(def_j.facing)
+		var att_f_ak: float = float(att_j.facing)
+		var def_flat_ak: float = PI * 0.5 if def_f_ak < 0.0 else -PI * 0.5
+		var d_err_ak: float = wrapf(def_flat_ak - def_j.torso.rotation, -PI, PI)
+		def_j.torso.apply_torque(clampf(d_err_ak * 220000.0 - def_j.torso.angular_velocity * 44000.0, -280000.0, 280000.0))
+		var def_fy_ak: float = clampf((-22.0 - def_j.torso.global_position.y) * 260.0 - def_j.torso.linear_velocity.y * 85.0, -1200.0, 8800.0)
+		def_j.torso.apply_central_force(Vector2(0.0, def_fy_ak))
+		var seat_x_ak: float = def_j.torso.global_position.x - att_f_ak * 78.0
+		var att_fx_ak: float = clampf((seat_x_ak - att_j.torso.global_position.x) * 185.0, -4000.0, 4000.0)
+		var att_fy_ak: float = clampf((-26.0 - att_j.torso.global_position.y) * 340.0 - att_j.torso.linear_velocity.y * 85.0, -800.0, 12500.0)
+		att_j.torso.apply_central_force(Vector2(att_fx_ak, att_fy_ak))
+		var att_lean_ak: float = -att_f_ak * 0.56
+		var a_err_ak: float = wrapf(att_lean_ak - att_j.torso.rotation, -PI, PI)
+		att_j.torso.apply_torque(clampf(a_err_ak * 160000.0 - att_j.torso.angular_velocity * 32000.0, -240000.0, 240000.0))
+		var leg_straight_def: float = -def_f_ak * 1.48
+		var dl_err: float = wrapf(leg_straight_def - def_j._get_lead_leg().rotation, -PI, PI)
+		def_j._get_lead_leg().apply_torque(clampf(dl_err * 62000.0 - def_j._get_lead_leg().angular_velocity * 12000.0, -80000.0, 80000.0))
+		var leg_brace_att: float = -att_f_ak * 1.38
+		for al_ak: RigidBody2D in [att_j.front_leg, att_j.back_leg]:
+			var l_err_ak: float = wrapf(leg_brace_att - al_ak.rotation, -PI, PI)
+			al_ak.apply_torque(clampf(l_err_ak * 56000.0 - al_ak.angular_velocity * 11000.0, -72000.0, 72000.0))
+		var ank_dir: Vector2 = (att_j.torso.global_position - def_j.get_anatomical_anchor("ankle_front")).normalized()
+		def_j._get_lead_leg().apply_central_force(ank_dir * (380.0 + sub_progress * 380.0))
 
 	var is_collar: bool = sub_id == SUB_COLLAR and attire_mode == "gi"
 	_sub_sweet_phase += delta * (1.42 if is_collar else 1.65)
@@ -669,21 +721,23 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 			j.sub_progress_vis = 0.0
 		j._update_limb_z_indices()
 
-	# Stabilize chest-to-chest Side Control posture so neither fighter floats or tunnels
-	if active and current_pos == POS_SIDE_CONTROL and top_id != 0 and not sub_active:
-		var t_sc: Judoka = p1 if top_id == 1 else p2
-		var b_sc: Judoka = p2 if top_id == 1 else p1
-		var b_flat: float = PI * 0.5 if float(b_sc.facing) < 0.0 else -PI * 0.5
-		var be: float = wrapf(b_flat - b_sc.torso.rotation, -PI, PI)
-		b_sc.torso.apply_torque(clampf(be * 140000.0 - b_sc.torso.angular_velocity * 26000.0, -220000.0, 220000.0))
-		var t_goal: float = float(t_sc.facing) * 1.05
-		var te: float = wrapf(t_goal - t_sc.torso.rotation, -PI, PI)
-		t_sc.torso.apply_torque(clampf(te * 115000.0 - t_sc.torso.angular_velocity * 22000.0, -190000.0, 190000.0))
-		if t_sc.torso.global_position.y < -58.0:
-			t_sc.torso.apply_central_force(Vector2(0.0, 2600.0))
+	# Stabilize Mount posture cleanly on the 2D profile (no side control intermediate)
+	if active and current_pos == POS_MOUNT and top_id != 0 and not sub_active:
+		var t_mt: Judoka = p1 if top_id == 1 else p2
+		var b_mt: Judoka = p2 if top_id == 1 else p1
+		var b_flat: float = PI * 0.5 if float(b_mt.facing) < 0.0 else -PI * 0.5
+		var be: float = wrapf(b_flat - b_mt.torso.rotation, -PI, PI)
+		b_mt.torso.apply_torque(clampf(be * 145000.0 - b_mt.torso.angular_velocity * 26000.0, -220000.0, 220000.0))
+		var b_fy: float = clampf((-20.0 - b_mt.torso.global_position.y) * 220.0 - b_mt.torso.linear_velocity.y * 70.0, -1000.0, 7600.0)
+		b_mt.torso.apply_central_force(Vector2(0.0, b_fy))
+		var t_goal: float = float(t_mt.facing) * 0.72
+		var te: float = wrapf(t_goal - t_mt.torso.rotation, -PI, PI)
+		t_mt.torso.apply_torque(clampf(te * 115000.0 - t_mt.torso.angular_velocity * 22000.0, -190000.0, 190000.0))
+		if t_mt.torso.global_position.y < -66.0:
+			t_mt.torso.apply_central_force(Vector2(0.0, 2400.0))
 
 	# Real mat weight vector whenever a fighter holds top control (or active Pin)
-	var has_ctrl_top: bool = active and top_id != 0 and (current_pos == POS_GUARD or current_pos == POS_SIDE_CONTROL or current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or pin_active)
+	var has_ctrl_top: bool = active and top_id != 0 and (current_pos == POS_GUARD or current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or pin_active)
 	if has_ctrl_top:
 		var top_j: Judoka = p1 if top_id == 1 else p2
 		var bot_j: Judoka = p2 if top_id == 1 else p1

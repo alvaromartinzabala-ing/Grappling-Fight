@@ -592,8 +592,10 @@ func get_secondary_target_world_pos() -> Vector2:
 
 
 func get_joint_target_pos(sub_id: String) -> Vector2:
-	if sub_id == "armbar" or sub_id == "kimura":
+	if sub_id == "armbar":
 		return get_anatomical_anchor("elbow_front")
+	if sub_id == "ankle_lock":
+		return get_anatomical_anchor("ankle_front")
 	return get_anatomical_anchor("neck")
 
 
@@ -1323,7 +1325,7 @@ func _execute_leg_kake(target: Judoka, tech: String) -> void:
 		var base_dv := Vector2(f * 155.0, -25.0) * power
 		var torso_dv := base_dv + Vector2(f * 45.0, 50.0) * power
 		var leg_dv := base_dv + Vector2(-f * 45.0, -80.0) * power
-		var torque_imp: float = clampf(f * 10200.0 * power, -10800.0, 10800.0)
+		var torque_imp: float = clampf(f * 10800.0 * power, -10800.0, 10800.0)
 		target.torso.apply_central_impulse(torso_dv * target.torso.mass)
 		target.head.apply_central_impulse(torso_dv * target.head.mass)
 		target.front_arm.apply_central_impulse(torso_dv * target.front_arm.mass)
@@ -1332,8 +1334,8 @@ func _execute_leg_kake(target: Judoka, tech: String) -> void:
 		trail_l.apply_central_impulse((leg_dv + Vector2(f * 8.0, 8.0)) * trail_l.mass)
 		target.torso.apply_torque_impulse(torque_imp)
 		target.head.apply_torque_impulse(clampf(torque_imp * 0.14, -1400.0, 1400.0))
-		lead_l.apply_torque_impulse(clampf(torque_imp * 0.24, -2400.0, 2400.0))
-		trail_l.apply_torque_impulse(clampf(torque_imp * 0.22, -2200.0, 2200.0))
+		lead_l.apply_torque_impulse(clampf(torque_imp * 0.24, -2600.0, 2600.0))
+		trail_l.apply_torque_impulse(clampf(torque_imp * 0.22, -2400.0, 2400.0))
 		# Drive attacker cleanly forward ABOVE opponent's falling waist so attacker lands ON TOP
 		_set_throw_passthrough(0.38)
 		_double_leg_follow_timer = 0.50

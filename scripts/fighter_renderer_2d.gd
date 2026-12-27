@@ -76,10 +76,10 @@ func step(delta: float, j: Judoka) -> void:
 
 	var f: float = float(j.facing)
 	var sub_bend: float = 0.0
-	if j.sub_locked_as_attacker and j.active_sub_id == "armbar":
-		sub_bend = -0.34 * f
-	elif j.sub_locked_as_attacker and (j.active_sub_id == "kimura" or j.active_sub_id == "collar_choke"):
-		sub_bend = 0.24 * f
+	if j.sub_locked_as_attacker and (j.active_sub_id == "armbar" or j.active_sub_id == "ankle_lock"):
+		sub_bend = -0.32 * f
+	elif j.sub_locked_as_attacker and (j.active_sub_id == "arm_triangle" or j.active_sub_id == "collar_choke"):
+		sub_bend = 0.26 * f
 	var target_bend: float = clampf(
 		-j.torso.angular_velocity * 0.075
 		+ j.move_input * f * 0.065
@@ -424,15 +424,23 @@ func _get_world_leg_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 				return opp.get_anatomical_anchor("thigh_front" if is_lead else "thigh_back")
 			"guillotine":
 				return opp.get_anatomical_anchor("hip" if is_lead else "thigh_back")
-			"triangle":
-				return opp.get_anatomical_anchor("neck" if is_lead else "shoulder_front")
-	if opp != null and j.sub_locked_as_defender and j.active_sub_id == "armbar":
+			"arm_triangle":
+				var th_at: Vector2 = body.to_global(Vector2(0.0, -32.0))
+				return Vector2(th_at.x - f * (30.0 if is_lead else 14.0), -5.5)
+			"ankle_lock":
+				return opp.get_anatomical_anchor("hip" if is_lead else "thigh_back")
+	if opp != null and j.sub_locked_as_defender and (j.active_sub_id == "armbar" or j.active_sub_id == "arm_triangle"):
 		# Keep defender legs flexed low toward mat (never pointing straight up at ceiling)
 		var d_hip: Vector2 = j.torso.global_position
 		return Vector2(d_hip.x + float(-j.facing) * (44.0 if is_lead else 30.0), -6.5)
-	if opp != null and j.ground_role == "top" and j.ground_pos_label == "CONTROL LATERAL":
-		var th: Vector2 = body.to_global(Vector2(0.0, -32.0))
-		return Vector2(th.x - f * (28.0 if is_lead else 16.0), -5.5)
+	if opp != null and j.sub_locked_as_defender and j.active_sub_id == "ankle_lock":
+		if is_lead:
+			return opp.get_anatomical_anchor("chest")
+		var d_hip_ak: Vector2 = j.torso.global_position
+		return Vector2(d_hip_ak.x + float(-j.facing) * 28.0, -6.5)
+	if opp != null and j.ground_role == "top" and j.ground_pos_label == "MONTADA" and not j.sub_locked_as_attacker:
+		var th_m: Vector2 = body.to_global(Vector2(0.0, -32.0))
+		return Vector2(th_m.x - f * (24.0 if is_lead else 12.0), -5.5)
 	if opp != null and j.active_technique == "osoto" and is_lead and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("ankle_front") + Vector2(f * 18.0, -8.0)
 	if j.sprawling_active:
@@ -471,17 +479,18 @@ func _get_world_arm_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 				return opp.get_anatomical_anchor("neck" if is_lead else "head")
 			"guillotine":
 				return opp.get_anatomical_anchor("neck" if is_lead else "collar")
-			"kimura":
-				return opp.get_anatomical_anchor("wrist_front" if is_lead else "elbow_front")
+			"arm_triangle":
+				return opp.get_anatomical_anchor("neck" if is_lead else "shoulder_front")
+			"ankle_lock":
+				var ank_pt: Vector2 = opp.get_anatomical_anchor("ankle_front")
+				return ank_pt if is_lead else (ank_pt + Vector2(-f * 6.0, -4.0))
 			"collar_choke":
 				return opp.get_anatomical_anchor("collar" if is_lead else "neck")
-			"triangle":
-				return opp.get_anatomical_anchor("head" if is_lead else "wrist_front")
 	if opp != null and j.sub_locked_as_defender:
 		if j.active_sub_id == "armbar" and is_lead:
 			return opp.get_anatomical_anchor("hip")
-		elif j.active_sub_id == "kimura" and is_lead:
-			return j.get_anatomical_anchor("back_waist")
+		elif j.active_sub_id == "arm_triangle":
+			return j.get_anatomical_anchor("neck" if is_lead else "shoulder_front")
 		return opp.get_anatomical_anchor("chest" if is_lead else "collar")
 	if opp != null and j.active_technique == "double_leg" and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("knee_front" if is_lead else "knee_back")
@@ -492,8 +501,8 @@ func _get_world_arm_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 		return j.torso.to_global(Vector2(f * (12.0 if is_lead else 5.0), -22.0 if is_lead else -6.0))
 	if opp != null and opp.active_technique == "seoi" and j.thrown_timer > 0.0:
 		return j.torso.to_global(Vector2(f * 10.0, -8.0))
-	if opp != null and j.ground_role == "top" and j.ground_pos_label == "CONTROL LATERAL" and not j.sub_locked_as_attacker:
-		return opp.get_anatomical_anchor("neck" if is_lead else "hip")
+	if opp != null and j.ground_role == "top" and j.ground_pos_label == "MONTADA" and not j.sub_locked_as_attacker:
+		return opp.get_anatomical_anchor("neck" if is_lead else "chest")
 	if opp != null and j.active_technique == "osoto" and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("collar" if is_lead else "elbow_front")
 	if j.framing_active and opp != null:
@@ -584,8 +593,6 @@ func draw_arm(j: Judoka, body: RigidBody2D, vis: Node2D) -> void:
 	hand += _fatigue_jitter(j, 1.0)
 	hand = Judoka._clamp_ik_target(shoulder, hand, Judoka.ARM_UPPER_LEN + Judoka.ARM_LOWER_LEN - 0.5)
 	var elbow_pole: float = f
-	if j.sub_locked_as_defender and j.active_sub_id == "kimura" and is_lead:
-		elbow_pole = -f
 	var elbow: Vector2 = Judoka._solve_2bone_ik(shoulder, hand, Judoka.ARM_UPPER_LEN, Judoka.ARM_LOWER_LEN, elbow_pole)
 
 	if j.attire_mode == "nogi" and j.wrestling_singlet:

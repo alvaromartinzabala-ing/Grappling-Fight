@@ -34,8 +34,9 @@ func _init() -> void:
 
 
 func set_difficulty(level: int) -> void:
-	difficulty = clampi(level, 0, 2)
+	difficulty = clampi(level, 0, 3)
 	if difficulty == 0:
+		# Cinturón Blanco (Principiante)
 		_think_min = 0.65
 		_think_max = 1.05
 		_kuzushi_throw_thresh = 0.48
@@ -48,28 +49,43 @@ func set_difficulty(level: int) -> void:
 		_sprawl_chance = 0.30
 		_punish_low_stamina = false
 	elif difficulty == 1:
-		_think_min = 0.32
-		_think_max = 0.55
-		_kuzushi_throw_thresh = 0.35
-		_bogyo_chance = 0.65
-		_kaeshi_chance = 0.22
-		_attack_cd_min = 1.10
-		_attack_cd_max = 1.75
-		_grip_break_kuz = 0.52
-		_def_posture_kuz = 0.28
-		_sprawl_chance = 0.62
+		# Cinturón Azul (Intermedio)
+		_think_min = 0.44
+		_think_max = 0.72
+		_kuzushi_throw_thresh = 0.40
+		_bogyo_chance = 0.54
+		_kaeshi_chance = 0.14
+		_attack_cd_min = 1.28
+		_attack_cd_max = 1.95
+		_grip_break_kuz = 0.56
+		_def_posture_kuz = 0.33
+		_sprawl_chance = 0.50
+		_punish_low_stamina = false
+	elif difficulty == 2:
+		# Cinturón Violeta (Avanzado)
+		_think_min = 0.28
+		_think_max = 0.48
+		_kuzushi_throw_thresh = 0.34
+		_bogyo_chance = 0.68
+		_kaeshi_chance = 0.26
+		_attack_cd_min = 0.96
+		_attack_cd_max = 1.52
+		_grip_break_kuz = 0.48
+		_def_posture_kuz = 0.27
+		_sprawl_chance = 0.68
 		_punish_low_stamina = false
 	else:
+		# Cinturón Negro (Maestro)
 		_think_min = 0.16
 		_think_max = 0.30
-		_kuzushi_throw_thresh = 0.32
-		_bogyo_chance = 0.82
-		_kaeshi_chance = 0.38
-		_attack_cd_min = 0.68
-		_attack_cd_max = 1.12
-		_grip_break_kuz = 0.40
-		_def_posture_kuz = 0.24
-		_sprawl_chance = 0.84
+		_kuzushi_throw_thresh = 0.30
+		_bogyo_chance = 0.84
+		_kaeshi_chance = 0.40
+		_attack_cd_min = 0.66
+		_attack_cd_max = 1.10
+		_grip_break_kuz = 0.38
+		_def_posture_kuz = 0.23
+		_sprawl_chance = 0.86
 		_punish_low_stamina = true
 
 
@@ -166,14 +182,14 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 		_react_action = "none"
 
 	if _phase_timer <= 0.0:
-		var phase_min: float = 0.90 if difficulty == 0 else (0.72 if difficulty == 1 else 0.48)
-		var phase_max: float = 1.55 if difficulty == 0 else (1.30 if difficulty == 1 else 0.92)
+		var phase_min: float = 0.90 if difficulty == 0 else (0.78 if difficulty == 1 else (0.64 if difficulty == 2 else 0.48))
+		var phase_max: float = 1.55 if difficulty == 0 else (1.38 if difficulty == 1 else (1.16 if difficulty == 2 else 0.92))
 		_phase_timer = _rng.randf_range(phase_min, phase_max)
 		_tactic = "pull" if _rng.randf() < 0.54 else "push"
 
 	var grab_dist: float = self_j.get_grab_range() - 8.0
 	if not self_j.is_gripping:
-		var shoot_prob: float = (0.04 if difficulty == 0 else (0.07 if difficulty == 1 else 0.12)) * (2.2 if is_wrestling else 1.0)
+		var shoot_prob: float = (0.03 if difficulty == 0 else (0.055 if difficulty == 1 else (0.085 if difficulty == 2 else 0.12))) * (2.2 if is_wrestling else 1.0)
 		if self_j.leg_takedowns_allowed and dist >= 88.0 and dist <= Judoka.SHOOT_MAX_DIST - 6.0 and not opp.is_low_posture() and _attack_cooldown <= 0.0 and self_j.throw_cooldown <= 0.0 and self_j.stamina >= Judoka.SHOOT_COST and _rng.randf() < shoot_prob:
 			shoot = true
 			_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
@@ -233,7 +249,7 @@ func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta:
 		gj.set_submission_input(self_id, 0.0, 0.0, false, false)
 		return
 	if practice_mode == "defensive":
-		var def_post: float = 0.90 if (gj.sub_active or (gj.pin_enabled and gj.pin_active) or gj.raw_pos == GroundJudge.POS_SIDE_CONTROL) else 0.0
+		var def_post: float = 0.90 if (gj.sub_active or (gj.pin_enabled and gj.pin_active) or gj.raw_pos == GroundJudge.POS_MOUNT) else 0.0
 		self_j.set_input(0.0, def_post, false, false, false, false, false, false)
 		gj.set_submission_input(self_id, 0.0, def_post, false, false)
 		return
@@ -255,19 +271,22 @@ func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta:
 		var s_esc: bool = false
 		if self_id == gj.sub_attacker_id:
 			var err: float = gj.sub_sweet_pos - gj.sub_attacker_cursor
-			var deadzone: float = 0.34 if difficulty == 0 else (0.17 if difficulty == 1 else 0.06)
+			var deadzone: float = 0.36 if difficulty == 0 else (0.23 if difficulty == 1 else (0.14 if difficulty == 2 else 0.06))
 			if absf(err) > deadzone:
 				s_mx = signf(err)
-			var sq_min: float = 18.0 if difficulty == 0 else (10.0 if difficulty == 1 else 8.0)
-			if stamina > sq_min and _rng.randf() < (0.60 if difficulty == 0 else (0.85 if difficulty == 1 else 0.98)):
+			var sq_min: float = 18.0 if difficulty == 0 else (12.0 if difficulty == 1 else (10.0 if difficulty == 2 else 8.0))
+			var sq_prob: float = 0.58 if difficulty == 0 else (0.76 if difficulty == 1 else (0.88 if difficulty == 2 else 0.98))
+			if stamina > sq_min and _rng.randf() < sq_prob:
 				s_sq = true
 		else:
 			var away_dir: float = -signf(gj.sub_sweet_pos) if absf(gj.sub_sweet_pos) > 0.1 else 1.0
 			if absf(gj.sub_defender_cursor - away_dir) > 0.15:
 				s_mx = away_dir
-			if _rng.randf() < (0.45 if difficulty == 0 else (0.72 if difficulty == 1 else 0.92)):
+			var def_prob: float = 0.42 if difficulty == 0 else (0.62 if difficulty == 1 else (0.78 if difficulty == 2 else 0.92))
+			if _rng.randf() < def_prob:
 				s_py = 0.90
-			if _ground_cd <= 0.0 and stamina >= GroundJudge.SUB_ESCAPE_COST + 4.0 and _rng.randf() < (0.30 if difficulty == 0 else (0.55 if difficulty == 1 else 0.80)):
+			var esc_prob: float = 0.28 if difficulty == 0 else (0.44 if difficulty == 1 else (0.60 if difficulty == 2 else 0.80))
+			if _ground_cd <= 0.0 and stamina >= GroundJudge.SUB_ESCAPE_COST + 4.0 and _rng.randf() < esc_prob:
 				s_esc = true
 				_ground_cd = _rng.randf_range(0.65, 1.15)
 		gj.set_submission_input(self_id, s_mx, s_py, s_sq, s_esc)
@@ -280,9 +299,10 @@ func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta:
 		move_x = to_opp_x * 0.85
 		if not self_j.is_gripping and dist <= self_j.get_grab_range() + 18.0:
 			grab = true
-		if gj.pin_enabled and (gj.current_pos == GroundJudge.POS_SIDE_CONTROL or gj.current_pos == GroundJudge.POS_MOUNT or gj.pin_active):
+		var top_sub_prob: float = 0.03 if difficulty == 0 else (0.06 if difficulty == 1 else (0.10 if difficulty == 2 else 0.15))
+		if gj.pin_enabled and (gj.current_pos == GroundJudge.POS_MOUNT or gj.pin_active):
 			posture_y = 0.90
-		elif gj.can_attempt_submission(self_id, opp if self_id == 2 else self_j, self_j if self_id == 2 else opp) and _ground_cd <= 0.0 and _rng.randf() < (0.04 if difficulty == 0 else (0.08 if difficulty == 1 else 0.14)):
+		elif gj.can_attempt_submission(self_id, opp if self_id == 2 else self_j, self_j if self_id == 2 else opp) and _ground_cd <= 0.0 and _rng.randf() < top_sub_prob:
 			sub_req = true
 			_ground_cd = _rng.randf_range(0.85, 1.45)
 		elif _ground_cd <= 0.0 and stamina >= 34.0 and dist <= 115.0:
@@ -290,6 +310,7 @@ func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta:
 			_ground_cd = _rng.randf_range(_attack_cd_min * 0.8, _attack_cd_max * 0.9)
 	elif self_j.ground_role == "bottom":
 		move_x = -to_opp_x * 0.7
+		var upa_prob: float = 0.26 if difficulty == 0 else (0.42 if difficulty == 1 else (0.58 if difficulty == 2 else 0.74))
 		if gj.pin_enabled and gj.pin_timer > 0.20:
 			posture_y = 0.90
 			if _ground_cd <= 0.0 and stamina >= Judoka.UPA_COST:
@@ -297,7 +318,7 @@ func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta:
 				_ground_cd = _rng.randf_range(0.55, 0.92)
 		elif dist <= 105.0 and self_j.top_pressure_on_me > 0.35:
 			posture_y = 0.88 if _rng.randf() < _sprawl_chance else 0.0
-			if _ground_cd <= 0.0 and stamina >= Judoka.UPA_COST + 6.0 and _rng.randf() < (0.28 if difficulty == 0 else (0.50 if difficulty == 1 else 0.72)):
+			if _ground_cd <= 0.0 and stamina >= Judoka.UPA_COST + 6.0 and _rng.randf() < upa_prob:
 				burst = true
 				_ground_cd = _rng.randf_range(0.65, 1.15)
 		else:

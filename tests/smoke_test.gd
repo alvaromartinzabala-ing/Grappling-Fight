@@ -294,7 +294,7 @@ func _run_checks() -> void:
 			break
 		dl_max = maxf(dl_max, maxf(_check_joints("DL", main.p1), _check_joints("DL", main.p2)))
 	var dl_auto_pts: int = main.p1_points
-	_assert(dl_auto_pts >= 2, "Double Leg did not score +2 automatically (got %d)" % dl_auto_pts)
+	_assert(dl_auto_pts >= 2, "Double Leg did not score +2 automatically (got %d pos=%s raw=%s p1=%s p2=%s r2=%.2f)" % [dl_auto_pts, main.ground_judge.current_pos, main.ground_judge.raw_pos, str(main.p1.torso.global_position), str(main.p2.torso.global_position), main.p2.torso.rotation])
 	# Let attacker settle slightly on top after the throw slam
 	for _i in range(28):
 		await physics_frame
@@ -309,7 +309,7 @@ func _run_checks() -> void:
 			_assert(not part.freeze, "UFC-mode bug: RigidBody2D frozen during ground exchange!")
 	_assert(not main.controls_bar.visible, "ControlsBar should start hidden during combat")
 
-	# (3) Emergent GroundJudge consolidation (0.60s hysteresis) + no spam + Sweep reversal
+	# (3) Emergent GroundJudge consolidation (0.60s hysteresis) + 2D-native positions (GUARD -> MOUNT +3 pass, fresh MOUNT +4) + Sweep reversal
 	main.ground_judge.frame_blocked.connect(_on_frame_blocked)
 	main.ground_judge.sweep_completed.connect(_on_sweep)
 	main.ground_judge.submission_started.connect(_on_sub_window)
@@ -321,44 +321,57 @@ func _run_checks() -> void:
 	gj = main.ground_judge
 	await physics_frame
 	var pts_before_prog: int = main.p1_points
-	# Consolidate side control (+3 guard pass) via physical pose placement (unfrozen)
-	main.p2.place_in_pose(Vector2(24.0, -22.0), PI * 0.5)
-	main.p1.place_in_pose(Vector2(-32.0, -48.0), 1.32)
+	# Consolidate GUARD (0 pts) first via physical pose placement (unfrozen)
+	main.p2.place_in_pose(Vector2(42.0, -22.0), PI * 0.5)
+	main.p1.place_in_pose(Vector2(-48.0, -48.0), 0.72)
 	for _i in range(44):
 		gj.step(1.0 / 60.0, main.p1, main.p2)
-		if gj.current_pos == GroundJudge.POS_SIDE_CONTROL:
+		if gj.current_pos == GroundJudge.POS_GUARD:
 			break
-	_assert(gj.current_pos == GroundJudge.POS_SIDE_CONTROL and gj.top_id == 1, "Expected consolidated side_control, got %s top=%d" % [gj.current_pos, gj.top_id])
-	_assert(main.p1_points == pts_before_prog + 3, "Side control pass should award +3 pts (got %d)" % (main.p1_points - pts_before_prog))
-	_assert(int(main.stats["p1_pass"]) == 1, "Pass stat mismatch")
+	_assert(gj.current_pos == GroundJudge.POS_GUARD and gj.top_id == 1, "Expected consolidated guard, got %s top=%d" % [gj.current_pos, gj.top_id])
 
 	# Verify hysteresis prevents instant scoring before CONSOLIDATE_SEC
-	main.p1.place_in_pose(Vector2(22.0, -72.0), 0.45)
+	main.p1.place_in_pose(Vector2(30.0, -64.0), 0.48)
 	gj.step(1.0 / 60.0, main.p1, main.p2)
-	_assert(gj.current_pos == GroundJudge.POS_SIDE_CONTROL, "Hysteresis failed: position snapped in 1 frame")
+	_assert(gj.current_pos == GroundJudge.POS_GUARD, "Hysteresis failed: position snapped in 1 frame")
 	for _i in range(44):
 		gj.step(1.0 / 60.0, main.p1, main.p2)
 		if gj.current_pos == GroundJudge.POS_MOUNT:
 			break
-	_assert(gj.current_pos == GroundJudge.POS_MOUNT and main.p1_points == pts_before_prog + 7, "Mount advance failed: pos=%s pts=%d" % [gj.current_pos, main.p1_points])
+	_assert(gj.current_pos == GroundJudge.POS_MOUNT and main.p1_points == pts_before_prog + 3, "GUARD -> MOUNT pass failed: pos=%s pts=%d" % [gj.current_pos, main.p1_points - pts_before_prog])
 	var nw_prog_delta: int = main.p1_points - pts_before_prog
 
-	# Sweep reversal (+2 pts) when P2 physically ends up on top in side_control
+	# Sweep reversal (+2 pts) when P2 physically ends up on top in mount
 	_sweep_count = 0
 	var p2_pts_before_sweep: int = main.p2_points
 	main.p1.place_in_pose(Vector2(-24.0, -22.0), -PI * 0.5)
-	main.p2.place_in_pose(Vector2(32.0, -48.0), -1.32)
+	main.p2.place_in_pose(Vector2(0.0, -62.0), -0.62)
 	for _i in range(48):
 		gj.step(1.0 / 60.0, main.p1, main.p2)
-		if gj.top_id == 2 and gj.current_pos == GroundJudge.POS_SIDE_CONTROL:
+		if gj.top_id == 2 and gj.current_pos == GroundJudge.POS_MOUNT:
 			break
 	_assert(_sweep_count == 1 and gj.top_id == 2 and main.p2_points == p2_pts_before_sweep + 2, "Sweep reversal did not award +2 pts / invert top")
 
-	# (4) Gi exclusivity + KIMURA + bottom guard triangle + live submission duel + dual tether & weight vector
+	# Direct MOUNT (+4) and BACK_CONTROL (+4) scoring on fresh exchange
+	main.start_match(false, 1, "grappling", "nogi")
+	gj = main.ground_judge
+	await physics_frame
+	main.p2.place_in_pose(Vector2(20.0, -20.0), PI * 0.5)
+	main.p1.place_in_pose(Vector2(8.0, -62.0), 0.55)
+	for _i in range(44):
+		gj.step(1.0 / 60.0, main.p1, main.p2)
+		if gj.current_pos == GroundJudge.POS_MOUNT:
+			break
+	_assert(gj.current_pos == GroundJudge.POS_MOUNT and main.p1_points == 4, "Direct MOUNT should award +4 pts (got pos=%s pts=%d)" % [gj.current_pos, main.p1_points])
+
+	# (4) 2D-native submission catalog (6 valid, Gi exclusivity) + dual tether & weight vector
 	_assert(GroundJudge.select_submission(GroundJudge.POS_BACK_CONTROL, "nogi") == GroundJudge.SUB_RNC, "No-Gi back_control should select rear_naked_choke")
 	_assert(GroundJudge.select_submission(GroundJudge.POS_BACK_CONTROL, "gi") == GroundJudge.SUB_COLLAR, "Gi back_control should select collar_choke")
-	_assert(GroundJudge.select_submission(GroundJudge.POS_SIDE_CONTROL, "nogi") == GroundJudge.SUB_KIMURA, "No-Gi side_control should select kimura")
-	_assert(GroundJudge.select_submission(GroundJudge.POS_SIDE_CONTROL, "gi") == GroundJudge.SUB_COLLAR, "Gi side_control should select collar_choke")
+	_assert(GroundJudge.select_submission(GroundJudge.POS_MOUNT, "nogi", false, 1) == GroundJudge.SUB_ARM_TRIANGLE, "Mount variant 1 should select arm_triangle")
+	_assert(GroundJudge.select_submission(GroundJudge.POS_GUARD, "nogi", false, 1) == GroundJudge.SUB_ANKLE_LOCK, "Guard variant 1 should select ankle_lock")
+	_assert(GroundJudge.select_submission(GroundJudge.POS_GUARD, "nogi", true, 0) == GroundJudge.SUB_GUILLOTINE, "Bottom guard default should select guillotine")
+	_assert(GroundJudge.select_submission(GroundJudge.POS_GUARD, "nogi", true, 1) == GroundJudge.SUB_ANKLE_LOCK, "Bottom guard variant 1 should select ankle_lock")
+	_assert(GroundJudge.select_submission(GroundJudge.POS_MOUNT, "gi", false, 2) == GroundJudge.SUB_COLLAR, "Gi mount variant 2 should select collar_choke")
 
 	# Dual-tether grip creation, leverage, sweaty slip in NO-GI, and 0-orphan cleanup
 	main.start_match(false, 1, "grappling", "nogi")
@@ -377,11 +390,11 @@ func _run_checks() -> void:
 	main.p2.place_in_pose(Vector2(24.0, -22.0), PI * 0.5)
 	main.p1.place_in_pose(Vector2(-24.0, -50.0), 1.25)
 	gj.mark_takedown_scored(1)
-	gj.current_pos = GroundJudge.POS_SIDE_CONTROL
+	gj.current_pos = GroundJudge.POS_MOUNT
 	gj.step(1.0 / 60.0, main.p1, main.p2)
 	_assert(gj.weight_magnitude > 0.20 and absf(gj.weight_vector_x) > 0.15, "Weight vector should be non-zero in top control (%.2f, %.2f)" % [gj.weight_vector_x, gj.weight_magnitude])
 
-	# Pilar 3.1: Verify all 16 anatomical anchors finite + all 5 submissions + triangle IK posture & freeze==false
+	# Pilar 3.3: Verify all 16 anatomical anchors finite + 6 valid 2D-native submissions & freeze==false
 	var anchors: Array[String] = [
 		"head", "neck", "collar", "shoulder_front", "elbow_front", "wrist_front", "wrist_back",
 		"chest", "hip", "back_waist", "thigh_front", "thigh_back", "knee_front", "knee_back",
@@ -390,7 +403,7 @@ func _run_checks() -> void:
 	for aid: String in anchors:
 		var ap: Vector2 = main.p2.get_anatomical_anchor(aid)
 		_assert(ap.is_finite(), "Anatomical anchor %s returned NaN/Inf" % aid)
-	for sid: String in [GroundJudge.SUB_ARMBAR, GroundJudge.SUB_RNC, GroundJudge.SUB_GUILLOTINE, GroundJudge.SUB_KIMURA, GroundJudge.SUB_COLLAR, GroundJudge.SUB_TRIANGLE]:
+	for sid: String in [GroundJudge.SUB_GUILLOTINE, GroundJudge.SUB_RNC, GroundJudge.SUB_ARM_TRIANGLE, GroundJudge.SUB_ANKLE_LOCK, GroundJudge.SUB_ARMBAR, GroundJudge.SUB_COLLAR]:
 		main.p1.active_sub_id = sid
 		main.p1.sub_locked_as_attacker = true
 		main.p2.active_sub_id = sid
@@ -399,13 +412,28 @@ func _run_checks() -> void:
 		main.p2._renderer.step(1.0 / 60.0, main.p2)
 		var ik_l: Vector2 = main.p1._renderer._get_world_arm_target(main.p1, main.p1._get_lead_arm(), true)
 		var ik_leg: Vector2 = main.p1._renderer._get_world_leg_target(main.p1, main.p1._get_lead_leg(), true)
-		_assert(ik_l.is_finite() and ik_leg.is_finite(), "Submission %s produced non-finite IK target" % sid)
+		var jt_pos: Vector2 = main.p2.get_joint_target_pos(sid)
+		_assert(ik_l.is_finite() and ik_leg.is_finite() and jt_pos.is_finite(), "Submission %s produced non-finite IK/joint target" % sid)
 		for part_s: RigidBody2D in main.p1._get_all_parts():
 			_assert(not part_s.freeze, "Submission %s froze fighter physics" % sid)
 	main.p1.sub_locked_as_attacker = false
 	main.p2.sub_locked_as_defender = false
 	main.p1.active_sub_id = ""
 	main.p2.active_sub_id = ""
+
+	# Block collar_choke in No-Gi via force_start_submission fallback check
+	main.start_match(false, 1, "sub_only", "nogi")
+	gj = main.ground_judge
+	await physics_frame
+	main._place_pair_on_mat(0.0, 1, 2)
+	gj.force_start_submission(1, main.p1, main.p2, GroundJudge.POS_MOUNT, GroundJudge.SUB_COLLAR)
+	_assert(gj.sub_id != GroundJudge.SUB_COLLAR, "collar_choke must not activate in No-Gi")
+	# Block all submissions in Judo & Wrestling
+	for blocked_mode: String in ["judo", "wrestling"]:
+		main.start_match(false, 1, blocked_mode, "gi")
+		gj = main.ground_judge
+		await physics_frame
+		_assert(not gj.submissions_allowed and not gj.can_attempt_submission(1, main.p1, main.p2), "Submissions must stay blocked in %s" % blocked_mode)
 
 	# Single Leg temporary tether + cleanup check
 	main.start_match(false, 1, "grappling", "nogi")
@@ -439,8 +467,8 @@ func _run_checks() -> void:
 		gj.step(1.0 / 60.0, main.p1, main.p2)
 	_assert(_sub_escape_count == 1 and not gj.sub_active and gj.active, "Submission escape did not resolve cleanly back to ground")
 
-	# Bottom guard triangle trigger test
-	_assert(GroundJudge.select_submission(GroundJudge.POS_GUARD, "nogi", true) == GroundJudge.SUB_TRIANGLE, "Bottom guard should select triangle")
+	# Ankle Lock joint target check
+	_assert(main.p2.get_joint_target_pos(GroundJudge.SUB_ANKLE_LOCK).is_finite(), "Ankle lock joint target invalid")
 
 	# Tap-out duel test (Gi back_control -> collar_choke -> match_over)
 	_sub_done_count = 0
@@ -653,12 +681,24 @@ func _run_checks() -> void:
 	_assert(not main.p1.wrestling_singlet and not main.p2.wrestling_singlet and main.p1.leg_takedowns_allowed, "Wrestling GI singlet flag mismatch")
 	main._place_pair_on_mat(0.0, 2, 1)
 	gj.mark_takedown_scored(2)
-	for diff: int in [0, 1, 2]:
+	for diff: int in [0, 1, 2, 3]:
 		main.ai.set_difficulty(diff)
+		_assert(main.ai.difficulty == diff, "AI belt tier %d did not apply" % diff)
 		for _i in range(15):
 			main.ai.update_ground_controls(main.p2, main.p1, gj, 1.0 / 60.0)
 			gj.step(1.0 / 60.0, main.p1, main.p2)
 			_assert(not gj.sub_active, "Wrestling AI started submission at diff %d" % diff)
+	# Verify progressive belt calibration: White < Blue < Purple < Black
+	main.ai.set_difficulty(0)
+	var b0: float = main.ai.get_bogyo_chance()
+	main.ai.set_difficulty(1)
+	var b1: float = main.ai.get_bogyo_chance()
+	main.ai.set_difficulty(2)
+	var b2: float = main.ai.get_bogyo_chance()
+	main.ai.set_difficulty(3)
+	var b3: float = main.ai.get_bogyo_chance()
+	_assert(b0 < b1 and b1 < b2 and b2 < b3, "AI belt bogyo progression invalid: %.2f < %.2f < %.2f < %.2f" % [b0, b1, b2, b3])
+	_assert(MatchController.BELT_NAMES.size() == 4 and main.btn_diff_3 != null, "Expected 4 belt buttons/names")
 
 	for _i in range(40):
 		main.sound_fx.play_tatami_slam(1.0)
@@ -830,7 +870,7 @@ func _run_checks() -> void:
 	_assert(is_equal_approx(Engine.time_scale, 1.0) and not main.slow_mo_active and not main._vignette_overlay.visible and not main._focus_bar_wrap.visible, "return_to_title did not clear slow-mo state/overlays")
 
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) SLOW_MO_OK=1 ARMBAR_OK=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 

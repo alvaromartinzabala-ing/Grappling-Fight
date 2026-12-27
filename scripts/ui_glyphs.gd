@@ -23,7 +23,7 @@ class ModeIcon extends Control:
 			draw_line(c + Vector2(-r * 0.38, -r * 0.32), c + Vector2(-r * 0.38, r * 0.55), accent, 2.4)
 			draw_line(c + Vector2(r * 0.38, -r * 0.32), c + Vector2(r * 0.38, r * 0.55), accent, 2.4)
 		elif mode_id == "sub_only":
-			# Locked triangle choke ring
+			# Locked choke ring
 			var pts := PackedVector2Array([
 				c + Vector2(0.0, -r * 0.58),
 				c + Vector2(r * 0.56, r * 0.42),
