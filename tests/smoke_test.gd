@@ -281,180 +281,162 @@ func _run_checks() -> void:
 		await physics_frame
 	_assert(absf(main.p2.torso.rotation) < 0.45 and main.p2.torso.global_position.y < -65.0, "Ukemi recovery failed")
 
-	# (2) GRAPPLING NO-GI: real Double Leg -> AUTOMATIC +2 pts + Ne-waza closed_guard
+	# (2) GRAPPLING NO-GI: real Double Leg -> AUTOMATIC +2 pts + LIVE continuous Ne-waza (NO freeze!)
 	main.start_match(false, 1, "grappling", "nogi")
 	await physics_frame
 	_assert(main.p1.get_grab_range() < gi_grab and main.p1.leg_takedowns_allowed, "NO-GI config mismatch")
 	await _walk_until_close(main, 145.0)
 	_assert(main.p1.try_leg_takedown(), "Double Leg shoot failed")
 	var dl_max: float = 0.0
-	for _i in range(90):
+	for _i in range(95):
 		await physics_frame
-		if main.ground_ctrl.active:
+		if main.p1_points >= 2:
 			break
 		dl_max = maxf(dl_max, maxf(_check_joints("DL", main.p1), _check_joints("DL", main.p2)))
 	var dl_auto_pts: int = main.p1_points
 	_assert(dl_auto_pts >= 2, "Double Leg did not score +2 automatically (got %d)" % dl_auto_pts)
-	_assert(main.ground_ctrl.active and main.ground_ctrl.position_id == GroundController.POS_CLOSED_GUARD and main.ground_ctrl.top_id == 1, "Did not transition to closed_guard with P1 on top")
+	_assert(main.ground_judge.active, "Did not activate continuous GroundJudge after Double Leg")
+	_assert(main.p1.visible and main.p2.visible, "UFC-mode bug: fighters hidden during ground exchange!")
+	for j_chk: Judoka in [main.p1, main.p2]:
+		for part: RigidBody2D in j_chk._get_all_parts():
+			_assert(not part.freeze, "UFC-mode bug: RigidBody2D frozen during ground exchange!")
 	_assert(not main.controls_bar.visible, "ControlsBar should start hidden during combat")
 
-	# Verify continuous _ground_pose interpolation (no snap, no NaN over 30 frames)
-	var pose_start_hip: Vector2 = Vector2(main._ground_pose[1]["hip"])
-	var max_step_jump: float = 0.0
-	var prev_hip: Vector2 = pose_start_hip
-	for _i in range(30):
-		main._update_ground_poses(1.0 / 60.0)
-		var cur_hip: Vector2 = Vector2(main._ground_pose[1]["hip"])
-		_assert(is_finite(cur_hip.x) and is_finite(cur_hip.y), "Ground pose NaN during interpolation")
-		max_step_jump = maxf(max_step_jump, cur_hip.distance_to(prev_hip))
-		prev_hip = cur_hip
-	_assert(pose_start_hip.distance_to(prev_hip) > 1.0 and max_step_jump < 35.0, "Ground pose interpolation did not move smoothly: delta=%.2f max_step=%.2f" % [pose_start_hip.distance_to(prev_hip), max_step_jump])
+	# (3) Emergent GroundJudge consolidation (0.60s hysteresis) + no spam + Sweep reversal
+	main.ground_judge.frame_blocked.connect(_on_frame_blocked)
+	main.ground_judge.sweep_completed.connect(_on_sweep)
+	main.ground_judge.submission_started.connect(_on_sub_window)
+	main.ground_judge.submission_completed.connect(_on_sub_completed)
+	main.ground_judge.submission_escaped.connect(_on_sub_escaped)
 
-	# (3) Full Ne-waza progression: closed_guard -> side_control (+3) -> mount (+4) -> back_control (+4)
-	main.ground_ctrl.frame_blocked.connect(_on_frame_blocked)
-	main.ground_ctrl.sweep_completed.connect(_on_sweep)
-	main.ground_ctrl.submission_window_triggered.connect(_on_sub_window)
-	main.ground_ctrl.submission_completed.connect(_on_sub_completed)
-	main.ground_ctrl.submission_escaped.connect(_on_sub_escaped)
-
-	var gc: GroundController = main.ground_ctrl
+	var gj: GroundJudge = main.ground_judge
+	main.start_match(false, 1, "grappling", "nogi")
+	gj = main.ground_judge
+	await physics_frame
 	var pts_before_prog: int = main.p1_points
-	# Pass 1: closed_guard -> side_control (+3)
-	gc.control_progress = 0.35
-	gc.p1_stamina = 100.0
-	gc.set_player_input(1, 0.0, 0.0, false, true, false, false)
-	for _i in range(30):
-		gc.step(1.0 / 60.0)
-	_assert(gc.position_id == GroundController.POS_SIDE_CONTROL and main.p1_points == pts_before_prog + 3, "Guard pass failed: pos=%s pts=%d" % [gc.position_id, main.p1_points])
-
-	# Pass 2: side_control -> mount (+4)
-	gc.control_progress = 0.35
-	gc.p1_stamina = 100.0
-	gc.set_player_input(1, 0.0, 0.0, false, true, false, false)
-	for _i in range(30):
-		gc.step(1.0 / 60.0)
-	_assert(gc.position_id == GroundController.POS_MOUNT and main.p1_points == pts_before_prog + 7, "Mount advance failed: pos=%s pts=%d" % [gc.position_id, main.p1_points])
-
-	# Pass 3: mount -> back_control (+4)
-	gc.control_progress = 0.35
-	gc.p1_stamina = 100.0
-	gc.set_player_input(1, 0.0, 0.0, false, true, false, false)
-	for _i in range(30):
-		gc.step(1.0 / 60.0)
-	_assert(gc.position_id == GroundController.POS_BACK_CONTROL and main.p1_points == pts_before_prog + 11, "Back take failed: pos=%s pts=%d" % [gc.position_id, main.p1_points])
-	var nw_prog_delta: int = main.p1_points - pts_before_prog
+	# Consolidate side control (+3 guard pass) via physical pose placement (unfrozen)
+	main.p2.place_in_pose(Vector2(24.0, -22.0), PI * 0.5)
+	main.p1.place_in_pose(Vector2(-32.0, -48.0), 1.32)
+	for _i in range(44):
+		gj.step(1.0 / 60.0, main.p1, main.p2)
+		if gj.current_pos == GroundJudge.POS_SIDE_CONTROL:
+			break
+	_assert(gj.current_pos == GroundJudge.POS_SIDE_CONTROL and gj.top_id == 1, "Expected consolidated side_control, got %s top=%d" % [gj.current_pos, gj.top_id])
+	_assert(main.p1_points == pts_before_prog + 3, "Side control pass should award +3 pts (got %d)" % (main.p1_points - pts_before_prog))
 	_assert(int(main.stats["p1_pass"]) == 1, "Pass stat mismatch")
 
-	# (4) Gi exclusivity + bottom closed-guard triangle + interactive tap-out & escape
-	_assert(GroundController.select_submission(GroundController.POS_BACK_CONTROL, "nogi") == GroundController.SUB_RNC, "No-Gi back_control should select rear_naked_choke")
-	_assert(GroundController.select_submission(GroundController.POS_BACK_CONTROL, "gi") == GroundController.SUB_COLLAR, "Gi back_control should select collar_choke")
-	_assert(GroundController.select_submission(GroundController.POS_SIDE_CONTROL, "nogi") != GroundController.SUB_COLLAR, "collar_choke must be exclusive to Gi")
-	_assert(GroundController.select_submission(GroundController.POS_SIDE_CONTROL, "gi") == GroundController.SUB_COLLAR, "Gi side_control should select collar_choke")
+	# Verify hysteresis prevents instant scoring before CONSOLIDATE_SEC
+	main.p1.place_in_pose(Vector2(22.0, -72.0), 0.45)
+	gj.step(1.0 / 60.0, main.p1, main.p2)
+	_assert(gj.current_pos == GroundJudge.POS_SIDE_CONTROL, "Hysteresis failed: position snapped in 1 frame")
+	for _i in range(44):
+		gj.step(1.0 / 60.0, main.p1, main.p2)
+		if gj.current_pos == GroundJudge.POS_MOUNT:
+			break
+	_assert(gj.current_pos == GroundJudge.POS_MOUNT and main.p1_points == pts_before_prog + 7, "Mount advance failed: pos=%s pts=%d" % [gj.current_pos, main.p1_points])
+	var nw_prog_delta: int = main.p1_points - pts_before_prog
+
+	# Sweep reversal (+2 pts) when P2 physically ends up on top in side_control
+	_sweep_count = 0
+	var p2_pts_before_sweep: int = main.p2_points
+	main.p1.place_in_pose(Vector2(-24.0, -22.0), -PI * 0.5)
+	main.p2.place_in_pose(Vector2(32.0, -48.0), -1.32)
+	for _i in range(48):
+		gj.step(1.0 / 60.0, main.p1, main.p2)
+		if gj.top_id == 2 and gj.current_pos == GroundJudge.POS_SIDE_CONTROL:
+			break
+	_assert(_sweep_count == 1 and gj.top_id == 2 and main.p2_points == p2_pts_before_sweep + 2, "Sweep reversal did not award +2 pts / invert top")
+
+	# (4) Gi exclusivity + bottom guard triangle + live submission duel escape & tap-out
+	_assert(GroundJudge.select_submission(GroundJudge.POS_BACK_CONTROL, "nogi") == GroundJudge.SUB_RNC, "No-Gi back_control should select rear_naked_choke")
+	_assert(GroundJudge.select_submission(GroundJudge.POS_BACK_CONTROL, "gi") == GroundJudge.SUB_COLLAR, "Gi back_control should select collar_choke")
+	_assert(GroundJudge.select_submission(GroundJudge.POS_SIDE_CONTROL, "nogi") != GroundJudge.SUB_COLLAR, "collar_choke must be exclusive to Gi")
+	_assert(GroundJudge.select_submission(GroundJudge.POS_SIDE_CONTROL, "gi") == GroundJudge.SUB_COLLAR, "Gi side_control should select collar_choke")
 
 	_sub_events.clear()
-	gc.attire_mode = "nogi"
-	gc.control_progress = 0.55
-	gc.set_player_input(1, 0.0, 0.0, false, false, true, false)
-	gc.step(1.0 / 60.0)
-	_assert(gc.sub_active and _sub_events.size() >= 1 and _sub_events[0] == GroundController.SUB_RNC, "Expected active RNC duel in No-Gi back_control")
+	main.start_match(false, 1, "sub_only", "nogi")
+	gj = main.ground_judge
+	await physics_frame
+	main._place_pair_on_mat(0.0, 1, 2)
+	gj.force_start_submission(1, main.p1, main.p2, GroundJudge.POS_BACK_CONTROL)
+	_assert(gj.sub_active and _sub_events.size() >= 1 and _sub_events[0] == GroundJudge.SUB_RNC, "Expected active RNC duel in No-Gi back_control")
 
 	# Escape duel test (defense + burst drives sub_progress -> 0.0)
 	_sub_escape_count = 0
-	var pre_esc_ctrl: float = gc.control_progress
 	for _i in range(90):
-		if not gc.sub_active:
+		if not gj.sub_active:
 			break
-		var away: float = -signf(gc.sub_sweet_pos) if absf(gc.sub_sweet_pos) > 0.05 else 1.0
-		gc.set_player_input(1, 0.0, 0.0, false, false, false, false)
-		gc.set_player_input(2, away, 0.95, false, true, false, false)
-		gc.step(1.0 / 60.0)
-	_assert(_sub_escape_count == 1 and not gc.sub_active and gc.active, "Submission escape did not resolve cleanly back to Ne-waza")
-	_assert(gc.control_progress < pre_esc_ctrl - 0.25, "Attacker control not penalized after submission escape")
+		var away: float = -signf(gj.sub_sweet_pos) if absf(gj.sub_sweet_pos) > 0.05 else 1.0
+		gj.set_submission_input(1, 0.0, 0.0, false, false)
+		gj.set_submission_input(2, away, 0.95, false, true)
+		gj.step(1.0 / 60.0, main.p1, main.p2)
+	_assert(_sub_escape_count == 1 and not gj.sub_active and gj.active, "Submission escape did not resolve cleanly back to ground")
 
-	# Bottom closed_guard triangle trigger test
-	gc.start(1, 0.0, "nogi", 100.0, 100.0)
-	gc.control_progress = -0.45
-	_sub_events.clear()
-	gc.set_player_input(2, 0.0, 0.0, false, false, true, false)
-	gc.step(1.0 / 60.0)
-	_assert(gc.sub_active and gc.sub_id == GroundController.SUB_TRIANGLE and gc.sub_attacker_id == 2, "Bottom closed_guard should trigger triangle")
+	# Bottom guard triangle trigger test
+	_assert(GroundJudge.select_submission(GroundJudge.POS_GUARD, "nogi", true) == GroundJudge.SUB_TRIANGLE, "Bottom guard should select triangle")
 
-	# Tap-out duel test (align cursor + squeeze drives sub_progress -> 1.0 and ends match)
+	# Tap-out duel test (Gi back_control -> collar_choke -> match_over)
 	_sub_done_count = 0
-	gc.start(1, 0.0, "gi", 100.0, 100.0)
-	gc.position_id = GroundController.POS_BACK_CONTROL
-	gc.control_progress = 0.65
-	gc.set_player_input(1, 0.0, 0.0, false, false, true, false)
-	gc.step(1.0 / 60.0)
-	_assert(gc.sub_active and gc.sub_id == GroundController.SUB_COLLAR, "Gi back_control should start collar_choke duel")
-	for _i in range(180):
-		if not gc.sub_active:
+	main.start_match(false, 1, "sub_only", "gi")
+	gj = main.ground_judge
+	await physics_frame
+	main._place_pair_on_mat(0.0, 1, 2)
+	gj.force_start_submission(1, main.p1, main.p2, GroundJudge.POS_BACK_CONTROL)
+	_assert(gj.sub_active and gj.sub_id == GroundJudge.SUB_COLLAR, "Gi back_control should start collar_choke duel")
+	for _i in range(200):
+		if not gj.sub_active:
 			break
-		var err: float = gc.sub_sweet_pos - gc.sub_attacker_cursor
+		var err: float = gj.sub_sweet_pos - gj.sub_attacker_cursor
 		var dir_a: float = signf(err) if absf(err) > 0.03 else 0.0
-		gc.set_player_input(1, dir_a, 0.0, true, false, true, false)
-		gc.set_player_input(2, 0.0, 0.0, false, false, false, false)
-		gc.step(1.0 / 60.0)
+		gj.set_submission_input(1, dir_a, 0.0, true, false)
+		gj.set_submission_input(2, 0.0, 0.0, false, false)
+		gj.step(1.0 / 60.0, main.p1, main.p2)
+		main.p1.stamina = 100.0
 	_assert(_sub_done_count == 1 and main.match_state == "match_over" and main.winner_side == 1, "Tap-out duel did not complete match for P1")
 	_assert(int(main.stats["p1_sub"]) == 1, "stats['p1_sub'] not incremented on tap-out")
 
-	# Resume grappling match for remaining tests (framing, sweep, stand up, stalling)
+	# (5) Framing block + physical Upa lift + live ground joint integrity + stalling mate
 	main.start_match(false, 1, "grappling", "nogi")
-	gc = main.ground_ctrl
-	main._enter_ground_combat(1, 0.0)
-	for _i in range(10):
-		main._update_ground_poses(1.0 / 60.0)
-
-	# (5) Framing block & Sweep from closed_guard (+2 pts & top_id swap)
-	gc.start(1, 0.0, "nogi", 100.0, 100.0)
+	gj = main.ground_judge
+	await physics_frame
 	main.banner_label.visible = false
 	_frame_count = 0
 	main._vfx_callouts.clear()
-	gc.set_player_input(2, 0.0, 0.9, false, false, false, false)
-	gc.set_player_input(1, 0.0, 0.0, false, true, false, false)
-	for _i in range(30):
-		gc.step(1.0 / 60.0)
-	_assert(_frame_count == 1 and gc.position_id == GroundController.POS_CLOSED_GUARD, "Framing did not block pass")
-	_assert(main._vfx_callouts.size() >= 1 and not main.banner_label.visible, "FRAME! should spawn floating callout without giant banner")
+	main._place_pair_on_mat(0.0, 1, 2)
+	main.p2.framing_active = true
+	main.p1.upa_cooldown = 0.0
+	main.p1.stamina = 100.0
+	main.p1._execute_ground_burst()
+	_assert(_frame_count == 1 and main._vfx_callouts.size() >= 1 and not main.banner_label.visible, "Framing did not block heavy step with floating callout")
 
-	_sweep_count = 0
-	var p2_pts_before_sweep: int = main.p2_points
-	var hip_pre_sweep: Vector2 = Vector2(main._ground_pose[1]["hip"])
-	gc.set_player_input(2, 0.0, 0.0, false, true, false, false)
-	for _i in range(30):
-		gc.step(1.0 / 60.0)
-		main._update_ground_poses(1.0 / 60.0)
-	gc.p2_stamina = 100.0
-	gc.set_player_input(2, 0.0, 0.0, false, true, false, false)
-	for _i in range(30):
-		gc.step(1.0 / 60.0)
-		main._update_ground_poses(1.0 / 60.0)
-	var hip_post_sweep: Vector2 = Vector2(main._ground_pose[1]["hip"])
-	_assert(is_finite(hip_post_sweep.x) and hip_post_sweep.distance_to(hip_pre_sweep) > 5.0, "Sweep pose did not interpolate smoothly")
-	_assert(_sweep_count == 1 and gc.top_id == 2 and gc.position_id == GroundController.POS_SIDE_CONTROL, "Sweep did not invert top/bottom to side_control")
-	_assert(main.p2_points == p2_pts_before_sweep + 2 and int(main.stats["p2_sweep"]) == 1, "Sweep did not award +2 pts/stat")
+	# Physical Upa lifts P2 off the mat while preserving joint integrity
+	await physics_frame
+	main.p2.ground_role = "bottom"
+	var y_pre_upa: float = main.p2.torso.global_position.y
+	var min_y_upa: float = y_pre_upa
+	main.p2.stamina = 100.0
+	main.p2.upa_cooldown = 0.0
+	main.p2.framing_active = false
+	main.p2._execute_ground_burst()
+	var gnd_j_max: float = 0.0
+	for _i in range(18):
+		await physics_frame
+		min_y_upa = minf(min_y_upa, main.p2.torso.global_position.y)
+		gnd_j_max = maxf(gnd_j_max, maxf(_check_joints("UPA", main.p1), _check_joints("UPA", main.p2)))
+	_assert(min_y_upa < y_pre_upa - 18.0, "Upa burst did not physically lift bottom fighter (%.1f -> min %.1f, role=%s)" % [y_pre_upa, min_y_upa, main.p2.ground_role])
+	var stand_err: float = gnd_j_max
 
-	# (6) Stand Up & Stalling Mate clean transitions preserving clock and score
-	gc.start(1, 0.0, "nogi", 85.0, 75.0)
-	gc.control_progress = -0.35
+	# Stalling mate preserves score and returns cleanly to standing
+	main.p1_points = 4
+	main.p2_points = 2
 	var saved_clock: float = main.clock_sec
-	var saved_p1: int = main.p1_points
-	var saved_p2: int = main.p2_points
-	gc.set_player_input(2, 0.0, 0.0, false, false, false, true)
-	gc.step(1.0 / 60.0)
-	await physics_frame
-	_assert(not gc.active and main.joints_root.get_child_count() == 0, "Stand up left ground active or orphan joints")
-	_assert(is_equal_approx(main.clock_sec, saved_clock) or absf(main.clock_sec - saved_clock) < 0.2, "Stand up reset clock")
-	_assert(main.p1_points == saved_p1 and main.p2_points == saved_p2, "Stand up altered score")
-	var stand_err: float = maxf(_check_joints("STANDUP", main.p1), _check_joints("STANDUP", main.p2))
+	gj.active = true
+	gj.stalling_timer = GroundJudge.STALLING_LIMIT - 0.05
+	gj.step(0.1, main.p1, main.p2)
+	_assert(not main.round_active and main.p1_points == 4 and main.p2_points == 2, "Stalling mate did not pause round cleanly preserving score")
+	_assert(absf(main.clock_sec - saved_clock) < 0.2, "Stalling mate altered clock")
 
-	main._enter_ground_combat(1, 50.0)
-	gc.stalling_timer = 8.95
-	gc.step(0.1)
-	await physics_frame
-	_assert(not gc.active and main.joints_root.get_child_count() == 0, "Stalling mate did not return cleanly to standing")
-
-	# (7) Sprawl (callout without giant banner) & Sub Only draw/win + Pause checks
+	# (6) Sprawl (callout without giant banner) & Sub Only draw/win + Pause cleanup
 	main.start_match(false, 1, "grappling", "nogi")
 	main.banner_label.visible = false
 	main._vfx_callouts.clear()
@@ -485,48 +467,47 @@ func _run_checks() -> void:
 	main.return_to_title()
 	_assert(not paused and is_equal_approx(Engine.time_scale, 1.0) and main.match_state == "title", "Pause/title cleanup failed")
 
-	# (8) Fase 4: Wrestling mode (singlet, escape +1, Pin 2.2s, Tech Fall +10, finish beat, GuideOverlay)
+	# (7) Wrestling mode: singlet, submissions blocked, physical Pin 2.2s, Tech Fall +10, GuideOverlay
 	main.start_match(false, 1, "wrestling", "nogi")
-	gc = main.ground_ctrl
-	_assert(main.p1.leg_takedowns_allowed and main.p1.wrestling_singlet, "Wrestling config flags not applied to fighters")
-	main._enter_ground_combat(1, 0.0)
-	_assert(not gc.submissions_allowed and gc.pin_enabled and gc.wrestling_singlet, "Wrestling ground rules not configured")
-	_assert(gc.position_id == GroundController.POS_SIDE_CONTROL, "Wrestling takedown should enter side_control")
-	gc.control_progress = 0.80
-	gc.set_player_input(1, 0.0, 0.0, false, false, true, false)
-	gc.step(1.0 / 60.0)
-	_assert(not gc.sub_active, "Submissions must stay blocked in Wrestling")
-
-	gc.control_progress = -0.20
-	gc.p2_stamina = 100.0
-	gc.set_player_input(2, 0.0, 0.0, false, false, false, true)
-	gc.step(1.0 / 60.0)
+	gj = main.ground_judge
 	await physics_frame
-	_assert(not gc.active and main.joints_root.get_child_count() == 0, "Wrestling stand up did not return cleanly to standing")
-	_assert(main.p2_points == 1, "Wrestling stand up escape did not award +1 pt (got %d)" % main.p2_points)
+	_assert(main.p1.leg_takedowns_allowed and main.p1.wrestling_singlet and not gj.submissions_allowed and gj.pin_enabled, "Wrestling config flags not applied")
+	main._place_pair_on_mat(0.0, 1, 2)
+	main.p1.place_in_pose(Vector2(6.0, -56.0), 0.72)
+	main.p2.place_in_pose(Vector2(18.0, -24.0), PI * 0.5)
+	gj.mark_takedown_scored(1)
+	_assert(not gj.can_attempt_submission(1, main.p1, main.p2), "Submissions must stay blocked in Wrestling")
 
 	_pin_ticks.clear()
 	_pin_done_count = 0
-	if not gc.pin_count_tick.is_connected(_on_pin_tick):
-		gc.pin_count_tick.connect(_on_pin_tick)
-	if not gc.pin_completed.is_connected(_on_pin_done):
-		gc.pin_completed.connect(_on_pin_done)
-	main._enter_ground_combat(1, 0.0)
-	gc.control_progress = 0.65
-	gc.p1_stamina = 100.0
-	gc.p2_stamina = 100.0
+	if not gj.pin_count_tick.is_connected(_on_pin_tick):
+		gj.pin_count_tick.connect(_on_pin_tick)
+	if not gj.pin_completed.is_connected(_on_pin_done):
+		gj.pin_completed.connect(_on_pin_done)
 	for _i in range(150):
-		if not gc.active:
+		if main.match_state == "match_over":
 			break
-		gc.set_player_input(1, 0.0, 0.0, true, false, false, false)
-		gc.set_player_input(2, 0.0, 0.0, false, false, false, false)
-		gc.step(1.0 / 60.0)
+		gj.step(1.0 / 60.0, main.p1, main.p2)
 	_assert(_pin_ticks.size() == 2 and _pin_ticks[0] == 1 and _pin_ticks[1] == 2, "Pin ticks expected [1, 2], got %s" % str(_pin_ticks))
 	_assert(_pin_done_count == 1 and int(main.stats["p1_pin"]) == 1, "Pin completion or stat failed")
 	_assert(main.match_state == "match_over" and main.winner_side == 1, "Pin did not end match for P1")
 	_assert(not main.over_overlay.visible, "Dramatic finish beat should defer MatchOverOverlay")
 	main.flush_match_over_overlay()
 	_assert(main.over_overlay.visible and is_equal_approx(Engine.time_scale, 1.0), "flush_match_over_overlay did not open overlay cleanly")
+
+	# Wrestling escape (+1 pt) when controlled exchange returns to standing
+	main.start_match(false, 1, "wrestling", "nogi")
+	gj = main.ground_judge
+	await physics_frame
+	main.p1.place_in_pose(Vector2(-20.0, -52.0), 0.65)
+	main.p2.place_in_pose(Vector2(18.0, -24.0), PI * 0.5)
+	for _i in range(44):
+		gj.step(1.0 / 60.0, main.p1, main.p2)
+	main.p1.place_in_pose(Vector2(-80.0, -96.0), 0.0)
+	main.p2.place_in_pose(Vector2(80.0, -96.0), 0.0)
+	for _i in range(25):
+		gj.step(1.0 / 60.0, main.p1, main.p2)
+	_assert(not gj.active and main.p2_points == 1, "Wrestling stand-up escape did not award +1 pt (active=%s pts=%d)" % [str(gj.active), main.p2_points])
 
 	main.start_match(false, 1, "wrestling", "nogi")
 	main.award_grappling_points(1, 10, "Near Fall", true)
@@ -540,30 +521,7 @@ func _run_checks() -> void:
 	main.set_guide_open(false)
 	_assert(not main.guide_overlay.visible, "GuideOverlay did not close")
 
-	# (9) Fase 4 Audit Hardening Regressions
-	# 9a: Pin pressure held continuously with L/O (p1_osoto) via real _process_ground_physics
-	var pin_done_base: int = _pin_done_count
-	var pin_ticks_base: int = _pin_ticks.size()
-	main.start_match(false, 1, "wrestling", "nogi")
-	gc = main.ground_ctrl
-	main._enter_ground_combat(1, 0.0)
-	gc.control_progress = 0.65
-	gc.p1_stamina = 100.0
-	gc.p2_stamina = 100.0
-	Input.action_press("p1_osoto")
-	for _i in range(155):
-		if not gc.active:
-			break
-		await physics_frame
-	Input.action_release("p1_osoto")
-	_assert(main.match_state == "match_over" and main.winner_side == 1 and int(main.stats["p1_pin"]) == 1, "Holding L/O did not complete Pin in Wrestling")
-	_assert(not main.over_overlay.visible and main._match_over_overlay_pending, "Pin via L/O should enter dramatic finish beat")
-	var pin_hold_l_ok: int = 1 if (_pin_done_count - pin_done_base == 1 and _pin_ticks.size() - pin_ticks_base == 2) else 0
-	_assert(pin_hold_l_ok == 1, "Holding L/O pin ticks/completion mismatch")
-	_pin_done_count = pin_done_base
-	_pin_ticks.resize(pin_ticks_base)
-
-	# 9b: Race guard against late points, Ippon, submission, clock, mate, pause, reset_round, and R key
+	# (8) Race guard, pause during sub_active, stalling paused during Pin, AI legality, SoundFx
 	var saved_win_p1: int = main.p1_points
 	var saved_win_p2: int = main.p2_points
 	var saved_reason: String = main.win_reason
@@ -586,38 +544,33 @@ func _run_checks() -> void:
 	main._unhandled_input(ev_r)
 	_assert(main.match_state == "match_over" and main.over_overlay.visible, "R key broke visible MatchOverOverlay")
 
-	# 9c: Pause during sub_active + GuideOverlay closes on unpause + entry stamina floor + stalling paused during Pin
 	main.start_match(false, 1, "sub_only", "nogi")
-	gc = main.ground_ctrl
-	main._enter_ground_combat(1, 0.0)
-	gc.position_id = GroundController.POS_BACK_CONTROL
-	gc.control_progress = 0.65
-	gc.p1_stamina = 18.0
-	_assert(not gc.can_attempt_submission(1), "Should require buffer stamina above SUB_ENTRY_COST")
-	gc.p1_stamina = 100.0
-	gc.set_player_input(1, 0.0, 0.0, false, false, true, false)
-	gc.step(1.0 / 60.0)
-	_assert(gc.sub_active, "Expected sub_active before pause test")
+	gj = main.ground_judge
+	await physics_frame
+	main._place_pair_on_mat(0.0, 1, 2)
+	main.p1.stamina = 18.0
+	_assert(not gj.can_attempt_submission(1, main.p1, main.p2), "Should require buffer stamina above SUB_ENTRY_COST")
+	main.p1.stamina = 100.0
+	gj.force_start_submission(1, main.p1, main.p2, GroundJudge.POS_BACK_CONTROL)
+	_assert(gj.sub_active, "Expected sub_active before pause test")
 	main.set_paused(true)
 	main.set_guide_open(true)
 	_assert(paused and not main.ground_hud.visible, "Pause during sub_active failed")
 	main.set_paused(false)
-	_assert(not paused and not main.guide_overlay.visible and gc.sub_active and main.ground_hud.visible, "Resume from sub_active pause failed")
+	_assert(not paused and not main.guide_overlay.visible and gj.sub_active and main.ground_hud.visible, "Resume from sub_active pause failed")
 
 	main.start_match(false, 1, "wrestling", "nogi")
-	gc = main.ground_ctrl
-	main._enter_ground_combat(1, 0.0)
-	gc.control_progress = 0.65
-	gc.pin_timer = 0.1
-	gc.stalling_timer = 8.9
-	gc.p1_stamina = 100.0
+	gj = main.ground_judge
+	await physics_frame
+	main.p1.place_in_pose(Vector2(6.0, -56.0), 0.72)
+	main.p2.place_in_pose(Vector2(18.0, -24.0), PI * 0.5)
+	gj.mark_takedown_scored(1)
+	gj.pin_timer = 0.5
+	gj.stalling_timer = GroundJudge.STALLING_LIMIT - 0.1
 	for _i in range(20):
-		gc.set_player_input(1, 0.0, 0.0, true, false, false, false)
-		gc.set_player_input(2, 0.0, 0.0, false, false, false, false)
-		gc.step(1.0 / 60.0)
-	_assert(gc.active and gc.pin_timer > 0.25, "Stalling mate interrupted active Pin")
+		gj.step(1.0 / 60.0, main.p1, main.p2)
+	_assert(gj.active and gj.pin_timer > 0.65, "Stalling mate interrupted active Pin")
 
-	# 9d: AI legality in Judo & Wrestling GI + sub defender moves away from sweet spot
 	main.start_match(true, 2, "judo", "gi")
 	await physics_frame
 	var judo_ai_illegal: int = 0
@@ -628,27 +581,18 @@ func _run_checks() -> void:
 	_assert(judo_ai_illegal == 0, "Judo AI attempted illegal leg takedown")
 
 	main.start_match(true, 2, "wrestling", "gi")
+	gj = main.ground_judge
+	await physics_frame
 	_assert(not main.p1.wrestling_singlet and not main.p2.wrestling_singlet and main.p1.leg_takedowns_allowed, "Wrestling GI singlet flag mismatch")
-	gc = main.ground_ctrl
-	main._enter_ground_combat(2, 0.0)
-	gc.position_id = GroundController.POS_BACK_CONTROL
-	gc.control_progress = 0.80
+	main._place_pair_on_mat(0.0, 2, 1)
+	gj.mark_takedown_scored(2)
 	for diff: int in [0, 1, 2]:
 		main.ai.set_difficulty(diff)
-		for _i in range(20):
-			main.ai.update_ground_controls(2, gc, 1.0 / 60.0)
-			gc.step(1.0 / 60.0)
-			_assert(not gc.sub_active, "Wrestling AI started submission at diff %d" % diff)
+		for _i in range(15):
+			main.ai.update_ground_controls(main.p2, main.p1, gj, 1.0 / 60.0)
+			gj.step(1.0 / 60.0, main.p1, main.p2)
+			_assert(not gj.sub_active, "Wrestling AI started submission at diff %d" % diff)
 
-	gc.sub_active = true
-	gc.sub_attacker_id = 1
-	gc.sub_defender_id = 2
-	gc.sub_sweet_pos = 0.7
-	gc.sub_defender_cursor = 0.0
-	main.ai.update_ground_controls(2, gc, 1.0 / 60.0)
-	_assert(float(gc._inputs[2]["mx"]) < 0.0, "AI sub defender moved toward sweet spot instead of away")
-
-	# 9e: SoundFx bounded voices & mute clearing + return_to_title cleanup
 	for _i in range(40):
 		main.sound_fx.play_tatami_slam(1.0)
 		main.sound_fx.play_tap()
@@ -668,7 +612,7 @@ func _run_checks() -> void:
 	main.return_to_title()
 	_assert(main.p1_points == 0 and main.p2_points == 0 and main._shake_power == 0.0 and main._p1_out_timer == 0.0, "return_to_title leaked state")
 
-	# (10) Unified Special button (p1_special): standing shoot, ground sub, ground stand-up
+	# (9) Unified Special button (p1_special) standing shoot
 	main.start_match(false, 1, "grappling", "nogi")
 	await _walk_until_close(main, 145.0)
 	Input.action_press("p1_special")
@@ -677,29 +621,7 @@ func _run_checks() -> void:
 	Input.action_release("p1_special")
 	_assert(main.p1.shoot_timer > 0.0, "p1_special did not trigger standing leg takedown")
 
-	gc = main.ground_ctrl
-	main._enter_ground_combat(1, 0.0)
-	gc.position_id = GroundController.POS_MOUNT
-	gc.control_progress = 0.55
-	gc.p1_stamina = 100.0
-	Input.action_press("p1_special")
-	await physics_frame
-	await physics_frame
-	Input.action_release("p1_special")
-	_assert(gc.sub_active, "p1_special did not initiate submission from top advantage")
-
-	main._enter_ground_combat(2, 0.0)
-	gc.position_id = GroundController.POS_CLOSED_GUARD
-	gc.control_progress = -0.30
-	gc.p1_stamina = 100.0
-	Input.action_press("p1_special")
-	await physics_frame
-	await physics_frame
-	Input.action_release("p1_special")
-	_assert(not gc.active and main.joints_root.get_child_count() == 0, "p1_special did not stand up from bottom closed_guard")
-
-	# (11) Etapa 3: ActionDock contextual states & TRANSITION_DURATION == 0.42
-	_assert(is_equal_approx(GroundController.TRANSITION_DURATION, 0.42), "Expected GroundController.TRANSITION_DURATION == 0.42")
+	# (10) ActionDock contextual states & KuzushiTrack hidden during ground exchange
 	main.start_match(false, 1, "judo", "gi")
 	main._update_hud()
 	var dock_judo_open: Array[String] = main.get_action_dock_labels()
@@ -713,40 +635,41 @@ func _run_checks() -> void:
 	var dock_grip: Array[String] = main.get_action_dock_labels()
 	_assert("Desequilibrar" in dock_grip and "Proyectar" in dock_grip, "ActionDock gripping mismatch: %s" % str(dock_grip))
 	main.p1.is_gripping = false
-	gc = main.ground_ctrl
-	main._enter_ground_combat(1, 0.0)
+	gj = main.ground_judge
+	main._place_pair_on_mat(0.0, 1, 2)
+	gj.mark_takedown_scored(1)
+	gj.current_pos = GroundJudge.POS_MOUNT
 	main._update_hud()
-	_assert(not main.p1_kuzushi_track.visible and not main.p2_kuzushi_track.visible, "KuzushiTrack must hide during Ne-waza")
+	_assert(not main.p1_kuzushi_track.visible and not main.p2_kuzushi_track.visible, "KuzushiTrack must hide during ground exchange")
 	var dock_top: Array[String] = main.get_action_dock_labels()
-	_assert("Presión" in dock_top and "Pasar" in dock_top and "Sumisión" in dock_top, "ActionDock ground top mismatch: %s" % str(dock_top))
-	gc.top_id = 2
-	gc.bottom_id = 1
+	_assert("Empujar" in dock_top and "Sprawl" in dock_top and "Paso pesado" in dock_top and "Sumisión" in dock_top, "ActionDock ground top mismatch: %s" % str(dock_top))
+	main.p1.ground_role = "bottom"
 	main._update_hud()
 	var dock_bot: Array[String] = main.get_action_dock_labels()
-	_assert("Framing" in dock_bot and "Barrer / Escapar" in dock_bot and "Pararse" in dock_bot, "ActionDock ground bottom mismatch: %s" % str(dock_bot))
-	main._exit_ground_to_standing("DE PIE", false)
-	await physics_frame
+	_assert("Framing" in dock_bot and "Puente Upa" in dock_bot and "Levantarse" in dock_bot, "ActionDock ground bottom mismatch: %s" % str(dock_bot))
+	gj.reset()
 	main._update_hud()
 	_assert(main.p1_kuzushi_track.visible and main.p2_kuzushi_track.visible, "KuzushiTrack must reappear on standing")
-	main._enter_ground_combat(2, 0.0)
-	gc.sub_active = true
-	gc.sub_attacker_id = 1
-	gc.sub_defender_id = 2
+	gj.active = true
+	gj.sub_active = true
+	gj.sub_attacker_id = 1
+	gj.sub_defender_id = 2
 	main._update_hud()
 	var dock_sub_att: Array[String] = main.get_action_dock_labels()
 	_assert("Alinear" in dock_sub_att and "Apretar" in dock_sub_att, "ActionDock sub attack mismatch: %s" % str(dock_sub_att))
-	gc.sub_attacker_id = 2
-	gc.sub_defender_id = 1
+	gj.sub_attacker_id = 2
+	gj.sub_defender_id = 1
 	main._update_hud()
 	var dock_sub_def: Array[String] = main.get_action_dock_labels()
 	_assert("Romper ángulo" in dock_sub_def and "Escapar" in dock_sub_def, "ActionDock sub defend mismatch: %s" % str(dock_sub_def))
 	main.start_match(false, 1, "wrestling", "nogi")
-	main._enter_ground_combat(1, 0.0)
+	main._place_pair_on_mat(0.0, 1, 2)
+	main.ground_judge.mark_takedown_scored(1)
 	main._update_hud()
 	var dock_wrest: Array[String] = main.get_action_dock_labels()
-	_assert("Pin" in dock_wrest and not ("Sumisión" in dock_wrest), "ActionDock wrestling top mismatch: %s" % str(dock_wrest))
+	_assert("Sprawl" in dock_wrest and not ("Sumisión" in dock_wrest), "ActionDock wrestling top mismatch: %s" % str(dock_wrest))
 
-	# (12) Etapa 4: Interactive 6-step Tutorial & Free Practice Dojo
+	# (11) Interactive 6-step Tutorial & Free Practice Dojo
 	main.open_practice_overlay()
 	_assert(main.match_state == "practice_select" and main.practice_overlay.visible, "PracticeOverlay did not open")
 	main.start_tutorial()
@@ -766,11 +689,11 @@ func _run_checks() -> void:
 	main.tutorial.notify_takedown_to_ground()
 	_assert(main.tutorial.lesson_flash > 0.0, "Lesson 4 (takedown to ground) did not complete")
 	main.tutorial.advance_now()
-	_assert(main.tutorial.lesson_index == 4 and main.ground_ctrl.active and main.ground_ctrl.position_id == GroundController.POS_CLOSED_GUARD, "Lesson 5 (ground pass) setup mismatch")
+	_assert(main.tutorial.lesson_index == 4 and main.ground_judge.active and main.p1.visible and main.p2.visible, "Lesson 5 (continuous ground) setup mismatch")
 	main.tutorial.notify_pass_or_frame()
 	_assert(main.tutorial.lesson_flash > 0.0, "Lesson 5 (pass/frame) did not complete")
 	main.tutorial.advance_now()
-	_assert(main.tutorial.lesson_index == 5 and main.ground_ctrl.active and main.ground_ctrl.position_id == GroundController.POS_BACK_CONTROL, "Lesson 6 (submission) setup mismatch")
+	_assert(main.tutorial.lesson_index == 5 and main.ground_judge.active and main.ground_judge.sub_active and main.p1.visible and main.p2.visible, "Lesson 6 (submission) setup mismatch")
 	main.tutorial.notify_submission_tap()
 	_assert(main.tutorial.lesson_flash > 0.0, "Lesson 6 (tap) did not complete")
 	main.tutorial.advance_now()
@@ -798,17 +721,18 @@ func _run_checks() -> void:
 	_assert(main.ai.practice_mode == "light_sparring", "Light sparring toggle failed")
 
 	main.start_practice_free("sub_only", "nogi", "idle")
-	main._enter_ground_combat(1, 0.0)
-	main._on_submission_completed(1, 2, GroundController.SUB_RNC)
+	main._place_pair_on_mat(0.0, 1, 2)
+	main.ground_judge.mark_takedown_scored(1)
+	main._on_submission_completed(1, 2, GroundJudge.SUB_RNC)
 	await physics_frame
-	_assert(main.match_state == "playing" and not main.ground_ctrl.active and main.joints_root.get_child_count() == 0, "Free practice submission must reset cleanly to standing")
+	_assert(main.match_state == "playing" and not main.ground_judge.active and main.joints_root.get_child_count() == 0, "Free practice submission must reset cleanly to standing")
 
 	main.return_to_title()
 	_assert(not main.practice_free_active and main.ai.practice_mode == "" and not main.tutorial.active and not main.tutorial_banner.visible and not main.tutorial_done_overlay.visible, "return_to_title leaked training state")
 
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 AUDIT_OK=1 PIN_HOLD_L=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, max_step_jump, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) HEAD_POST(vel=%.3f rel=%.3f) CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()

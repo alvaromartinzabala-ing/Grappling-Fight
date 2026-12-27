@@ -37,8 +37,8 @@ static func get_lesson_instruction(idx: int, mouse_enabled: bool) -> String:
 		1: return "Agarra con %s y tira o empuja (A/D) hasta desequilibrar al rival." % k_grab
 		2: return "Con agarre y desequilibrio, proyecta al rival con %s." % k_throw
 		3: return "Conecta un derribo a pierna con %s para ir al suelo." % k_spec
-		4: return "Mantén %s (presión) y pulsa %s para pasar guardia." % [k_grab, k_throw]
-		5: return "Pulsa %s / L, alinea con A/D en oro y mantén %s hasta TAP!" % [k_spec, k_grab]
+		4: return "Mantén S (sprawl/framing), empuja con A/D y pulsa %s (paso pesado o puente Upa)." % k_throw
+		5: return "Pulsa %s / L cerca del rival en la lona, alinea con A/D en oro y mantén %s hasta TAP!" % [k_spec, k_grab]
 		_: return ""
 
 

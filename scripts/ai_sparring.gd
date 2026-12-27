@@ -224,88 +224,97 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 	self_j.set_input(move_x, posture_y, grab, seoi, osoto, shoot)
 
 
-func update_ground_controls(self_id: int, gc: GroundController, delta: float) -> void:
-	if not gc.active:
+func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta: float) -> void:
+	if self_j == null or opp == null or gj == null or not gj.active:
 		return
+	var self_id: int = self_j.judoka_id
 	if practice_mode == "idle":
-		gc.set_player_input(self_id, 0.0, 0.0, false, false, false, false)
+		self_j.set_input(0.0, 0.0, false, false, false, false, false, false)
+		gj.set_submission_input(self_id, 0.0, 0.0, false, false)
 		return
 	if practice_mode == "defensive":
-		var def_post: float = 0.90 if (gc.top_transition_timer > 0.0 or gc.sub_active or (gc.pin_enabled and gc.pin_timer > 0.1)) else 0.0
-		gc.set_player_input(self_id, 0.0, def_post, false, false, false, false)
+		var def_post: float = 0.90 if (gj.sub_active or (gj.pin_enabled and gj.pin_active) or gj.raw_pos == GroundJudge.POS_SIDE_CONTROL) else 0.0
+		self_j.set_input(0.0, def_post, false, false, false, false, false, false)
+		gj.set_submission_input(self_id, 0.0, def_post, false, false)
 		return
 	if _ground_cd > 0.0:
 		_ground_cd -= delta
 
-	var stamina: float = gc.get_stamina(self_id)
+	var stamina: float = self_j.stamina
 	var move_x: float = 0.0
 	var posture_y: float = 0.0
 	var grab: bool = false
-	var adv: bool = false
-	var sub: bool = false
-	var stand: bool = false
+	var burst: bool = false
+	var standup: bool = false
+	var sub_req: bool = false
 
-	if gc.sub_active:
-		if self_id == gc.sub_attacker_id:
-			var err: float = gc.sub_sweet_pos - gc.sub_attacker_cursor
+	if gj.sub_active:
+		var s_mx: float = 0.0
+		var s_py: float = 0.0
+		var s_sq: bool = false
+		var s_esc: bool = false
+		if self_id == gj.sub_attacker_id:
+			var err: float = gj.sub_sweet_pos - gj.sub_attacker_cursor
 			var deadzone: float = 0.34 if difficulty == 0 else (0.17 if difficulty == 1 else 0.06)
 			if absf(err) > deadzone:
-				move_x = signf(err)
-			var squeeze_min_stam: float = 18.0 if difficulty == 0 else (10.0 if difficulty == 1 else 8.0)
-			var squeeze_chance: float = 0.60 if difficulty == 0 else (0.85 if difficulty == 1 else 0.98)
-			if stamina > squeeze_min_stam and _rng.randf() < squeeze_chance:
-				grab = true
+				s_mx = signf(err)
+			var sq_min: float = 18.0 if difficulty == 0 else (10.0 if difficulty == 1 else 8.0)
+			if stamina > sq_min and _rng.randf() < (0.60 if difficulty == 0 else (0.85 if difficulty == 1 else 0.98)):
+				s_sq = true
 		else:
-			var away_dir: float = -signf(gc.sub_sweet_pos) if absf(gc.sub_sweet_pos) > 0.1 else 1.0
-			if absf(gc.sub_defender_cursor - away_dir) > 0.15:
-				move_x = away_dir
-			var def_chance: float = 0.45 if difficulty == 0 else (0.72 if difficulty == 1 else 0.92)
-			if _rng.randf() < def_chance:
-				posture_y = 0.90
-			if _ground_cd <= 0.0 and stamina >= GroundController.SUB_ESCAPE_COST + 4.0 and _rng.randf() < (0.30 if difficulty == 0 else (0.55 if difficulty == 1 else 0.80)):
-				adv = true
-				_ground_cd = _rng.randf_range(0.75 if difficulty == 0 else 0.65, 1.35 if difficulty == 0 else 0.95)
-		gc.set_player_input(self_id, move_x, posture_y, grab, adv, sub, stand)
+			var away_dir: float = -signf(gj.sub_sweet_pos) if absf(gj.sub_sweet_pos) > 0.1 else 1.0
+			if absf(gj.sub_defender_cursor - away_dir) > 0.15:
+				s_mx = away_dir
+			if _rng.randf() < (0.45 if difficulty == 0 else (0.72 if difficulty == 1 else 0.92)):
+				s_py = 0.90
+			if _ground_cd <= 0.0 and stamina >= GroundJudge.SUB_ESCAPE_COST + 4.0 and _rng.randf() < (0.30 if difficulty == 0 else (0.55 if difficulty == 1 else 0.80)):
+				s_esc = true
+				_ground_cd = _rng.randf_range(0.65, 1.15)
+		gj.set_submission_input(self_id, s_mx, s_py, s_sq, s_esc)
+		self_j.set_input(0.0, s_py, false, false, false, false, false, false)
 		return
 
-	if self_id == gc.top_id:
-		_ground_frame_rolled = false
-		_ground_framing = false
-		var want_pin: bool = gc.pin_enabled and (gc.position_id == GroundController.POS_SIDE_CONTROL or gc.position_id == GroundController.POS_MOUNT) and gc.control_progress >= 0.50 and stamina > 12.0
-		if want_pin:
+	var to_opp_x: float = signf(opp.torso.global_position.x - self_j.torso.global_position.x)
+	var dist: float = self_j.torso.global_position.distance_to(opp.torso.global_position)
+	if self_j.ground_role == "top":
+		move_x = to_opp_x * 0.85
+		if not self_j.is_gripping and dist <= self_j.get_grab_range() + 18.0:
 			grab = true
-			sub = true
-		elif gc.control_progress < 0.72 and stamina > 30.0:
-			grab = true
-		if not gc.pin_enabled and gc.can_attempt_submission(self_id) and _ground_cd <= 0.0 and _rng.randf() < (0.04 if difficulty == 0 else (0.09 if difficulty == 1 else 0.15)):
-			sub = true
-			_ground_cd = _rng.randf_range(0.8, 1.4)
-		elif not want_pin and _ground_cd <= 0.0 and stamina >= (44.0 if difficulty == 0 else (36.0 if difficulty == 1 else 30.0)):
-			adv = true
-			_ground_cd = _rng.randf_range(_attack_cd_min * 0.75, _attack_cd_max * 0.8)
-	else:
-		if gc.pin_enabled and gc.pin_timer > 0.25:
+		if gj.pin_enabled and (gj.current_pos == GroundJudge.POS_SIDE_CONTROL or gj.current_pos == GroundJudge.POS_MOUNT or gj.pin_active):
 			posture_y = 0.90
-			if _ground_cd <= 0.0 and stamina >= GroundController.ADVANCE_COST:
-				adv = true
-				_ground_cd = _rng.randf_range(0.55, 0.95)
-		elif gc.top_transition_timer > 0.0:
-			if not _ground_frame_rolled:
-				_ground_frame_rolled = true
-				_ground_framing = _rng.randf() < _sprawl_chance
-			if _ground_framing:
-				posture_y = 0.90
+		elif gj.can_attempt_submission(self_id, opp if self_id == 2 else self_j, self_j if self_id == 2 else opp) and _ground_cd <= 0.0 and _rng.randf() < (0.04 if difficulty == 0 else (0.08 if difficulty == 1 else 0.14)):
+			sub_req = true
+			_ground_cd = _rng.randf_range(0.85, 1.45)
+		elif _ground_cd <= 0.0 and stamina >= 34.0 and dist <= 115.0:
+			burst = true
+			_ground_cd = _rng.randf_range(_attack_cd_min * 0.8, _attack_cd_max * 0.9)
+	elif self_j.ground_role == "bottom":
+		move_x = -to_opp_x * 0.7
+		if gj.pin_enabled and gj.pin_timer > 0.20:
+			posture_y = 0.90
+			if _ground_cd <= 0.0 and stamina >= Judoka.UPA_COST:
+				burst = true
+				_ground_cd = _rng.randf_range(0.55, 0.92)
+		elif dist <= 105.0 and self_j.top_pressure_on_me > 0.35:
+			posture_y = 0.88 if _rng.randf() < _sprawl_chance else 0.0
+			if _ground_cd <= 0.0 and stamina >= Judoka.UPA_COST + 6.0 and _rng.randf() < (0.28 if difficulty == 0 else (0.50 if difficulty == 1 else 0.72)):
+				burst = true
+				_ground_cd = _rng.randf_range(0.65, 1.15)
 		else:
-			_ground_frame_rolled = false
-			_ground_framing = false
-			if gc.can_stand_up(self_id) and _ground_cd <= 0.0 and stamina >= 24.0 and _rng.randf() < (0.45 if gc.pin_enabled else (0.35 if difficulty < 2 else 0.18)):
-				stand = true
-				_ground_cd = 0.6
-			elif gc.can_attempt_submission(self_id) and _ground_cd <= 0.0 and _rng.randf() < (0.05 if difficulty == 0 else (0.10 if difficulty == 1 else 0.18)):
-				sub = true
-				_ground_cd = _rng.randf_range(0.75, 1.25)
-			elif _ground_cd <= 0.0 and stamina >= (42.0 if difficulty == 0 else (34.0 if difficulty == 1 else 28.0)):
-				adv = true
-				_ground_cd = _rng.randf_range(_attack_cd_min * 0.75, _attack_cd_max * 0.8)
+			standup = true
+			if _ground_cd <= 0.0 and gj.can_attempt_submission(self_id, opp if self_id == 2 else self_j, self_j if self_id == 2 else opp) and _rng.randf() < 0.08:
+				sub_req = true
+				_ground_cd = 1.0
+	else:
+		# Scramble: fight back to feet or drive into opponent
+		if self_j.is_physically_down():
+			standup = true
+			move_x = -to_opp_x * 0.6
+		else:
+			move_x = to_opp_x * 0.8
+			if not self_j.is_gripping and dist <= self_j.get_grab_range():
+				grab = true
 
-	gc.set_player_input(self_id, move_x, posture_y, grab, adv, sub, stand)
+	if sub_req:
+		gj.try_start_submission(self_id, opp if self_id == 2 else self_j, self_j if self_id == 2 else opp)
+	self_j.set_input(move_x, posture_y, grab, false, false, false, burst, standup)

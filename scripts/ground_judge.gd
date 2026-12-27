@@ -1,0 +1,622 @@
+class_name GroundJudge
+extends RefCounted
+
+signal position_changed(new_pos: String, top_id: int, bottom_id: int, pts: int, reason: String)
+signal sweep_completed(new_top_id: int, new_bottom_id: int)
+signal escape_completed(escaper_id: int)
+signal frame_blocked(defender_id: int, attacker_id: int)
+signal submission_started(attacker_id: int, defender_id: int, sub_id: String)
+signal submission_completed(attacker_id: int, defender_id: int, sub_id: String)
+signal submission_escaped(defender_id: int, attacker_id: int, sub_id: String)
+signal pin_count_tick(count: int)
+signal pin_completed(top_id: int, bottom_id: int)
+signal stalling_mate()
+
+const POS_STANDING: String = "standing"
+const POS_SCRAMBLE: String = "scramble"
+const POS_GUARD: String = "guard"
+const POS_SIDE_CONTROL: String = "side_control"
+const POS_MOUNT: String = "mount"
+const POS_BACK_CONTROL: String = "back_control"
+
+const SUB_RNC: String = "rear_naked_choke"
+const SUB_COLLAR: String = "collar_choke"
+const SUB_ARMBAR: String = "armbar"
+const SUB_GUILLOTINE: String = "guillotine"
+const SUB_TRIANGLE: String = "triangle"
+
+const CONSOLIDATE_SEC: float = 0.60
+const STAND_CONFIRM_SEC: float = 0.28
+const STALLING_LIMIT: float = 12.0
+
+const PIN_DURATION: float = 2.2
+const PIN_TICK_1: float = 0.75
+const PIN_TICK_2: float = 1.50
+
+const SUB_START_PROGRESS: float = 0.28
+const SUB_ENTRY_COST: float = 16.0
+const SUB_SQUEEZE_DRAIN: float = 16.0
+const SUB_ESCAPE_COST: float = 18.0
+const SUB_ESCAPE_COOLDOWN: float = 0.65
+
+const PTS_GUARD_PASS: int = 3
+const PTS_MOUNT: int = 4
+const PTS_BACK: int = 4
+const PTS_SWEEP: int = 2
+
+var ruleset_mode: String = "grappling"
+var attire_mode: String = "gi"
+var submissions_allowed: bool = true
+var pin_enabled: bool = false
+
+var current_pos: String = POS_STANDING
+var raw_pos: String = POS_STANDING
+var top_id: int = 0
+var bottom_id: int = 0
+var origin_x: float = 0.0
+var dominance: float = 0.0
+
+var candidate_pos: String = POS_STANDING
+var candidate_top_id: int = 0
+var candidate_timer: float = 0.0
+var stand_timer: float = 0.0
+var stalling_timer: float = 0.0
+var active: bool = false
+var _exchange_was_controlled: bool = false
+var _highest_rank_scored: Dictionary = {1: 0, 2: 0}
+var _takedown_scored_this_exchange: bool = false
+var _last_controlled_bot_id: int = 0
+
+var pin_timer: float = 0.0
+var pin_active: bool = false
+var _pin_ticks_sent: int = 0
+var frame_flash: float = 0.0
+var position_flash: float = 0.0
+var sweep_flash: float = 0.0
+
+var sub_active: bool = false
+var sub_id: String = ""
+var sub_attacker_id: int = 1
+var sub_defender_id: int = 2
+var sub_progress: float = 0.0
+var sub_sweet_pos: float = 0.0
+var sub_attacker_cursor: float = 0.0
+var sub_defender_cursor: float = 0.0
+var sub_escape_flash: float = 0.0
+var _sub_sweet_phase: float = 0.0
+var _sub_escape_cd: float = 0.0
+var _sub_inputs: Dictionary = {}
+
+
+static func get_position_label(pos_id: String) -> String:
+	match pos_id:
+		POS_SCRAMBLE: return "SCRAMBLE"
+		POS_GUARD: return "GUARDIA"
+		POS_SIDE_CONTROL: return "CONTROL LATERAL"
+		POS_MOUNT: return "MONTADA"
+		POS_BACK_CONTROL: return "ESPALDA"
+		_: return "DE PIE"
+
+
+static func get_position_rank(pos_id: String) -> int:
+	match pos_id:
+		POS_GUARD: return 1
+		POS_SIDE_CONTROL: return 2
+		POS_MOUNT: return 3
+		POS_BACK_CONTROL: return 4
+		_: return 0
+
+
+static func get_submission_label(sid: String) -> String:
+	match sid:
+		SUB_RNC: return "MATALEÓN"
+		SUB_COLLAR: return "COLLAR CHOKE"
+		SUB_ARMBAR: return "ARMBAR"
+		SUB_GUILLOTINE: return "GUILLOTINA"
+		SUB_TRIANGLE: return "TRIÁNGULO"
+		_: return "SUMISIÓN"
+
+
+static func select_submission(pos_id: String, attire: String, from_bottom: bool = false) -> String:
+	var is_gi: bool = attire == "gi"
+	if from_bottom:
+		return SUB_TRIANGLE if pos_id == POS_GUARD else SUB_GUILLOTINE
+	match pos_id:
+		POS_BACK_CONTROL:
+			return SUB_COLLAR if is_gi else SUB_RNC
+		POS_SIDE_CONTROL:
+			return SUB_COLLAR if is_gi else SUB_ARMBAR
+		POS_MOUNT:
+			return SUB_ARMBAR
+		_:
+			return SUB_GUILLOTINE
+
+
+func _init() -> void:
+	_clear_sub_inputs()
+
+
+func _clear_sub_inputs() -> void:
+	_sub_inputs = {
+		1: {"mx": 0.0, "py": 0.0, "squeeze": false, "esc": false},
+		2: {"mx": 0.0, "py": 0.0, "squeeze": false, "esc": false},
+	}
+
+
+func reset() -> void:
+	current_pos = POS_STANDING
+	raw_pos = POS_STANDING
+	top_id = 0
+	bottom_id = 0
+	origin_x = 0.0
+	dominance = 0.0
+	candidate_pos = POS_STANDING
+	candidate_top_id = 0
+	candidate_timer = 0.0
+	stand_timer = 0.0
+	stalling_timer = 0.0
+	active = false
+	_exchange_was_controlled = false
+	_highest_rank_scored = {1: 0, 2: 0}
+	_takedown_scored_this_exchange = false
+	_last_controlled_bot_id = 0
+	pin_timer = 0.0
+	pin_active = false
+	_pin_ticks_sent = 0
+	frame_flash = 0.0
+	position_flash = 0.0
+	sweep_flash = 0.0
+	sub_active = false
+	sub_id = ""
+	sub_progress = 0.0
+	sub_sweet_pos = 0.0
+	sub_attacker_cursor = 0.0
+	sub_defender_cursor = 0.0
+	sub_escape_flash = 0.0
+	_sub_sweet_phase = 0.0
+	_sub_escape_cd = 0.0
+	_clear_sub_inputs()
+
+
+func configure(mode: String, attire: String) -> void:
+	ruleset_mode = mode
+	attire_mode = "nogi" if attire == "nogi" else "gi"
+	submissions_allowed = mode != "wrestling"
+	pin_enabled = mode == "wrestling"
+
+
+func is_ground_active() -> bool:
+	return active
+
+
+func has_scored_takedown() -> bool:
+	return _takedown_scored_this_exchange
+
+
+func mark_takedown_scored(winner_id: int) -> void:
+	if not active:
+		active = true
+		current_pos = POS_SCRAMBLE
+		stalling_timer = 0.0
+		_exchange_was_controlled = false
+		_highest_rank_scored = {1: 0, 2: 0}
+	_takedown_scored_this_exchange = true
+	top_id = winner_id
+	bottom_id = 2 if winner_id == 1 else 1
+	_highest_rank_scored[winner_id] = maxi(int(_highest_rank_scored[winner_id]), 1)
+
+
+func notify_frame_block(defender_id: int, attacker_id: int) -> void:
+	frame_flash = 0.42
+	frame_blocked.emit(defender_id, attacker_id)
+
+
+func set_submission_input(pid: int, move_x: float, posture_y: float, squeeze_held: bool, escape_just: bool) -> void:
+	if pid != 1 and pid != 2:
+		return
+	var entry: Dictionary = _sub_inputs[pid]
+	entry["mx"] = clampf(move_x, -1.0, 1.0)
+	entry["py"] = clampf(posture_y, -1.0, 1.0)
+	entry["squeeze"] = squeeze_held
+	entry["esc"] = bool(entry["esc"]) or escape_just
+
+
+func can_attempt_submission(pid: int, p1: Judoka, p2: Judoka) -> bool:
+	if not submissions_allowed or sub_active or not active:
+		return false
+	if current_pos == POS_STANDING or current_pos == POS_SCRAMBLE:
+		return false
+	var attacker: Judoka = p1 if pid == 1 else p2
+	var defender: Judoka = p2 if pid == 1 else p1
+	if attacker == null or defender == null or attacker.stamina < SUB_ENTRY_COST + 4.0:
+		return false
+	if attacker.torso.global_position.distance_to(defender.torso.global_position) > 108.0:
+		return false
+	if pid == top_id:
+		return current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or current_pos == POS_SIDE_CONTROL or current_pos == POS_GUARD
+	if pid == bottom_id and current_pos == POS_GUARD:
+		return true
+	return false
+
+
+func try_start_submission(attacker_id: int, p1: Judoka, p2: Judoka) -> bool:
+	if not can_attempt_submission(attacker_id, p1, p2):
+		return false
+	var defender_id: int = 2 if attacker_id == 1 else 1
+	var attacker: Judoka = p1 if attacker_id == 1 else p2
+	var defender: Judoka = p2 if attacker_id == 1 else p1
+	attacker.stamina = maxf(0.0, attacker.stamina - SUB_ENTRY_COST)
+	sub_active = true
+	sub_id = select_submission(current_pos, attire_mode, attacker_id == bottom_id)
+	sub_attacker_id = attacker_id
+	sub_defender_id = defender_id
+	sub_progress = SUB_START_PROGRESS
+	_sub_sweet_phase = 0.0
+	sub_sweet_pos = 0.0
+	sub_attacker_cursor = 0.0
+	sub_defender_cursor = 0.45
+	_sub_escape_cd = 0.0
+	stalling_timer = 0.0
+	_clear_sub_inputs()
+	if not attacker.is_gripping:
+		attacker.try_grab()
+	attacker.sub_locked_as_attacker = true
+	defender.sub_locked_as_defender = true
+	submission_started.emit(attacker_id, defender_id, sub_id)
+	return true
+
+
+func force_start_submission(attacker_id: int, p1: Judoka, p2: Judoka, pos_override: String = "") -> void:
+	if not submissions_allowed or p1 == null or p2 == null:
+		return
+	if pos_override != "":
+		current_pos = pos_override
+		active = true
+		top_id = attacker_id
+		bottom_id = 2 if attacker_id == 1 else 1
+	var defender_id: int = 2 if attacker_id == 1 else 1
+	sub_active = true
+	sub_id = select_submission(current_pos, attire_mode, attacker_id == bottom_id)
+	sub_attacker_id = attacker_id
+	sub_defender_id = defender_id
+	sub_progress = SUB_START_PROGRESS
+	_sub_sweet_phase = 0.0
+	sub_sweet_pos = 0.0
+	sub_attacker_cursor = 0.0
+	sub_defender_cursor = 0.45
+	_sub_escape_cd = 0.0
+	stalling_timer = 0.0
+	_clear_sub_inputs()
+	var att: Judoka = p1 if attacker_id == 1 else p2
+	var def_j: Judoka = p2 if attacker_id == 1 else p1
+	att.sub_locked_as_attacker = true
+	def_j.sub_locked_as_defender = true
+	submission_started.emit(attacker_id, defender_id, sub_id)
+
+
+func classify_raw(p1: Judoka, p2: Judoka) -> Dictionary:
+	var c1: Vector2 = p1.get_torso_center()
+	var c2: Vector2 = p2.get_torso_center()
+	var h1: float = p1.get_torso_height_above_mat()
+	var h2: float = p2.get_torso_height_above_mat()
+	var down1: bool = p1.is_physically_down()
+	var down2: bool = p2.is_physically_down()
+	var dist_x: float = absf(c1.x - c2.x)
+	var dist: float = c1.distance_to(c2)
+
+	if not down1 and not down2:
+		return {"pos": POS_STANDING, "top": 0, "bot": 0, "dist_x": dist_x, "dist": dist}
+	if dist > 148.0:
+		return {"pos": POS_SCRAMBLE, "top": 0, "bot": 0, "dist_x": dist_x, "dist": dist}
+
+	var b1: float = p1.get_back_mat_alignment()
+	var b2: float = p2.get_back_mat_alignment()
+	var t_id: int
+	var b_id: int
+	if absf(h1 - h2) >= 12.0:
+		t_id = 1 if h1 > h2 else 2
+	else:
+		t_id = 1 if b1 < b2 else 2
+	b_id = 2 if t_id == 1 else 1
+
+	var top_j: Judoka = p1 if t_id == 1 else p2
+	var bot_j: Judoka = p2 if t_id == 1 else p1
+	var top_h: float = h1 if t_id == 1 else h2
+	var bot_h: float = h2 if t_id == 1 else h1
+	var bot_back: float = b2 if t_id == 1 else b1
+
+	var pos_res: String = POS_SCRAMBLE
+	if bot_back >= 0.45 or bot_h <= 46.0:
+		if dist_x <= 38.0 and (top_h - bot_h) >= 18.0:
+			pos_res = POS_MOUNT
+		elif dist_x <= 78.0 and top_h <= 76.0:
+			pos_res = POS_SIDE_CONTROL
+		elif dist_x <= 120.0:
+			pos_res = POS_GUARD
+	elif not bot_j.is_facing_opponent(top_j) and dist <= 98.0 and (top_j.torso.global_position.x - bot_j.torso.global_position.x) * float(bot_j.facing) < 0.0:
+		pos_res = POS_BACK_CONTROL
+	return {"pos": pos_res, "top": t_id, "bot": b_id, "dist_x": dist_x, "dist": dist}
+
+
+func step(delta: float, p1: Judoka, p2: Judoka) -> void:
+	if p1 == null or p2 == null:
+		return
+	frame_flash = maxf(0.0, frame_flash - delta)
+	position_flash = maxf(0.0, position_flash - delta)
+	sweep_flash = maxf(0.0, sweep_flash - delta)
+	sub_escape_flash = maxf(0.0, sub_escape_flash - delta)
+
+	origin_x = (p1.get_torso_center().x + p2.get_torso_center().x) * 0.5
+
+	if sub_active:
+		_step_submission(delta, p1, p2)
+		_sync_fighter_ground_state(p1, p2, 0.0, 0.0)
+		return
+
+	var info: Dictionary = classify_raw(p1, p2)
+	raw_pos = str(info["pos"])
+	var r_top: int = int(info["top"])
+	var dist_x: float = float(info["dist_x"])
+	var dist: float = float(info["dist"])
+
+	var h_diff: float = p1.get_torso_height_above_mat() - p2.get_torso_height_above_mat()
+	var dom_target: float = clampf((h_diff / 48.0), -1.0, 1.0) if dist <= 135.0 else 0.0
+	dominance = lerpf(dominance, dom_target, minf(1.0, delta * 5.0))
+
+	if raw_pos == POS_STANDING:
+		stand_timer += delta
+		candidate_timer = 0.0
+		pin_timer = maxf(0.0, pin_timer - 1.6 * delta)
+		pin_active = false
+		_pin_ticks_sent = 0
+		if active and stand_timer >= STAND_CONFIRM_SEC:
+			var was_ctrl: bool = _exchange_was_controlled
+			var escaper: int = _last_controlled_bot_id
+			current_pos = POS_STANDING
+			top_id = 0
+			bottom_id = 0
+			active = false
+			stalling_timer = 0.0
+			_exchange_was_controlled = false
+			_highest_rank_scored = {1: 0, 2: 0}
+			_takedown_scored_this_exchange = false
+			_last_controlled_bot_id = 0
+			if was_ctrl and escaper != 0:
+				escape_completed.emit(escaper)
+	else:
+		stand_timer = 0.0
+		if not active:
+			active = true
+			current_pos = POS_SCRAMBLE
+			stalling_timer = 0.0
+			_takedown_scored_this_exchange = false
+			_highest_rank_scored = {1: 0, 2: 0}
+			_exchange_was_controlled = false
+
+		if not (pin_enabled and pin_timer > 0.0):
+			stalling_timer += delta
+
+		if raw_pos != POS_SCRAMBLE and r_top != 0:
+			if raw_pos == candidate_pos and r_top == candidate_top_id:
+				candidate_timer += delta
+			else:
+				candidate_pos = raw_pos
+				candidate_top_id = r_top
+				candidate_timer = 0.0
+			if candidate_timer >= CONSOLIDATE_SEC:
+				_consolidate_position(candidate_pos, candidate_top_id)
+		else:
+			candidate_timer = maxf(0.0, candidate_timer - delta * 0.5)
+
+	if pin_enabled and active:
+		_step_physical_pin(delta, p1, p2, dist_x)
+
+	if active and stalling_timer >= STALLING_LIMIT and not (pin_enabled and pin_timer > 0.4):
+		stalling_timer = 0.0
+		stalling_mate.emit()
+
+	_sync_fighter_ground_state(p1, p2, dist, dist_x)
+
+
+func _consolidate_position(new_pos: String, new_top: int) -> void:
+	var new_bot: int = 2 if new_top == 1 else 1
+	var prev_pos: String = current_pos
+	var prev_top: int = top_id
+	if new_pos == prev_pos and new_top == prev_top:
+		return
+
+	var is_sweep: bool = _exchange_was_controlled and prev_top != 0 and prev_top != new_top and get_position_rank(new_pos) >= 1
+	top_id = new_top
+	bottom_id = new_bot
+	current_pos = new_pos
+	_exchange_was_controlled = get_position_rank(new_pos) >= 1
+	_last_controlled_bot_id = new_bot
+	stalling_timer = 0.0
+	position_flash = 0.44
+
+	var new_rank: int = get_position_rank(new_pos)
+	var prev_scored: int = int(_highest_rank_scored[new_top])
+	var pts: int = 0
+	var reason: String = get_position_label(new_pos)
+
+	if is_sweep:
+		sweep_flash = 0.50
+		pts = PTS_SWEEP
+		reason = "Barrido"
+		_highest_rank_scored[new_top] = maxi(prev_scored, new_rank)
+		sweep_completed.emit(new_top, new_bot)
+	elif new_rank > prev_scored:
+		_highest_rank_scored[new_top] = new_rank
+		if new_pos == POS_SIDE_CONTROL:
+			pts = PTS_GUARD_PASS
+			reason = "Pasaje de Guardia"
+		elif new_pos == POS_MOUNT:
+			pts = PTS_MOUNT
+			reason = "Montada"
+		elif new_pos == POS_BACK_CONTROL:
+			pts = PTS_BACK
+			reason = "Toma de Espalda"
+		elif new_pos == POS_GUARD and not _takedown_scored_this_exchange:
+			_takedown_scored_this_exchange = true
+			pts = 0
+			reason = "Guardia"
+
+	position_changed.emit(new_pos, new_top, new_bot, pts, reason)
+
+
+func _step_physical_pin(delta: float, p1: Judoka, p2: Judoka, dist_x: float) -> void:
+	var t_id: int = top_id if top_id != 0 else candidate_top_id
+	if t_id == 0:
+		pin_active = false
+		pin_timer = maxf(0.0, pin_timer - 1.4 * delta)
+		return
+	var b_id: int = 2 if t_id == 1 else 1
+	var top_j: Judoka = p1 if t_id == 1 else p2
+	var bot_j: Judoka = p2 if t_id == 1 else p1
+	var bot_back: float = bot_j.get_back_mat_alignment()
+	var bot_h: float = bot_j.get_torso_height_above_mat()
+	var top_h: float = top_j.get_torso_height_above_mat()
+
+	var shoulders_flat: bool = bot_back >= 0.45 and bot_h <= 48.0
+	var top_on_top: bool = dist_x <= 86.0 and top_h >= bot_h + 6.0 and top_h <= 88.0
+	pin_active = shoulders_flat and top_on_top
+
+	if pin_active:
+		var rate: float = 1.0 + (0.20 if top_j.sprawling_active else 0.0) - (0.35 if bot_j.framing_active else 0.0)
+		pin_timer += maxf(0.25, rate) * delta
+	else:
+		pin_timer = maxf(0.0, pin_timer - 1.4 * delta)
+
+	if pin_timer < PIN_TICK_1:
+		_pin_ticks_sent = 0
+	elif pin_timer >= PIN_TICK_1 and _pin_ticks_sent < 1:
+		_pin_ticks_sent = 1
+		pin_count_tick.emit(1)
+	elif pin_timer >= PIN_TICK_2 and _pin_ticks_sent < 2:
+		_pin_ticks_sent = 2
+		pin_count_tick.emit(2)
+	if pin_timer >= PIN_DURATION:
+		pin_timer = PIN_DURATION
+		pin_active = false
+		pin_completed.emit(t_id, b_id)
+
+
+func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
+	_sub_escape_cd = maxf(0.0, _sub_escape_cd - delta)
+	var att_j: Judoka = p1 if sub_attacker_id == 1 else p2
+	var def_j: Judoka = p2 if sub_attacker_id == 1 else p1
+	var att_in: Dictionary = _sub_inputs[sub_attacker_id]
+	var def_in: Dictionary = _sub_inputs[sub_defender_id]
+	var att_mx: float = float(att_in["mx"])
+	var def_mx: float = float(def_in["mx"])
+	var att_squeeze: bool = bool(att_in["squeeze"])
+	var def_posture: float = float(def_in["py"])
+	var def_escape: bool = bool(def_in["esc"])
+	def_in["esc"] = false
+	att_in["esc"] = false
+
+	# Keep physical bodies pulled close during active submission
+	var to_att: Vector2 = att_j.torso.global_position - def_j.torso.global_position
+	var d: float = to_att.length()
+	if d > 125.0:
+		sub_active = false
+		att_j.sub_locked_as_attacker = false
+		def_j.sub_locked_as_defender = false
+		var esc_id: int = sub_defender_id
+		var a_id: int = sub_attacker_id
+		var sid_esc: String = sub_id
+		sub_id = ""
+		sub_progress = 0.0
+		_clear_sub_inputs()
+		submission_escaped.emit(esc_id, a_id, sid_esc)
+		return
+	if d > 36.0:
+		var dir: Vector2 = to_att / maxf(d, 0.001)
+		def_j.torso.apply_central_force(dir * 1350.0)
+		att_j.torso.apply_central_force(-dir * 650.0)
+
+	var is_collar: bool = sub_id == SUB_COLLAR and attire_mode == "gi"
+	_sub_sweet_phase += delta * (1.42 if is_collar else 1.65)
+	sub_sweet_pos = sin(_sub_sweet_phase) * 0.72
+	sub_attacker_cursor = clampf(sub_attacker_cursor + att_mx * 1.95 * delta, -1.0, 1.0)
+	sub_defender_cursor = clampf(sub_defender_cursor + def_mx * 1.95 * delta, -1.0, 1.0)
+
+	var align: float = clampf(1.0 - absf(sub_attacker_cursor - sub_sweet_pos) / 0.55, 0.0, 1.0)
+	var angle_break: float = clampf(absf(sub_defender_cursor - sub_sweet_pos) / 1.15, 0.0, 1.0)
+
+	if att_squeeze and att_j.stamina > 2.0:
+		var drain_mult: float = 0.85 if is_collar else 1.0
+		att_j.stamina = maxf(0.0, att_j.stamina - SUB_SQUEEZE_DRAIN * drain_mult * delta)
+		var stam_adv: float = clampf(1.0 + (att_j.stamina - def_j.stamina) / 100.0 * 0.25, 0.72, 1.32)
+		sub_progress += ((0.16 + align * 0.54) * stam_adv + (0.06 if is_collar else 0.0)) * delta
+	else:
+		sub_progress -= (0.11 if is_collar else 0.16) * delta
+
+	if def_posture > 0.35 and def_j.stamina > 4.0:
+		def_j.stamina = maxf(0.0, def_j.stamina - 6.0 * delta)
+		sub_progress -= (0.14 + angle_break * 0.24) * delta
+
+	if def_escape and _sub_escape_cd <= 0.0 and def_j.stamina >= SUB_ESCAPE_COST:
+		_sub_escape_cd = SUB_ESCAPE_COOLDOWN
+		def_j.stamina = maxf(0.0, def_j.stamina - SUB_ESCAPE_COST)
+		sub_progress -= 0.24 + angle_break * 0.14
+		sub_escape_flash = 0.36
+		var push_dir: Vector2 = (def_j.torso.global_position - att_j.torso.global_position).normalized()
+		if push_dir.length_squared() < 0.01:
+			push_dir = Vector2.UP
+		def_j.torso.apply_central_impulse(push_dir * 180.0 + Vector2(0.0, -140.0))
+
+	sub_progress = clampf(sub_progress, 0.0, 1.0)
+	if sub_progress >= 1.0:
+		var a_win: int = sub_attacker_id
+		var d_lose: int = sub_defender_id
+		var sid_win: String = sub_id
+		sub_active = false
+		att_j.sub_locked_as_attacker = false
+		def_j.sub_locked_as_defender = false
+		_clear_sub_inputs()
+		submission_completed.emit(a_win, d_lose, sid_win)
+	elif sub_progress <= 0.0 or att_j.stamina <= 2.0:
+		var a_fail: int = sub_attacker_id
+		var d_esc: int = sub_defender_id
+		var sid_esc: String = sub_id
+		sub_active = false
+		sub_id = ""
+		sub_progress = 0.0
+		att_j.sub_locked_as_attacker = false
+		def_j.sub_locked_as_defender = false
+		_clear_sub_inputs()
+		submission_escaped.emit(d_esc, a_fail, sid_esc)
+
+
+func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: float) -> void:
+	var lbl: String = get_position_label(current_pos)
+	for j: Judoka in [p1, p2]:
+		var opp: Judoka = p2 if j.judoka_id == 1 else p1
+		var engage_ground: bool = active and ruleset_mode != "judo" and (dist <= 125.0 or sub_active or pin_active)
+		j.in_ground_exchange = engage_ground
+		j.ground_pos_label = lbl
+		if not engage_ground:
+			j.ground_role = ""
+			j.top_pressure_on_me = 0.0
+			j.sub_locked_as_attacker = false
+			j.sub_locked_as_defender = false
+			continue
+		if top_id == j.judoka_id:
+			j.ground_role = "top"
+			j.top_pressure_on_me = 0.0
+		elif bottom_id == j.judoka_id:
+			j.ground_role = "bottom"
+			var close_f: float = clampf(1.0 - maxf(0.0, dist - 28.0) / 86.0, 0.0, 1.0)
+			var sprawl_b: float = 0.28 if opp.sprawling_active else 0.0
+			j.top_pressure_on_me = clampf(close_f * (0.72 + sprawl_b), 0.0, 1.0)
+		else:
+			j.ground_role = "scramble"
+			j.top_pressure_on_me = 0.0
+		if sub_active:
+			j.sub_locked_as_attacker = j.judoka_id == sub_attacker_id
+			j.sub_locked_as_defender = j.judoka_id == sub_defender_id
+			j.ground_sub_target_pos = opp.torso.global_position
+		else:
+			j.sub_locked_as_attacker = false
+			j.sub_locked_as_defender = false
