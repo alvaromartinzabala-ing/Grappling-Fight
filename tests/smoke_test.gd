@@ -374,6 +374,44 @@ func _run_checks() -> void:
 	gj.step(1.0 / 60.0, main.p1, main.p2)
 	_assert(gj.weight_magnitude > 0.20 and absf(gj.weight_vector_x) > 0.15, "Weight vector should be non-zero in top control (%.2f, %.2f)" % [gj.weight_vector_x, gj.weight_magnitude])
 
+	# Pilar 3.1: Verify all 16 anatomical anchors finite + all 5 submissions + triangle IK posture & freeze==false
+	var anchors: Array[String] = [
+		"head", "neck", "collar", "shoulder_front", "elbow_front", "wrist_front", "wrist_back",
+		"chest", "hip", "back_waist", "thigh_front", "thigh_back", "knee_front", "knee_back",
+		"ankle_front", "ankle_back",
+	]
+	for aid: String in anchors:
+		var ap: Vector2 = main.p2.get_anatomical_anchor(aid)
+		_assert(ap.is_finite(), "Anatomical anchor %s returned NaN/Inf" % aid)
+	for sid: String in [GroundJudge.SUB_ARMBAR, GroundJudge.SUB_RNC, GroundJudge.SUB_GUILLOTINE, GroundJudge.SUB_KIMURA, GroundJudge.SUB_COLLAR, GroundJudge.SUB_TRIANGLE]:
+		main.p1.active_sub_id = sid
+		main.p1.sub_locked_as_attacker = true
+		main.p2.active_sub_id = sid
+		main.p2.sub_locked_as_defender = true
+		main.p1._renderer.step(1.0 / 60.0, main.p1)
+		main.p2._renderer.step(1.0 / 60.0, main.p2)
+		var ik_l: Vector2 = main.p1._renderer._get_world_arm_target(main.p1, main.p1._get_lead_arm(), true)
+		var ik_leg: Vector2 = main.p1._renderer._get_world_leg_target(main.p1, main.p1._get_lead_leg(), true)
+		_assert(ik_l.is_finite() and ik_leg.is_finite(), "Submission %s produced non-finite IK target" % sid)
+		for part_s: RigidBody2D in main.p1._get_all_parts():
+			_assert(not part_s.freeze, "Submission %s froze fighter physics" % sid)
+	main.p1.sub_locked_as_attacker = false
+	main.p2.sub_locked_as_defender = false
+	main.p1.active_sub_id = ""
+	main.p2.active_sub_id = ""
+
+	# Single Leg temporary tether + cleanup check
+	main.start_match(false, 1, "grappling", "nogi")
+	await _walk_until_close(main, 86.0)
+	main.p1.try_grab()
+	_assert(main.p1.try_leg_takedown() and main.p1.shoot_technique == "single_leg", "Expected single_leg from clinch range")
+	_assert(main.p1._tech_tethers.size() == 1, "Single leg should attach 1 leg tether")
+	for _i in range(45):
+		await physics_frame
+		_check_joints("SL", main.p1)
+		_check_joints("SL", main.p2)
+	_assert(main.p1._tech_tethers.is_empty(), "Single leg tether was not cleaned up after kake")
+
 	_sub_events.clear()
 	main.start_match(false, 1, "sub_only", "nogi")
 	gj = main.ground_judge

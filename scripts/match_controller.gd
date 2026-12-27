@@ -246,6 +246,7 @@ var _last_dock_labels: Array[String] = []
 var _capture_ground_2d: bool = false
 var _capture_pilar2: bool = false
 var _capture_pilar3: bool = false
+var _capture_pilar31: bool = false
 var _capture_frame: int = 0
 var _capture_phase: int = 0
 var _capture_dir: String = "/tmp/gf_ground_2d"
@@ -308,7 +309,12 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar3" in uargs:
+	if "--capture-pilar3-1" in uargs:
+		_capture_pilar31 = true
+		_capture_dir = "/tmp/gf_pilar3_1"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_start_capture_pilar31()
+	elif "--capture-pilar3" in uargs:
 		_capture_pilar3 = true
 		_capture_dir = "/tmp/gf_pilar3"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -1508,7 +1514,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar3:
+	if _capture_pilar31:
+		_step_capture_pilar31(real_dt)
+	elif _capture_pilar3:
 		_step_capture_pilar3(real_dt)
 	elif _capture_pilar2:
 		_step_capture_pilar2(real_dt)
@@ -1581,6 +1589,10 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if round_active:
+		if _capture_pilar31:
+			_apply_capture_pilar31_inputs()
+			ground_judge.step(delta, p1, p2)
+			return
 		if _capture_pilar3:
 			_apply_capture_pilar3_inputs()
 			ground_judge.step(delta, p1, p2)
@@ -2854,6 +2866,173 @@ func _draw_defend_badge(pos: Vector2) -> void:
 	var font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
 	var sz: Vector2 = font.get_string_size("S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
 	grip_overlay.draw_string(font, pos + Vector2(-sz.x * 0.5, 5.0), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("F2E8D0", pulse))
+
+
+func _start_capture_pilar31() -> void:
+	start_match(false, 0, "wrestling", "nogi", true)
+	_banner_remaining = 0.0
+	banner_label.visible = false
+	sub_banner_label.visible = false
+	_capture_phase = 0
+	_capture_frame = 0
+	_capture_shot_timer = 0.0
+	_capture_saving = false
+	_capture_placed_pin = false
+
+
+func _apply_capture_pilar31_inputs() -> void:
+	if p1 == null or p2 == null:
+		return
+	_capture_frame += 1
+	p1.set_input(0.0, 0.0, false, false, false, false, false, false)
+	p2.set_input(0.0, 0.0, false, false, false, false, false, false)
+	if _capture_phase == 5 and ground_judge.sub_active:
+		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+
+
+func _step_capture_pilar31(real_dt: float) -> void:
+	if _capture_saving or p1 == null or p2 == null:
+		return
+	_capture_shot_timer += real_dt
+	var save_name: String = ""
+	if _capture_phase == 0:
+		# 01: Double Leg real wrap on both knees with deep level change
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "wrestling", "nogi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p1.place_in_pose(Vector2(-24.0, -56.0), 0.72)
+			p2.place_in_pose(Vector2(28.0, -96.0), 0.0)
+			p1._set_throw_passthrough(0.45)
+			p1.shoot_technique = "double_leg"
+			p1.active_technique = "double_leg"
+			p1.tech_phase = 2
+			p1.tech_elapsed = 0.22
+			p1.tech_duration = 0.78
+			p1.action_timer = 0.56
+			p1.shoot_timer = 0.28
+			p1._attach_tech_tether(p1._get_lead_arm(), p2._get_lead_leg(), 12.0, 46.0, 9.5)
+			p1._attach_tech_tether(p1._get_trail_arm(), p2._get_trail_leg(), 12.0, 46.0, 9.5)
+		elif _capture_shot_timer >= 0.14:
+			save_name = "01_double_leg_grab.png"
+	elif _capture_phase == 1:
+		# 02: Double Leg follow-through landing cleanly on top
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			p1.shoot_timer = 0.01
+			p1.shoot_technique = "double_leg"
+		elif _capture_shot_timer >= 0.72:
+			save_name = "02_double_leg_top_finish.png"
+	elif _capture_phase == 2:
+		# 03: Single Leg holding ONE elevated leg with BOTH hands
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "grappling", "nogi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p1.place_in_pose(Vector2(-24.0, -78.0), 0.36)
+			p2.place_in_pose(Vector2(30.0, -96.0), -0.10)
+			p1._set_throw_passthrough(0.45)
+			p1.active_technique = "single_leg"
+			p1.shoot_technique = "single_leg"
+			p1.tech_phase = 2
+			p1.tech_elapsed = 0.24
+			p1.tech_duration = 0.80
+			p1.action_timer = 0.56
+			p1.shoot_timer = 0.38
+			p1._attach_tech_tether(p1._get_lead_arm(), p2._get_lead_leg(), 12.0, 50.0, 9.5)
+			var lead_l2: RigidBody2D = p2._get_lead_leg()
+			lead_l2.apply_torque_impulse(-11000.0)
+			lead_l2.apply_central_impulse(Vector2(-120.0, -480.0) * lead_l2.mass)
+		elif _capture_shot_timer >= 0.16:
+			save_name = "03_single_leg_lift.png"
+	elif _capture_phase == 3:
+		# 04: Osoto-gari leg-on-leg reap + forward "T" counterbalance
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "judo", "gi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p1.place_in_pose(Vector2(-16.0, -92.0), 0.36)
+			p2.place_in_pose(Vector2(28.0, -96.0), -0.22)
+			p1._set_throw_passthrough(0.40)
+			p1.try_grab()
+			p1.active_technique = "osoto"
+			p1.tech_phase = 2
+			p1.tech_elapsed = 0.28
+			p1.tech_duration = 0.85
+			p1.action_timer = 0.58
+			p1.torso.apply_torque_impulse(6200.0)
+			p1._get_lead_leg().apply_torque_impulse(-8800.0)
+			p2.torso.apply_torque_impulse(5200.0)
+		elif _capture_shot_timer >= 0.18:
+			save_name = "04_osoto_leg_reap.png"
+	elif _capture_phase == 4:
+		# 05: Seoi-nage low hip + hooked arm + rival flipping cleanly over shoulder
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "judo", "gi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p1.place_in_pose(Vector2(-18.0, -64.0), 0.62)
+			p2.place_in_pose(Vector2(18.0, -138.0), -1.45)
+			p1.active_technique = "seoi"
+			p1.tech_phase = 2
+			p1.tech_elapsed = 0.30
+			p1.tech_duration = 0.85
+			p1.action_timer = 0.55
+			p2.thrown_timer = 1.0
+			p2.thrown_power = 0.95
+			p2.torso.apply_central_impulse(Vector2(-220.0, -80.0) * p2.torso.mass)
+			p2.torso.apply_torque_impulse(-6800.0)
+			_spawn_dust(Vector2(-18.0, -2.0), 8, 1.0, 1.0, Vector2(-180.0, -40.0))
+		elif _capture_shot_timer >= 0.08:
+			save_name = "05_seoi_shoulder_arc.png"
+	elif _capture_phase == 5:
+		# 06: Real Armbar posture with hips planted low on mat, defender arm extended, leg crossing chest
+		if not _capture_placed_pin:
+			_capture_placed_pin = true
+			start_match(false, 0, "sub_only", "nogi", true)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p2.place_in_pose(Vector2(28.0, -22.0), PI * 0.5)
+			p1.place_in_pose(Vector2(-24.0, -24.0), -0.78)
+			p1._set_throw_passthrough(0.50)
+			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_MOUNT)
+			ground_judge.sub_progress = 0.64
+			ground_judge.sub_sweet_pos = 0.05
+			ground_judge.sub_attacker_cursor = 0.08
+			ground_judge.step(0.016, p1, p2)
+		elif _capture_shot_timer >= 0.24:
+			save_name = "06_armbar_real_posture.png"
+	elif _capture_phase >= 6:
+		_capture_pilar31 = false
+		request_quit()
+		return
+
+	if save_name != "":
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, save_name])
+		print("CAP31 %s tech=%s/ph%d sub=%s p1=(%.0f,%.0f) p2=(%.0f,%.0f) joints=%d" % [
+			save_name, p1.active_technique, p1.tech_phase,
+			ground_judge.sub_id if ground_judge.sub_active else "none",
+			p1.torso.global_position.x, p1.torso.global_position.y,
+			p2.torso.global_position.x, p2.torso.global_position.y,
+			joints_root.get_child_count()
+		])
+		_capture_phase += 1
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
 
 
 func _start_capture_pilar3() -> void:

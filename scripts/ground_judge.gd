@@ -474,8 +474,7 @@ func _consolidate_position(new_pos: String, new_top: int) -> void:
 		elif new_pos == POS_BACK_CONTROL:
 			pts = PTS_BACK
 			reason = "Toma de Espalda"
-		elif new_pos == POS_GUARD and not _takedown_scored_this_exchange:
-			_takedown_scored_this_exchange = true
+		elif new_pos == POS_GUARD:
 			pts = 0
 			reason = "Guardia"
 
@@ -552,6 +551,10 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		var dir: Vector2 = to_att / maxf(d, 0.001)
 		def_j.torso.apply_central_force(dir * 1350.0)
 		att_j.torso.apply_central_force(-dir * 650.0)
+	if sub_id == SUB_ARMBAR:
+		if att_j.torso.global_position.y < -42.0:
+			att_j.torso.apply_central_force(Vector2(0.0, 3200.0))
+		att_j.torso.apply_torque(-float(att_j.facing) * 16000.0)
 	if sub_id == SUB_ARMBAR or sub_id == SUB_KIMURA:
 		var arm_dir: Vector2 = (att_j.torso.global_position - def_j.get_joint_target_pos(sub_id)).normalized()
 		def_j._get_lead_arm().apply_central_force(arm_dir * (380.0 + sub_progress * 420.0))
@@ -637,10 +640,15 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 		if sub_active:
 			j.sub_locked_as_attacker = j.judoka_id == sub_attacker_id
 			j.sub_locked_as_defender = j.judoka_id == sub_defender_id
+			j.active_sub_id = sub_id
+			j.sub_progress_vis = sub_progress
 			j.ground_sub_target_pos = opp.get_joint_target_pos(sub_id) if j.sub_locked_as_attacker else j.get_joint_target_pos(sub_id)
 		else:
 			j.sub_locked_as_attacker = false
 			j.sub_locked_as_defender = false
+			j.active_sub_id = ""
+			j.sub_progress_vis = 0.0
+		j._update_limb_z_indices()
 
 	# Real mat weight vector whenever a fighter holds top control (or active Pin)
 	var has_ctrl_top: bool = active and top_id != 0 and (current_pos == POS_GUARD or current_pos == POS_SIDE_CONTROL or current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or pin_active)

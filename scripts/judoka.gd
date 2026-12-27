@@ -162,7 +162,12 @@ var framing_active: bool = false
 var sprawling_active: bool = false
 var sub_locked_as_attacker: bool = false
 var sub_locked_as_defender: bool = false
+var active_sub_id: String = ""
+var sub_progress_vis: float = 0.0
 var ground_sub_target_pos: Vector2 = Vector2.ZERO
+var tech_phase: int = 0
+var tech_elapsed: float = 0.0
+var tech_duration: float = 0.0
 var last_torso_vel: Vector2 = Vector2.ZERO
 var last_head_vel: Vector2 = Vector2.ZERO
 
@@ -175,6 +180,7 @@ var is_winner: bool = false
 var ambient_idle: bool = false
 var _grip_joint: DampedSpringJoint2D
 var _secondary_grip_joint: DampedSpringJoint2D
+var _tech_tethers: Array[DampedSpringJoint2D] = []
 var _controls_enabled: bool = true
 
 var _gi_main: Color = Color("f5f2ea")
@@ -330,7 +336,7 @@ func _update_limb_z_indices() -> void:
 	if lead_arm_vis != null:
 		lead_arm_vis.z_index = 3
 	if lead_leg_vis != null:
-		lead_leg_vis.z_index = 2
+		lead_leg_vis.z_index = 4 if (sub_locked_as_attacker and active_sub_id == "armbar") else 2
 	if trail_leg_vis != null:
 		trail_leg_vis.z_index = -1
 	if trail_arm_vis != null:
@@ -417,6 +423,7 @@ func _bind_pin(pin: PinJoint2D, body_a: RigidBody2D, body_b: RigidBody2D, local_
 
 func prepare_for_removal() -> void:
 	set_controls_enabled(false)
+	_clear_tech_tethers()
 	release_grip(false)
 	if torso != null and is_instance_valid(torso) and torso.body_entered.is_connected(_on_torso_body_entered):
 		torso.body_entered.disconnect(_on_torso_body_entered)
@@ -449,6 +456,10 @@ func set_round_ended(winner_id: int) -> void:
 	action_timer = 0.0
 	active_technique = ""
 	getup_timer = 0.0
+	tech_phase = 0
+	tech_elapsed = 0.0
+	tech_duration = 0.0
+	_clear_tech_tethers()
 	release_grip(false)
 	if not is_winner:
 		is_downed = true
@@ -581,8 +592,85 @@ func get_secondary_target_world_pos() -> Vector2:
 
 func get_joint_target_pos(sub_id: String) -> Vector2:
 	if sub_id == "armbar" or sub_id == "kimura":
-		return _get_lead_arm().to_global(Vector2(0.0, 2.0))
-	return head.to_global(Vector2(0.0, 12.0))
+		return get_anatomical_anchor("elbow_front")
+	return get_anatomical_anchor("neck")
+
+
+func get_anatomical_anchor(anchor_id: String) -> Vector2:
+	var f: float = float(facing)
+	var lead_arm: RigidBody2D = _get_lead_arm()
+	var trail_arm: RigidBody2D = _get_trail_arm()
+	var lead_leg: RigidBody2D = _get_lead_leg()
+	var trail_leg: RigidBody2D = _get_trail_leg()
+	var bend_x: float = _renderer.get_spine_bend() * 11.0 if _renderer != null else 0.0
+	match anchor_id:
+		"head":
+			return head.global_position
+		"neck":
+			return head.to_global(Vector2(0.0, 12.0))
+		"collar":
+			return torso.to_global(Vector2(f * 13.0 + bend_x, -22.0))
+		"shoulder_front":
+			return torso.to_global(Vector2(f * SHOULDER_X + bend_x, -22.0))
+		"elbow_front":
+			return lead_arm.to_global(Vector2(0.0, 2.0))
+		"wrist_front":
+			return lead_arm.to_global(Vector2(0.0, 22.0))
+		"wrist_back":
+			return trail_arm.to_global(Vector2(0.0, 22.0))
+		"chest":
+			return torso.to_global(Vector2(f * 6.0 + bend_x, -8.0))
+		"hip":
+			return torso.to_global(Vector2(0.0, 24.0))
+		"back_waist":
+			return torso.to_global(Vector2(-f * 14.0, 12.0))
+		"thigh_front":
+			return lead_leg.to_global(Vector2(0.0, -14.0))
+		"thigh_back":
+			return trail_leg.to_global(Vector2(0.0, -14.0))
+		"knee_front":
+			return lead_leg.to_global(Vector2(0.0, 2.0))
+		"knee_back":
+			return trail_leg.to_global(Vector2(0.0, 2.0))
+		"ankle_front":
+			return lead_leg.to_global(Vector2(0.0, 24.0))
+		"ankle_back":
+			return trail_leg.to_global(Vector2(0.0, 24.0))
+		_:
+			return torso.global_position
+
+
+func _attach_tech_tether(my_body: RigidBody2D, opp_body: RigidBody2D, rest_len: float, stiffness: float, damping: float) -> void:
+	if joint_container == null or my_body == null or opp_body == null:
+		return
+	var j := DampedSpringJoint2D.new()
+	j.name = "TechTether_%d_%d" % [judoka_id, _tech_tethers.size()]
+	j.position = my_body.global_position
+	var d: Vector2 = opp_body.global_position - my_body.global_position
+	if d.length_squared() < 1.0:
+		d = Vector2(float(facing), 0.0)
+	j.rotation = d.angle() - PI * 0.5
+	j.length = clampf(d.length(), rest_len, 120.0)
+	j.rest_length = rest_len
+	j.stiffness = stiffness
+	j.damping = damping
+	j.disable_collision = true
+	joint_container.add_child(j)
+	j.node_a = my_body.get_path()
+	j.node_b = opp_body.get_path()
+	_tech_tethers.append(j)
+
+
+func _clear_tech_tethers() -> void:
+	for tj: DampedSpringJoint2D in _tech_tethers:
+		if tj != null and is_instance_valid(tj):
+			tj.node_a = NodePath()
+			tj.node_b = NodePath()
+			var p: Node = tj.get_parent()
+			if p != null:
+				p.remove_child(tj)
+			tj.queue_free()
+	_tech_tethers.clear()
 
 
 func get_active_grip_count() -> int:
@@ -663,8 +751,21 @@ func _tick_timers(delta: float) -> void:
 			thrown_power = 0.0
 	if action_timer > 0.0:
 		action_timer = maxf(0.0, action_timer - delta)
+		tech_elapsed += delta
+		if active_technique == "double_leg":
+			tech_phase = 1 if tech_elapsed < 0.18 else (2 if tech_elapsed < 0.44 else 3)
+		elif active_technique == "single_leg":
+			tech_phase = 1 if tech_elapsed < 0.18 else (2 if tech_elapsed < 0.48 else 3)
+		elif active_technique == "seoi":
+			tech_phase = 1 if tech_elapsed < 0.24 else (2 if tech_elapsed < 0.52 else 3)
+		elif active_technique == "osoto":
+			tech_phase = 1 if tech_elapsed < 0.22 else (2 if tech_elapsed < 0.54 else 3)
 		if action_timer <= 0.0 and tsukuri_timer <= 0.0 and shoot_timer <= 0.0:
 			active_technique = ""
+			tech_phase = 0
+			tech_elapsed = 0.0
+			tech_duration = 0.0
+			_clear_tech_tethers()
 	if impact_debounce > 0.0:
 		impact_debounce = maxf(0.0, impact_debounce - delta)
 	if grip_break_flash > 0.0:
@@ -911,6 +1012,7 @@ func release_secondary_grip() -> void:
 
 
 func release_grip(emit_evt: bool = true) -> void:
+	_clear_tech_tethers()
 	release_secondary_grip()
 	if _grip_joint != null and is_instance_valid(_grip_joint):
 		_grip_joint.node_a = NodePath()
@@ -1055,8 +1157,21 @@ func try_leg_takedown() -> bool:
 	_opp_sprawled_during_shoot = opponent.is_low_posture()
 	shoot_technique = "single_leg" if (is_gripping or dist < 98.0) else "double_leg"
 	active_technique = shoot_technique
-	action_timer = 0.52
-	torso.apply_central_impulse(Vector2(float(facing) * 780.0, 220.0))
+	tech_phase = 1
+	tech_elapsed = 0.0
+	tech_duration = 0.78 if shoot_technique == "double_leg" else 0.80
+	action_timer = tech_duration
+	_clear_tech_tethers()
+	if shoot_technique == "double_leg":
+		_attach_tech_tether(_get_lead_arm(), opponent._get_lead_leg(), 16.0, 28.0, 7.5)
+		_attach_tech_tether(_get_trail_arm(), opponent._get_trail_leg(), 16.0, 28.0, 7.5)
+	else:
+		_attach_tech_tether(_get_lead_arm(), opponent._get_lead_leg(), 14.0, 32.0, 8.0)
+	_set_throw_passthrough(0.32)
+	var entry_dv := Vector2(float(facing) * 205.0, 125.0)
+	for ep: RigidBody2D in _get_all_parts():
+		ep.apply_central_impulse(entry_dv * ep.mass)
+	torso.apply_torque_impulse(float(facing) * 5200.0)
 	shoot_started.emit(judoka_id, shoot_technique)
 	return true
 
@@ -1081,14 +1196,19 @@ func _start_throw(tech: String, cost: float, cd: float) -> bool:
 	tsukuri_timer = TSUKURI_DURATION
 	tsukuri_technique = tech
 	active_technique = tech
-	action_timer = 0.48
+	tech_phase = 1
+	tech_elapsed = 0.0
+	tech_duration = 0.85
+	action_timer = 0.85
 	var f: float = float(facing)
 	if tech == "seoi":
-		torso.apply_central_impulse(Vector2(0.0, 260.0))
-		torso.apply_torque_impulse(f * 2200.0)
+		torso.apply_central_impulse(Vector2(f * 160.0, 380.0))
+		torso.apply_torque_impulse(f * 3200.0)
 	else:
-		torso.apply_central_impulse(Vector2(f * 360.0, -60.0))
-		_get_lead_leg().apply_torque_impulse(-f * 4200.0)
+		_set_throw_passthrough(0.32)
+		torso.apply_central_impulse(Vector2(f * 420.0, -40.0))
+		torso.apply_torque_impulse(f * 4400.0)
+		_get_lead_leg().apply_torque_impulse(-f * 6800.0)
 	tsukuri_started.emit(judoka_id, tech)
 	return true
 
@@ -1125,17 +1245,26 @@ func _tick_shoot(delta: float) -> void:
 		return
 	if opponent != null and opponent.is_low_posture() and opponent.stun_timer <= 0.0:
 		_opp_sprawled_during_shoot = true
+	if opponent != null and not _opp_sprawled_during_shoot and shoot_technique == "single_leg":
+		opponent._get_lead_leg().apply_central_force(Vector2(-float(facing) * 850.0, -9600.0))
+		opponent._get_trail_leg().apply_central_force(Vector2(0.0, 2600.0))
+	elif opponent != null and not _opp_sprawled_during_shoot and shoot_technique == "double_leg":
+		opponent._get_lead_leg().apply_central_force(Vector2(float(facing) * 650.0, -1800.0))
+		opponent._get_trail_leg().apply_central_force(Vector2(float(facing) * 650.0, -1800.0))
 	shoot_timer -= delta
 	if shoot_timer > 0.0:
 		return
 	var tech: String = shoot_technique
 	shoot_technique = ""
 	if opponent == null or round_ended or opponent.round_ended or stun_timer > 0.0:
+		_clear_tech_tethers()
 		return
 
 	if _opp_sprawled_during_shoot and opponent.stun_timer <= 0.0:
 		_opp_sprawled_during_shoot = false
+		_clear_tech_tethers()
 		active_technique = ""
+		tech_phase = 0
 		action_timer = 0.28
 		kuzushi = 0.35
 		throw_cooldown = 0.55
@@ -1149,12 +1278,14 @@ func _tick_shoot(delta: float) -> void:
 	_opp_sprawled_during_shoot = false
 	var dist: float = torso.global_position.distance_to(opponent.torso.global_position)
 	if dist > SHOOT_MAX_DIST + 26.0:
+		_clear_tech_tethers()
 		return
 	_execute_leg_kake(opponent, tech)
 
 
 func _execute_leg_kake(target: Judoka, tech: String) -> void:
-	var base_power: float = 1.10 if tech == "double_leg" else 1.02
+	_clear_tech_tethers()
+	var base_power: float = 1.12 if tech == "double_leg" else 1.04
 	var power: float = base_power * get_throw_power_mult(tech)
 	var f: float = float(facing)
 	target.stun_timer = maxf(target.stun_timer, 1.08)
@@ -1168,27 +1299,42 @@ func _execute_leg_kake(target: Judoka, tech: String) -> void:
 	var lead_l: RigidBody2D = target._get_lead_leg()
 	var trail_l: RigidBody2D = target._get_trail_leg()
 	if tech == "double_leg":
-		var base_dv := Vector2(f * 365.0, -135.0) * power
-		var torque_imp: float = clampf(f * 5400.0 * power, -9500.0, 9500.0)
+		var base_dv := Vector2(f * 255.0, -115.0) * power
+		var torque_imp: float = clampf(f * 9600.0 * power, -10800.0, 10800.0)
 		target.torso.apply_central_impulse(base_dv * target.torso.mass)
 		target.head.apply_central_impulse(base_dv * target.head.mass)
 		target.front_arm.apply_central_impulse(base_dv * target.front_arm.mass)
 		target.back_arm.apply_central_impulse(base_dv * target.back_arm.mass)
-		lead_l.apply_central_impulse(Vector2(-f * 180.0, -240.0) * power * lead_l.mass)
-		trail_l.apply_central_impulse(Vector2(-f * 165.0, -225.0) * power * trail_l.mass)
+		lead_l.apply_central_impulse(Vector2(-f * 160.0, -320.0) * power * lead_l.mass)
+		trail_l.apply_central_impulse(Vector2(-f * 145.0, -305.0) * power * trail_l.mass)
 		target.torso.apply_torque_impulse(torque_imp)
-		target.head.apply_torque_impulse(clampf(torque_imp * 0.12, -1100.0, 1100.0))
+		target.head.apply_torque_impulse(clampf(torque_imp * 0.14, -1400.0, 1400.0))
+		lead_l.apply_torque_impulse(clampf(torque_imp * 0.22, -2200.0, 2200.0))
+		trail_l.apply_torque_impulse(clampf(torque_imp * 0.20, -2000.0, 2000.0))
+		# Keep attacker low and passing forward cleanly onto top without leg-collision bounce
+		_set_throw_passthrough(0.40)
+		var att_dv := Vector2(f * 265.0, 140.0)
+		for ap: RigidBody2D in _get_all_parts():
+			ap.linear_velocity.y = maxf(ap.linear_velocity.y, 0.0)
+			ap.apply_central_impulse(att_dv * ap.mass)
+		torso.apply_torque_impulse(f * 3600.0)
 	else:
-		var base_dv := Vector2(f * 290.0, -140.0) * power
-		var torque_imp: float = clampf(f * 5100.0 * power, -9200.0, 9200.0)
+		var base_dv := Vector2(f * 260.0, -140.0) * power
+		var torque_imp: float = clampf(f * 5400.0 * power, -9400.0, 9400.0)
 		target.torso.apply_central_impulse(base_dv * target.torso.mass)
 		target.head.apply_central_impulse(base_dv * target.head.mass)
 		target.front_arm.apply_central_impulse(base_dv * target.front_arm.mass)
 		target.back_arm.apply_central_impulse(base_dv * target.back_arm.mass)
-		lead_l.apply_central_impulse(Vector2(-f * 200.0, -300.0) * power * lead_l.mass)
-		trail_l.apply_central_impulse(Vector2(-f * 120.0, -140.0) * power * trail_l.mass)
+		lead_l.apply_central_impulse(Vector2(-f * 210.0, -340.0) * power * lead_l.mass)
+		trail_l.apply_central_impulse(Vector2(-f * 130.0, -155.0) * power * trail_l.mass)
 		target.torso.apply_torque_impulse(torque_imp)
 		target.head.apply_torque_impulse(clampf(torque_imp * 0.12, -1100.0, 1100.0))
+		_set_throw_passthrough(0.38)
+		var att_dv_s := Vector2(f * 195.0, 145.0)
+		for ap: RigidBody2D in _get_all_parts():
+			ap.linear_velocity.y = maxf(ap.linear_velocity.y, 0.0)
+			ap.apply_central_impulse(att_dv_s * ap.mass)
+		torso.apply_torque_impulse(f * 3200.0)
 
 	throw_executed.emit(judoka_id, tech, power)
 
@@ -1428,12 +1574,12 @@ func _apply_balance_pd(delta: float) -> void:
 
 	var crouch_offset: float = posture_input * 20.0
 	if active_technique == "seoi":
-		crouch_offset = 30.0
+		crouch_offset = 44.0
 	elif is_shooting:
-		crouch_offset = 34.0
+		crouch_offset = 48.0
 	elif ambient_idle:
 		crouch_offset = 5.0 + sin(age_timer * 2.4 + float(judoka_id) * 1.4) * 3.8
-	var target_y: float = TARGET_TORSO_Y + clampf(crouch_offset, -10.0, 36.0)
+	var target_y: float = TARGET_TORSO_Y + clampf(crouch_offset, -10.0, 50.0)
 
 	if grounded and posture_factor > 0.05:
 		var height_err: float = target_y - torso.global_position.y
@@ -1470,11 +1616,11 @@ func _apply_balance_pd(delta: float) -> void:
 	if ambient_idle and not is_getting_up:
 		target_torso_rot = f * 0.07 + sin(age_timer * 1.7 + float(judoka_id)) * 0.032
 	if not is_getting_up and active_technique == "seoi":
-		target_torso_rot = f * 0.44
+		target_torso_rot = f * 0.72
 	elif not is_getting_up and active_technique == "osoto":
-		target_torso_rot = f * 0.22
+		target_torso_rot = f * 0.64
 	elif not is_getting_up and is_shooting:
-		target_torso_rot = f * 0.62
+		target_torso_rot = f * 0.85
 	var torso_err: float = wrapf(target_torso_rot - torso.rotation, -PI, PI)
 	var kp_t: float = KP_GETUP if is_getting_up else KP_TORSO
 	var kd_t: float = KD_GETUP if is_getting_up else KD_TORSO
@@ -1489,7 +1635,7 @@ func _apply_balance_pd(delta: float) -> void:
 	var lead_leg_rel: float = clampf(walk_swing, -1.05, 1.05)
 	var trail_leg_rel: float = clampf(-walk_swing, -1.05, 1.05)
 	if not is_getting_up and active_technique == "osoto":
-		lead_leg_rel = -f * 0.90 if (tsukuri_timer > 0.0 or action_timer > 0.18) else f * 0.36
+		lead_leg_rel = -f * 0.98 if (tsukuri_timer > 0.0 or action_timer > 0.20) else f * 0.44
 	elif not is_getting_up and active_technique == "seoi":
 		lead_leg_rel = -f * 0.32
 		trail_leg_rel = f * 0.32
@@ -1577,7 +1723,7 @@ func _guard_joint_anchor(limb: RigidBody2D, torso_local: Vector2, limb_local: Ve
 func _check_ground_slam() -> void:
 	if round_ended or age_timer < 0.45 or impact_debounce > 0.0 or thrown_timer <= 0.0 or thrown_power < 0.55:
 		return
-	var is_low: bool = torso.global_position.y >= -46.0
+	var is_low: bool = torso.global_position.y >= (-58.0 if absf(torso.rotation) >= 1.05 else -46.0)
 	var is_down_angle: bool = absf(get_back_dot()) >= 0.40 or absf(torso.rotation) >= 0.80
 	if not (is_low and is_down_angle):
 		return
@@ -1597,7 +1743,7 @@ func _on_torso_body_entered(body: Node) -> void:
 	var speed: float = maxf(absf(last_torso_vel.y), last_torso_vel.length() * 0.65)
 	if speed < 95.0:
 		return
-	impact_debounce = 0.55
+	impact_debounce = 0.22 if (absf(get_back_dot()) < 0.22 and absf(torso.rotation) < 0.85) else 0.55
 	impact_reported.emit(judoka_id, speed, get_back_dot(), "torso")
 
 
@@ -1610,7 +1756,7 @@ func _on_head_body_entered(body: Node) -> void:
 	var speed: float = absf(last_head_vel.y)
 	if speed < 155.0:
 		return
-	impact_debounce = 0.55
+	impact_debounce = 0.22 if (absf(get_back_dot()) < 0.22 and absf(torso.rotation) < 0.85) else 0.55
 	impact_reported.emit(judoka_id, speed * 0.85, get_back_dot(), "head")
 
 

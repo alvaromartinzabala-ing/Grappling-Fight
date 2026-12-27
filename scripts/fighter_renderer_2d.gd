@@ -16,6 +16,31 @@ var _belt_a_pos: Array[Vector2] = []
 var _belt_a_prev: Array[Vector2] = []
 var _belt_b_pos: Array[Vector2] = []
 var _belt_b_prev: Array[Vector2] = []
+var _ik_cache: Dictionary = {}
+var _ik_dt: float = 1.0 / 60.0
+
+
+func get_spine_bend() -> float:
+	return _spine_bend
+
+
+func _blend_ik_target(key: String, desired: Vector2, max_step: float = 18.0) -> Vector2:
+	if not desired.is_finite():
+		desired = Vector2.ZERO
+	if not _ik_cache.has(key):
+		_ik_cache[key] = desired
+		return desired
+	var prev: Vector2 = _ik_cache[key]
+	if not prev.is_finite():
+		_ik_cache[key] = desired
+		return desired
+	var alpha: float = minf(1.0, _ik_dt * 18.0)
+	var step_v: Vector2 = (desired - prev) * alpha
+	if step_v.length() > max_step:
+		step_v = step_v.normalized() * max_step
+	var res: Vector2 = prev + step_v
+	_ik_cache[key] = res
+	return res
 
 
 func reset_belt(j: Judoka) -> void:
@@ -38,24 +63,32 @@ func reset_belt(j: Judoka) -> void:
 		_belt_b_pos.append(pb)
 		_belt_b_prev.append(pb)
 	_belt_init = true
+	_ik_cache.clear()
 
 
 func step(delta: float, j: Judoka) -> void:
 	if j == null or j.torso == null or delta <= 0.0:
 		return
 	var fatigue: float = clampf((100.0 - j.stamina) / 100.0, 0.0, 1.0)
+	_ik_dt = clampf(delta, 0.001, 0.05)
 	_breath_phase += delta * lerpf(2.8, 6.8, fatigue)
 	_tremor_phase += delta * 42.0
 
 	var f: float = float(j.facing)
+	var sub_bend: float = 0.0
+	if j.sub_locked_as_attacker and j.active_sub_id == "armbar":
+		sub_bend = -0.34 * f
+	elif j.sub_locked_as_attacker and (j.active_sub_id == "kimura" or j.active_sub_id == "collar_choke"):
+		sub_bend = 0.24 * f
 	var target_bend: float = clampf(
 		-j.torso.angular_velocity * 0.075
 		+ j.move_input * f * 0.065
-		+ (0.28 * f if j.active_technique == "seoi" else 0.0)
-		+ (-0.22 * f if j.active_technique == "osoto" else 0.0)
-		+ (-0.26 * f if j.upa_flash > 0.0 else 0.0),
-		-0.32,
-		0.32
+		+ (0.32 * f if j.active_technique == "seoi" else 0.0)
+		+ (0.30 * f if j.active_technique == "osoto" else 0.0)
+		+ (-0.26 * f if j.upa_flash > 0.0 else 0.0)
+		+ sub_bend,
+		-0.36,
+		0.36
 	)
 	_spine_bend = lerpf(_spine_bend, target_bend, minf(1.0, delta * 11.5))
 
@@ -380,6 +413,94 @@ func draw_head(j: Judoka, vis: Node2D) -> void:
 	vis.draw_line(Vector2(f * 7.0, 6.8), Vector2(f * 11.4, 6.3), j._skin_shade.darkened(0.38), 1.4)
 
 
+func _get_world_leg_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vector2:
+	var f: float = float(j.facing)
+	var opp: Judoka = j.opponent
+	if opp != null and j.sub_locked_as_attacker:
+		match j.active_sub_id:
+			"armbar":
+				return opp.get_anatomical_anchor("chest" if is_lead else "shoulder_front")
+			"rear_naked_choke":
+				return opp.get_anatomical_anchor("thigh_front" if is_lead else "thigh_back")
+			"guillotine":
+				return opp.get_anatomical_anchor("hip" if is_lead else "thigh_back")
+			"triangle":
+				return opp.get_anatomical_anchor("neck" if is_lead else "shoulder_front")
+	if opp != null and j.active_technique == "osoto" and is_lead and (j.tech_phase == 1 or j.tech_phase == 2):
+		return opp.get_anatomical_anchor("ankle_front") + Vector2(f * 18.0, -8.0)
+	if j.sprawling_active:
+		var hip_w: Vector2 = body.to_global(Vector2(0.0, -32.0))
+		return Vector2(hip_w.x - f * (56.0 if is_lead else 44.0), -5.5)
+	var is_shooting: bool = j.active_technique == "double_leg" or j.active_technique == "single_leg"
+	var leg_trapped: bool = opp != null and ((opp.active_technique == "single_leg" and is_lead) or (opp.active_technique == "double_leg" and opp.tech_phase >= 2)) and opp.shoot_timer > 0.0
+	if leg_trapped:
+		var lift_h: float = 42.0 if opp.active_technique == "single_leg" else 22.0
+		return opp.torso.to_global(Vector2(float(opp.facing) * 28.0, -lift_h))
+	var grounded_ik: bool = j.stun_timer <= 0.0 and not j.is_downed and absf(j.torso.rotation) < 0.78 and j.active_technique != "osoto"
+	if grounded_ik:
+		var hip_world: Vector2 = body.to_global(Vector2(0.0, -32.0))
+		var stance_x: float = f * (6.0 if is_lead else -5.0)
+		if j.is_low_posture() or j.active_technique == "seoi" or is_shooting:
+			stance_x = f * (14.0 if is_lead else -18.0)
+		var ankle_world := Vector2(hip_world.x + stance_x, -5.5)
+		if absf(j.move_input) > 0.08 and not j.round_ended:
+			var swing_val: float = sin(j.walk_phase) * (1.0 if is_lead else -1.0)
+			ankle_world.x += swing_val * 6.0
+			ankle_world.y -= maxf(0.0, swing_val) * 4.0
+		return ankle_world
+	return body.to_global(Vector2(0.0, 26.0))
+
+
+func _get_world_arm_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vector2:
+	var f: float = float(j.facing)
+	var opp: Judoka = j.opponent
+	if opp != null and j.sub_locked_as_attacker:
+		match j.active_sub_id:
+			"armbar":
+				var w_pt: Vector2 = opp.get_anatomical_anchor("wrist_front")
+				return w_pt if is_lead else (w_pt + Vector2(-f * 4.0, -4.0))
+			"rear_naked_choke":
+				return opp.get_anatomical_anchor("neck" if is_lead else "head")
+			"guillotine":
+				return opp.get_anatomical_anchor("neck" if is_lead else "collar")
+			"kimura":
+				return opp.get_anatomical_anchor("wrist_front" if is_lead else "elbow_front")
+			"collar_choke":
+				return opp.get_anatomical_anchor("collar" if is_lead else "neck")
+			"triangle":
+				return opp.get_anatomical_anchor("head" if is_lead else "wrist_front")
+	if opp != null and j.sub_locked_as_defender:
+		if j.active_sub_id == "armbar" and is_lead:
+			return opp.get_anatomical_anchor("hip")
+		elif j.active_sub_id == "kimura" and is_lead:
+			return j.get_anatomical_anchor("back_waist")
+		return opp.get_anatomical_anchor("chest" if is_lead else "collar")
+	if opp != null and j.active_technique == "double_leg" and (j.tech_phase == 1 or j.tech_phase == 2):
+		return opp.get_anatomical_anchor("knee_front" if is_lead else "knee_back")
+	if opp != null and j.active_technique == "single_leg" and (j.tech_phase == 1 or j.tech_phase == 2):
+		return opp.get_anatomical_anchor("knee_front" if is_lead else "ankle_front")
+	if opp != null and j.active_technique == "seoi" and (j.tech_phase == 1 or j.tech_phase == 2):
+		return opp.get_anatomical_anchor("elbow_front" if is_lead else "wrist_front")
+	if opp != null and j.active_technique == "osoto" and (j.tech_phase == 1 or j.tech_phase == 2):
+		return opp.get_anatomical_anchor("collar" if is_lead else "elbow_front")
+	if j.framing_active and opp != null:
+		return opp.get_anatomical_anchor("chest" if is_lead else "shoulder_front")
+	if is_lead and j.is_gripping and opp != null:
+		return opp.get_anatomical_anchor("collar")
+	if not is_lead and j.is_secondary_gripping and opp != null:
+		return opp.get_secondary_target_world_pos()
+	if j.stun_timer <= 0.0 and not j.is_downed:
+		if j.active_technique == "seoi":
+			return j.torso.to_global(Vector2(f * (16.0 if is_lead else 7.0), -44.0))
+		elif j.active_technique == "osoto":
+			return j.torso.to_global(Vector2(f * (34.0 if is_lead else 26.0), -20.0))
+		elif j.active_technique == "double_leg" or j.active_technique == "single_leg":
+			return j.torso.to_global(Vector2(f * (38.0 if is_lead else 30.0), 16.0))
+		elif not j.round_ended:
+			return j.torso.to_global(Vector2(f * (29.0 if is_lead else 18.0), -10.0 if is_lead else -2.0))
+	return body.to_global(Vector2(f * 5.0, 22.0))
+
+
 func draw_leg(j: Judoka, body: RigidBody2D, vis: Node2D) -> void:
 	var is_lead: bool = body == j._get_lead_leg()
 	var f: float = float(j.facing)
@@ -390,25 +511,17 @@ func draw_leg(j: Judoka, body: RigidBody2D, vis: Node2D) -> void:
 	var rim: Color = _rim_color(j) if is_lead else Color(0.0, 0.0, 0.0, 0.0)
 	var hip := Vector2(0.0, -32.0)
 
-	var ankle := Vector2(0.0, 26.0)
-	var is_shooting: bool = j.active_technique == "double_leg" or j.active_technique == "single_leg"
-	var grounded_ik: bool = j.stun_timer <= 0.0 and not j.is_downed and absf(j.torso.rotation) < 0.72 and j.active_technique != "osoto"
-	if grounded_ik:
-		var hip_world: Vector2 = body.to_global(hip)
-		var stance_x: float = f * (6.0 if is_lead else -5.0)
-		if j.is_low_posture() or j.active_technique == "seoi" or is_shooting:
-			stance_x = f * (13.0 if is_lead else -14.0)
-		var ankle_world := Vector2(hip_world.x + stance_x, -5.5)
-		if absf(j.move_input) > 0.08 and not j.round_ended:
-			var swing_val: float = sin(j.walk_phase) * (1.0 if is_lead else -1.0)
-			ankle_world.x += swing_val * 6.0
-			ankle_world.y -= maxf(0.0, swing_val) * 4.0
-		var local_target: Vector2 = body.to_local(ankle_world)
-		if local_target.distance_to(hip) > 18.0:
-			ankle = local_target
+	var raw_ankle: Vector2 = body.to_local(_get_world_leg_target(j, body, is_lead))
+	if raw_ankle.distance_to(hip) <= 14.0:
+		raw_ankle = Vector2(0.0, 26.0)
+	var ankle: Vector2 = _blend_ik_target("leg_f" if is_lead else "leg_b", raw_ankle, 22.0)
 	ankle += _fatigue_jitter(j, 0.8)
 	ankle = Judoka._clamp_ik_target(hip, ankle, Judoka.LEG_UPPER_LEN + Judoka.LEG_LOWER_LEN - 0.5)
-	var knee: Vector2 = Judoka._solve_2bone_ik(hip, ankle, Judoka.LEG_UPPER_LEN, Judoka.LEG_LOWER_LEN, -f)
+	# Pole-locked bend sign prevents knee inversion across hip midline
+	var knee_pole: float = -f
+	if j.sub_locked_as_attacker and j.active_sub_id == "armbar" and is_lead:
+		knee_pole = f
+	var knee: Vector2 = Judoka._solve_2bone_ik(hip, ankle, Judoka.LEG_UPPER_LEN, Judoka.LEG_LOWER_LEN, knee_pole)
 
 	if j.attire_mode == "nogi":
 		var shorts_col: Color = j._shorts_col if is_lead else j._shorts_col.darkened(0.22)
@@ -453,28 +566,14 @@ func draw_arm(j: Judoka, body: RigidBody2D, vis: Node2D) -> void:
 	var rim: Color = _rim_color(j) if is_lead else Color(0.0, 0.0, 0.0, 0.0)
 	var shoulder := Vector2(0.0, -22.0)
 
-	var hand := Vector2(f * 5.0, 22.0)
-	if is_lead and j.is_gripping and j.opponent != null:
-		hand = body.to_local(j.opponent.get_lapel_world_pos())
-	elif not is_lead and j.is_secondary_gripping and j.opponent != null:
-		hand = body.to_local(j.opponent.get_secondary_target_world_pos())
-	elif (j.sub_locked_as_attacker or j.sub_locked_as_defender) and j.opponent != null:
-		hand = body.to_local(j.ground_sub_target_pos)
-	elif j.framing_active and j.opponent != null:
-		hand = body.to_local(j.opponent.torso.global_position)
-	elif j.stun_timer <= 0.0 and not j.is_downed:
-		if j.active_technique == "seoi":
-			hand = body.to_local(j.torso.to_global(Vector2(f * (16.0 if is_lead else 7.0), -44.0)))
-		elif j.active_technique == "osoto":
-			hand = body.to_local(j.torso.to_global(Vector2(f * (34.0 if is_lead else 26.0), -20.0)))
-		elif j.active_technique == "double_leg" or j.active_technique == "single_leg":
-			hand = body.to_local(j.torso.to_global(Vector2(f * (38.0 if is_lead else 30.0), 16.0)))
-		elif not j.round_ended:
-			hand = body.to_local(j.torso.to_global(Vector2(f * (29.0 if is_lead else 18.0), -10.0 if is_lead else -2.0)))
-
+	var raw_hand: Vector2 = body.to_local(_get_world_arm_target(j, body, is_lead))
+	var hand: Vector2 = _blend_ik_target("arm_f" if is_lead else "arm_b", raw_hand, 26.0)
 	hand += _fatigue_jitter(j, 1.0)
 	hand = Judoka._clamp_ik_target(shoulder, hand, Judoka.ARM_UPPER_LEN + Judoka.ARM_LOWER_LEN - 0.5)
-	var elbow: Vector2 = Judoka._solve_2bone_ik(shoulder, hand, Judoka.ARM_UPPER_LEN, Judoka.ARM_LOWER_LEN, f)
+	var elbow_pole: float = f
+	if j.sub_locked_as_defender and j.active_sub_id == "kimura" and is_lead:
+		elbow_pole = -f
+	var elbow: Vector2 = Judoka._solve_2bone_ik(shoulder, hand, Judoka.ARM_UPPER_LEN, Judoka.ARM_LOWER_LEN, elbow_pole)
 
 	if j.attire_mode == "nogi" and j.wrestling_singlet:
 		vis.draw_circle(shoulder, 8.6, skin_col)
