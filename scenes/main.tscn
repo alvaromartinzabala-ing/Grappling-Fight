@@ -1076,6 +1076,59 @@ theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
 layout_mode = 2
 theme_override_constants/separation = 8
 
+[node name="PracticePauseSection" type="VBoxContainer" parent="HUD/PauseOverlay/Center/PauseCard/Cols/RightTech"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Divider" type="HSeparator" parent="HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection"]
+layout_mode = 2
+
+[node name="DummyLbl" type="Label" parent="HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection"]
+layout_mode = 2
+text = "COMPAÑERO (PRÁCTICA)"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="DummyRow" type="HBoxContainer" parent="HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="DummyIdleBtn" type="Button" parent="HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/DummyRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "QUIETO"
+theme_override_font_sizes/font_size = 16
+
+[node name="DummyDefBtn" type="Button" parent="HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/DummyRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "DEFENSIVO"
+theme_override_font_sizes/font_size = 16
+
+[node name="DummySparBtn" type="Button" parent="HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/DummyRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "SPARRING"
+theme_override_font_sizes/font_size = 16
+
+[node name="AttRow" type="HBoxContainer" parent="HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="LiveGiBtn" type="Button" parent="HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/AttRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "GI"
+theme_override_font_sizes/font_size = 16
+
+[node name="LiveNoGiBtn" type="Button" parent="HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/AttRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "NO-GI"
+theme_override_font_sizes/font_size = 16
+
 [node name="MatchOverOverlay" type="Control" parent="HUD"]
 visible = false
 layout_mode = 3
@@ -1242,3 +1295,309 @@ theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 1)
 layout_mode = 2
 custom_minimum_size = Vector2(0, 46)
 text = "CERRAR"
+
+[node name="PracticeOverlay" type="Control" parent="HUD"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("3_theme")
+
+[node name="Dim" type="ColorRect" parent="HUD/PracticeOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.04, 0.03, 0.72)
+
+[node name="Center" type="CenterContainer" parent="HUD/PracticeOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Card" type="PanelContainer" parent="HUD/PracticeOverlay/Center"]
+layout_mode = 2
+custom_minimum_size = Vector2(820, 0)
+
+[node name="VBox" type="VBoxContainer" parent="HUD/PracticeOverlay/Center/Card"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Title" type="Label" parent="HUD/PracticeOverlay/Center/Card/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "DOJO DE ENTRENAMIENTO"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 28
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="Cols" type="HBoxContainer" parent="HUD/PracticeOverlay/Center/Card/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="TutorialCard" type="PanelContainer" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="VBox" type="VBoxContainer" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/TutorialCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TutTitle" type="Label" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/TutorialCard/VBox"]
+layout_mode = 2
+text = "TUTORIAL GUIADO"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 22
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)
+
+[node name="TutDesc" type="Label" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/TutorialCard/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Aprende en 6 pasos reales: defensa, agarre, proyección, piernas, suelo y sumisión."
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 1)
+
+[node name="Spacer" type="Control" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/TutorialCard/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="StartTutorialBtn" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/TutorialCard/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 48)
+text = "INICIAR TUTORIAL"
+
+[node name="FreeCard" type="PanelContainer" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="VBox" type="VBoxContainer" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="FreeTitle" type="Label" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox"]
+layout_mode = 2
+text = "PRÁCTICA LIBRE"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 22
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)
+
+[node name="FreeDesc" type="Label" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Entrena sin reloj ni derrota contra un compañero configurable."
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 1)
+
+[node name="FreeModeRow" type="GridContainer" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox"]
+layout_mode = 2
+columns = 2
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 6
+
+[node name="FModeJudo" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "JUDO"
+theme_override_font_sizes/font_size = 16
+
+[node name="FModeSub" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "SUB ONLY"
+theme_override_font_sizes/font_size = 16
+
+[node name="FModeGrap" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "GRAPPLING"
+theme_override_font_sizes/font_size = 16
+
+[node name="FModeWrest" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "WRESTLING"
+theme_override_font_sizes/font_size = 16
+
+[node name="FreeAttRow" type="HBoxContainer" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="FAttGi" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeAttRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "GI"
+theme_override_font_sizes/font_size = 16
+
+[node name="FAttNoGi" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeAttRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "NO-GI"
+theme_override_font_sizes/font_size = 16
+
+[node name="FreeDummyRow" type="HBoxContainer" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="FDummyIdle" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeDummyRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "QUIETO"
+theme_override_font_sizes/font_size = 16
+
+[node name="FDummyDef" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeDummyRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "DEFENSIVO"
+theme_override_font_sizes/font_size = 16
+
+[node name="FDummySpar" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeDummyRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "SPARRING"
+theme_override_font_sizes/font_size = 16
+
+[node name="StartFreeBtn" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 48)
+text = "ENTRAR AL DOJO"
+
+[node name="PracticeBackBtn" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(180, 42)
+size_flags_horizontal = 4
+text = "← VOLVER"
+
+[node name="TutorialBanner" type="CenterContainer" parent="HUD"]
+visible = false
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 10.0
+offset_bottom = 114.0
+grow_horizontal = 2
+theme = ExtResource("3_theme")
+mouse_filter = 2
+
+[node name="Card" type="PanelContainer" parent="HUD/TutorialBanner"]
+layout_mode = 2
+custom_minimum_size = Vector2(640, 0)
+theme_override_styles/panel = SubResource("SB_hud_panel")
+
+[node name="VBox" type="VBoxContainer" parent="HUD/TutorialBanner/Card"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Header" type="HBoxContainer" parent="HUD/TutorialBanner/Card/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="StepLabel" type="Label" parent="HUD/TutorialBanner/Card/VBox/Header"]
+layout_mode = 2
+text = "LECCIÓN 1/6"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="TitleLabel" type="Label" parent="HUD/TutorialBanner/Card/VBox/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "MOVIMIENTO Y DEFENSA"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)
+
+[node name="SkipBtn" type="Button" parent="HUD/TutorialBanner/Card/VBox/Header"]
+layout_mode = 2
+text = "SALTAR PASO"
+theme_override_font_sizes/font_size = 16
+
+[node name="ExitBtn" type="Button" parent="HUD/TutorialBanner/Card/VBox/Header"]
+layout_mode = 2
+text = "SALIR"
+theme_override_font_sizes/font_size = 16
+
+[node name="InstrLabel" type="Label" parent="HUD/TutorialBanner/Card/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Acércate (A/D) y mantén S para bloquear el ataque."
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.95)
+
+[node name="ProgTrack" type="ColorRect" parent="HUD/TutorialBanner/Card/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(580, 7)
+color = Color(0.11, 0.085, 0.068, 0.95)
+
+[node name="Fill" type="ColorRect" parent="HUD/TutorialBanner/Card/VBox/ProgTrack"]
+layout_mode = 0
+offset_right = 0.0
+offset_bottom = 7.0
+color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="TutorialDoneOverlay" type="Control" parent="HUD"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("3_theme")
+
+[node name="Dim" type="ColorRect" parent="HUD/TutorialDoneOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.04, 0.03, 0.72)
+
+[node name="Center" type="CenterContainer" parent="HUD/TutorialDoneOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Card" type="PanelContainer" parent="HUD/TutorialDoneOverlay/Center"]
+layout_mode = 2
+custom_minimum_size = Vector2(520, 0)
+
+[node name="VBox" type="VBoxContainer" parent="HUD/TutorialDoneOverlay/Center/Card"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="DoneTitle" type="Label" parent="HUD/TutorialDoneOverlay/Center/Card/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "ENTRENAMIENTO COMPLETADO"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 26
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="DoneSub" type="Label" parent="HUD/TutorialDoneOverlay/Center/Card/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "Dominaste defensa, agarre, proyección, piernas, suelo y sumisión."
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.95)
+
+[node name="GoCombatBtn" type="Button" parent="HUD/TutorialDoneOverlay/Center/Card/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 48)
+text = "IR A COMBATE"
+
+[node name="GoFreeBtn" type="Button" parent="HUD/TutorialDoneOverlay/Center/Card/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 44)
+text = "PRÁCTICA LIBRE"

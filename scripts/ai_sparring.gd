@@ -2,6 +2,7 @@ class_name AiSparring
 extends RefCounted
 
 var difficulty: int = 1
+var practice_mode: String = ""
 
 var _think_min: float = 0.32
 var _think_max: float = 0.55
@@ -101,10 +102,20 @@ func reset() -> void:
 
 
 func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bool = false) -> void:
+	if practice_mode == "idle":
+		self_j.set_input(0.0, 0.0, false, false, false, false)
+		return
+	if practice_mode == "defensive":
+		var dx_d: float = opp.torso.global_position.x - self_j.torso.global_position.x
+		var dist_d: float = absf(dx_d)
+		var post_d: float = 0.90 if (opp.shoot_timer > 0.0 or opp.tsukuri_timer > 0.0 or dist_d < 92.0) else 0.25
+		self_j.set_input(0.0, post_d, false, false, false, false)
+		return
+
 	_think_timer -= delta
 	_phase_timer -= delta
 	if _attack_cooldown > 0.0:
-		_attack_cooldown -= delta
+		_attack_cooldown -= delta * (0.55 if practice_mode == "light_sparring" else 1.0)
 
 	var dx: float = opp.torso.global_position.x - self_j.torso.global_position.x
 	var dist: float = absf(dx)
@@ -126,7 +137,8 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 	if opp.shoot_timer > 0.0:
 		if not _react_rolled:
 			_react_rolled = true
-			var sp_chance: float = minf(0.94, _sprawl_chance + (0.08 if is_wrestling else 0.0))
+			var sp_base: float = 0.28 if practice_mode == "light_sparring" else _sprawl_chance
+			var sp_chance: float = minf(0.94, sp_base + (0.08 if is_wrestling else 0.0))
 			_react_action = "sprawl" if _rng.randf() < sp_chance else "none"
 		if _react_action == "sprawl":
 			self_j.set_input(0.0, 0.90, false, false, false, false)
@@ -135,9 +147,11 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 		if not _react_rolled:
 			_react_rolled = true
 			var roll: float = _rng.randf()
-			if absf(self_j.kuzushi) < 0.28 and roll < _kaeshi_chance:
+			var k_ch: float = 0.08 if practice_mode == "light_sparring" else _kaeshi_chance
+			var b_ch: float = 0.30 if practice_mode == "light_sparring" else _bogyo_chance
+			if absf(self_j.kuzushi) < 0.28 and roll < k_ch:
 				_react_action = "kaeshi"
-			elif roll < _kaeshi_chance + _bogyo_chance * (1.0 - _kaeshi_chance):
+			elif roll < k_ch + b_ch * (1.0 - k_ch):
 				_react_action = "bogyo"
 			else:
 				_react_action = "none"
@@ -212,6 +226,13 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 
 func update_ground_controls(self_id: int, gc: GroundController, delta: float) -> void:
 	if not gc.active:
+		return
+	if practice_mode == "idle":
+		gc.set_player_input(self_id, 0.0, 0.0, false, false, false, false)
+		return
+	if practice_mode == "defensive":
+		var def_post: float = 0.90 if (gc.top_transition_timer > 0.0 or gc.sub_active or (gc.pin_enabled and gc.pin_timer > 0.1)) else 0.0
+		gc.set_player_input(self_id, 0.0, def_post, false, false, false, false)
 		return
 	if _ground_cd > 0.0:
 		_ground_cd -= delta

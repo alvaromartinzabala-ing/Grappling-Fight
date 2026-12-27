@@ -116,6 +116,38 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("7E4EB8"), Color("1D1B
 @onready var btn_pause_guide: Button = $HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/PauseGuideBtn
 @onready var btn_menu: Button = $HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/MenuBtn
 @onready var pause_tech_list: VBoxContainer = $HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PauseTechList
+@onready var practice_pause_section: Control = $HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection
+@onready var btn_dummy_idle: Button = $HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/DummyRow/DummyIdleBtn
+@onready var btn_dummy_def: Button = $HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/DummyRow/DummyDefBtn
+@onready var btn_dummy_spar: Button = $HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/DummyRow/DummySparBtn
+@onready var btn_live_gi: Button = $HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/AttRow/LiveGiBtn
+@onready var btn_live_nogi: Button = $HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/AttRow/LiveNoGiBtn
+
+@onready var practice_overlay: Control = $HUD/PracticeOverlay
+@onready var btn_start_tutorial: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/TutorialCard/VBox/StartTutorialBtn
+@onready var btn_fmode_judo: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow/FModeJudo
+@onready var btn_fmode_sub: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow/FModeSub
+@onready var btn_fmode_grap: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow/FModeGrap
+@onready var btn_fmode_wrest: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow/FModeWrest
+@onready var btn_fatt_gi: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeAttRow/FAttGi
+@onready var btn_fatt_nogi: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeAttRow/FAttNoGi
+@onready var btn_fdummy_idle: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeDummyRow/FDummyIdle
+@onready var btn_fdummy_def: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeDummyRow/FDummyDef
+@onready var btn_fdummy_spar: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeDummyRow/FDummySpar
+@onready var btn_start_free: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/StartFreeBtn
+@onready var btn_practice_back: Button = $HUD/PracticeOverlay/Center/Card/VBox/PracticeBackBtn
+
+@onready var tutorial_banner: Control = $HUD/TutorialBanner
+@onready var tut_step_label: Label = $HUD/TutorialBanner/Card/VBox/Header/StepLabel
+@onready var tut_title_label: Label = $HUD/TutorialBanner/Card/VBox/Header/TitleLabel
+@onready var tut_instr_label: Label = $HUD/TutorialBanner/Card/VBox/InstrLabel
+@onready var tut_prog_fill: ColorRect = $HUD/TutorialBanner/Card/VBox/ProgTrack/Fill
+@onready var btn_tut_skip: Button = $HUD/TutorialBanner/Card/VBox/Header/SkipBtn
+@onready var btn_tut_exit: Button = $HUD/TutorialBanner/Card/VBox/Header/ExitBtn
+
+@onready var tutorial_done_overlay: Control = $HUD/TutorialDoneOverlay
+@onready var btn_tut_go_combat: Button = $HUD/TutorialDoneOverlay/Center/Card/VBox/GoCombatBtn
+@onready var btn_tut_go_free: Button = $HUD/TutorialDoneOverlay/Center/Card/VBox/GoFreeBtn
 
 @onready var guide_overlay: Control = $HUD/GuideOverlay
 @onready var guide_stand_rows: VBoxContainer = $HUD/GuideOverlay/Center/GuideCard/VBox/Cols/StandCol/StandRows
@@ -130,6 +162,11 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("7E4EB8"), Color("1D1B
 @onready var btn_over_menu: Button = $HUD/MatchOverOverlay/Center/OverCard/VBox/OverMenuBtn
 
 var settings: SettingsManager = SettingsManager.new()
+var tutorial: TutorialController = TutorialController.new()
+var practice_free_active: bool = false
+var _free_ruleset: String = "grappling"
+var _free_attire: String = "nogi"
+var _free_dummy_mode: String = "idle"
 
 var p1: Judoka
 var p2: Judoka
@@ -255,6 +292,9 @@ func _ready() -> void:
 	backdrop.draw.connect(_draw_dojo)
 	grip_overlay.draw.connect(_draw_overlay)
 	_wire_ground_signals()
+	tutorial.lesson_started.connect(_on_tutorial_lesson_started)
+	tutorial.lesson_completed.connect(_on_tutorial_lesson_completed)
+	tutorial.tutorial_finished.connect(_on_tutorial_finished)
 	ai.set_difficulty(ai_difficulty)
 	return_to_title()
 	backdrop.queue_redraw()
@@ -544,11 +584,44 @@ func _wire_ui() -> void:
 	UiThemeBuilder.apply_primary_button(btn_resume)
 	UiThemeBuilder.apply_primary_button(btn_rematch)
 	UiThemeBuilder.apply_primary_button(btn_close_guide)
+	UiThemeBuilder.apply_primary_button(btn_start_tutorial)
+	UiThemeBuilder.apply_primary_button(btn_start_free)
+	UiThemeBuilder.apply_primary_button(btn_tut_go_combat)
 
-	for b: Button in [btn_play, btn_practice, btn_title_guide, btn_title_options, btn_rule_judo, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_start, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch]:
+	for b: Button in [btn_play, btn_practice, btn_title_guide, btn_title_options, btn_rule_judo, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_start, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
 		_wire_button_fx(b, "confirm")
-	for b: Button in [btn_quit, btn_setup_back, btn_opt_reset, btn_opt_back, btn_menu, btn_over_menu, btn_close_guide]:
+	for b: Button in [btn_quit, btn_setup_back, btn_opt_reset, btn_opt_back, btn_menu, btn_over_menu, btn_close_guide, btn_practice_back, btn_tut_exit]:
 		_wire_button_fx(b, "back")
+
+	btn_start_tutorial.pressed.connect(start_tutorial)
+	btn_fmode_judo.pressed.connect(_on_select_free_mode.bind("judo"))
+	btn_fmode_sub.pressed.connect(_on_select_free_mode.bind("sub_only"))
+	btn_fmode_grap.pressed.connect(_on_select_free_mode.bind("grappling"))
+	btn_fmode_wrest.pressed.connect(_on_select_free_mode.bind("wrestling"))
+	btn_fatt_gi.pressed.connect(_on_select_free_attire.bind("gi"))
+	btn_fatt_nogi.pressed.connect(_on_select_free_attire.bind("nogi"))
+	btn_fdummy_idle.pressed.connect(_on_select_free_dummy.bind("idle"))
+	btn_fdummy_def.pressed.connect(_on_select_free_dummy.bind("defensive"))
+	btn_fdummy_spar.pressed.connect(_on_select_free_dummy.bind("light_sparring"))
+	btn_start_free.pressed.connect(func() -> void: start_practice_free(_free_ruleset, _free_attire, _free_dummy_mode))
+	btn_practice_back.pressed.connect(return_to_title)
+
+	btn_dummy_idle.pressed.connect(set_practice_dummy.bind("idle"))
+	btn_dummy_def.pressed.connect(set_practice_dummy.bind("defensive"))
+	btn_dummy_spar.pressed.connect(set_practice_dummy.bind("light_sparring"))
+	btn_live_gi.pressed.connect(set_practice_attire.bind("gi"))
+	btn_live_nogi.pressed.connect(set_practice_attire.bind("nogi"))
+
+	btn_tut_skip.pressed.connect(tutorial.skip_lesson)
+	btn_tut_exit.pressed.connect(return_to_title)
+	btn_tut_go_combat.pressed.connect(func() -> void:
+		tutorial_done_overlay.visible = false
+		open_setup_screen()
+	)
+	btn_tut_go_free.pressed.connect(func() -> void:
+		tutorial_done_overlay.visible = false
+		start_practice_free(_free_ruleset, _free_attire, "idle")
+	)
 
 	btn_play.pressed.connect(open_setup_screen)
 	btn_practice.pressed.connect(_on_practice_pressed)
@@ -784,7 +857,151 @@ func _on_select_diff(level: int) -> void:
 
 
 func _on_practice_pressed() -> void:
-	start_match(true, 0, ruleset_mode, attire_mode)
+	open_practice_overlay()
+
+
+func open_practice_overlay() -> void:
+	match_state = "practice_select"
+	title_screen.visible = false
+	setup_screen.visible = false
+	options_screen.visible = false
+	guide_overlay.visible = false
+	tutorial_done_overlay.visible = false
+	_refresh_practice_buttons()
+	_fade_in_screen(practice_overlay)
+	btn_start_tutorial.grab_focus()
+
+
+func _on_select_free_mode(mode: String) -> void:
+	_free_ruleset = mode
+	if mode == "wrestling":
+		_free_attire = "nogi"
+	elif mode == "judo":
+		_free_attire = "gi"
+	_refresh_practice_buttons()
+
+
+func _on_select_free_attire(attire: String) -> void:
+	_free_attire = attire
+	_refresh_practice_buttons()
+
+
+func _on_select_free_dummy(mode: String) -> void:
+	_free_dummy_mode = mode
+	_refresh_practice_buttons()
+
+
+func _refresh_practice_buttons() -> void:
+	UiThemeBuilder.apply_toggle_button(btn_fmode_judo, _free_ruleset == "judo")
+	UiThemeBuilder.apply_toggle_button(btn_fmode_sub, _free_ruleset == "sub_only")
+	UiThemeBuilder.apply_toggle_button(btn_fmode_grap, _free_ruleset == "grappling")
+	UiThemeBuilder.apply_toggle_button(btn_fmode_wrest, _free_ruleset == "wrestling")
+	UiThemeBuilder.apply_toggle_button(btn_fatt_gi, _free_attire == "gi")
+	UiThemeBuilder.apply_toggle_button(btn_fatt_nogi, _free_attire == "nogi")
+	UiThemeBuilder.apply_toggle_button(btn_fdummy_idle, _free_dummy_mode == "idle")
+	UiThemeBuilder.apply_toggle_button(btn_fdummy_def, _free_dummy_mode == "defensive")
+	UiThemeBuilder.apply_toggle_button(btn_fdummy_spar, _free_dummy_mode == "light_sparring")
+	UiThemeBuilder.apply_toggle_button(btn_dummy_idle, ai.practice_mode == "idle")
+	UiThemeBuilder.apply_toggle_button(btn_dummy_def, ai.practice_mode == "defensive")
+	UiThemeBuilder.apply_toggle_button(btn_dummy_spar, ai.practice_mode == "light_sparring")
+	UiThemeBuilder.apply_toggle_button(btn_live_gi, attire_mode == "gi")
+	UiThemeBuilder.apply_toggle_button(btn_live_nogi, attire_mode == "nogi")
+
+
+func start_tutorial() -> void:
+	practice_free_active = false
+	practice_overlay.visible = false
+	tutorial_done_overlay.visible = false
+	ai.practice_mode = "idle"
+	tutorial.start(p1_mouse_enabled)
+	_apply_tutorial_lesson_scene(0)
+
+
+func start_practice_free(ruleset: String = "grappling", attire: String = "nogi", dummy_mode: String = "idle") -> void:
+	tutorial.stop()
+	tutorial_banner.visible = false
+	tutorial_done_overlay.visible = false
+	practice_overlay.visible = false
+	_free_ruleset = ruleset
+	_free_attire = attire
+	_free_dummy_mode = dummy_mode
+	practice_free_active = true
+	ai.practice_mode = dummy_mode
+	start_match(true, 0, ruleset, attire, true)
+	_refresh_practice_buttons()
+
+
+func set_practice_dummy(mode: String) -> void:
+	_free_dummy_mode = mode
+	ai.practice_mode = mode
+	_refresh_practice_buttons()
+
+
+func set_practice_attire(attire: String) -> void:
+	attire_mode = "nogi" if attire == "nogi" else "gi"
+	if ground_ctrl.active:
+		ground_ctrl.attire_mode = attire_mode
+		ground_ctrl.wrestling_singlet = ruleset_mode == "wrestling" and attire_mode == "nogi"
+	elif p1 != null and p2 != null:
+		reset_round()
+	_refresh_practice_buttons()
+
+
+func _apply_tutorial_lesson_scene(idx: int) -> void:
+	if idx == 3:
+		start_match(true, 0, "grappling", "nogi", true)
+	elif idx == 4:
+		start_match(true, 0, "grappling", "nogi", true)
+		_enter_ground_combat(1, 0.0)
+	elif idx == 5:
+		start_match(true, 0, "sub_only", "nogi", true)
+		_enter_ground_combat(1, 0.0)
+		ground_ctrl.position_id = GroundController.POS_BACK_CONTROL
+		ground_ctrl.control_progress = 0.65
+		ground_ctrl.p1_stamina = 100.0
+		ground_ctrl.p2_stamina = 100.0
+	else:
+		start_match(true, 0, "judo", "gi", true)
+	ai.practice_mode = "idle"
+	top_bar.visible = false
+	tutorial_banner.visible = true
+	_refresh_tutorial_banner()
+
+
+func _refresh_tutorial_banner() -> void:
+	tut_step_label.text = "LECCIÓN %d/%d" % [tutorial.lesson_index + 1, TutorialController.TOTAL_LESSONS]
+	tut_title_label.text = tutorial.get_current_title()
+	if tutorial.lesson_flash > 0.0:
+		tut_instr_label.text = "¡LOGRADO!"
+		tut_prog_fill.color = Color("72C79A")
+		tut_prog_fill.size.x = 580.0
+	else:
+		tut_instr_label.text = tutorial.get_current_instruction(p1_mouse_enabled)
+		tut_prog_fill.color = UiThemeBuilder.GOLD
+		tut_prog_fill.size.x = 580.0 * clampf(tutorial.progress, 0.0, 1.0)
+
+
+func _on_tutorial_lesson_started(idx: int, _title: String, _instr: String) -> void:
+	sound_fx.play_ui_confirm()
+	if idx > 0 and match_state == "playing":
+		_apply_tutorial_lesson_scene(idx)
+
+
+func _on_tutorial_lesson_completed(_idx: int, _title: String) -> void:
+	sound_fx.play_signal("waza_ari")
+	_refresh_tutorial_banner()
+
+
+func _on_tutorial_finished() -> void:
+	sound_fx.play_signal("ippon")
+	ground_ctrl.stop()
+	ground_hud.visible = false
+	tutorial_banner.visible = false
+	action_dock.visible = false
+	round_active = false
+	match_state = "tutorial_done"
+	_fade_in_screen(tutorial_done_overlay)
+	btn_tut_go_combat.grab_focus()
 
 
 func _on_start_pressed() -> void:
@@ -839,7 +1056,14 @@ func _reset_stats() -> void:
 	}
 
 
-func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: String = "gi") -> void:
+func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: String = "gi", keep_training: bool = false) -> void:
+	if not keep_training:
+		practice_free_active = false
+		tutorial.stop()
+		ai.practice_mode = ""
+		tutorial_banner.visible = false
+		tutorial_done_overlay.visible = false
+		practice_overlay.visible = false
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	_saved_time_scale = 1.0
@@ -916,6 +1140,12 @@ func return_to_title() -> void:
 	setup_screen.visible = false
 	vs_screen.visible = false
 	options_screen.visible = false
+	practice_overlay.visible = false
+	tutorial_banner.visible = false
+	tutorial_done_overlay.visible = false
+	practice_free_active = false
+	tutorial.stop()
+	ai.practice_mode = ""
 	_vfx_particles.clear()
 	_vfx_rings.clear()
 	_vfx_callouts.clear()
@@ -950,6 +1180,9 @@ func set_paused(paused: bool) -> void:
 		get_tree().paused = true
 		match_state = "paused"
 		ground_hud.visible = false
+		practice_pause_section.visible = practice_free_active
+		if practice_free_active:
+			_refresh_practice_buttons()
 		_rebuild_pause_tech_list()
 		_fade_in_screen(pause_overlay)
 		btn_resume.grab_focus()
@@ -1103,7 +1336,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			sound_fx.play_ui_back()
 			close_options_screen()
 			return
-		if match_state == "setup":
+		if match_state == "setup" or match_state == "practice_select" or match_state == "tutorial_done":
 			sound_fx.play_ui_back()
 			return_to_title()
 			return
@@ -1176,6 +1409,32 @@ func _process(_delta: float) -> void:
 	if match_state == "playing":
 		if _input_grace_timer > 0.0:
 			_input_grace_timer = maxf(0.0, _input_grace_timer - real_dt)
+		if tutorial.active:
+			tutorial.set_mouse_enabled(p1_mouse_enabled)
+			tutorial.step(real_dt)
+			if p1 != null and p2 != null:
+				p1.stamina = minf(Judoka.MAX_STAMINA, p1.stamina + 42.0 * real_dt)
+				p2.stamina = minf(Judoka.MAX_STAMINA, p2.stamina + 42.0 * real_dt)
+				if tutorial.lesson_index == 1:
+					tutorial.notify_kuzushi(absf(p2.kuzushi))
+				if tutorial.lesson_index == 0 and tutorial.lesson_flash <= 0.0 and round_active:
+					var dist0: float = p1.torso.global_position.distance_to(p2.torso.global_position)
+					if dist0 > 74.0:
+						var dir0: float = signf(p1.torso.global_position.x - p2.torso.global_position.x)
+						p2.set_input(dir0, 0.0, false, false, false, false)
+					elif tutorial.dummy_attack_timer <= 0.0:
+						tutorial.dummy_attack_timer = 2.4
+						if not p2.is_gripping:
+							p2.try_grab()
+						p2.throw_cooldown = 0.0
+						p2.kuzushi = 0.0
+						p1.kuzushi = 0.0
+						p2.try_seoi_nage()
+			if ground_ctrl.active:
+				ground_ctrl.p1_stamina = minf(100.0, ground_ctrl.p1_stamina + 35.0 * real_dt)
+			_refresh_tutorial_banner()
+		elif practice_free_active and p1 != null and p2 != null:
+			p1.stamina = minf(Judoka.MAX_STAMINA, p1.stamina + 36.0 * real_dt)
 		if round_active:
 			_tick_clock(real_dt)
 
@@ -1203,6 +1462,8 @@ func _process(_delta: float) -> void:
 
 
 func _tick_clock(dt: float) -> void:
+	if practice_free_active or tutorial.active:
+		return
 	if golden_score:
 		clock_sec += dt
 		return
@@ -1508,6 +1769,8 @@ func _on_sprawl_executed(defender_id: int, _attacker_id: int) -> void:
 		_spawn_ring(Vector2(def_j.torso.global_position.x, -10.0), 68.0, Color("48c2e0"), 0.36)
 		_spawn_dust(Vector2(def_j.torso.global_position.x, -2.0), 8, 0.9, 1.0)
 		_spawn_callout(def_j.torso.global_position + Vector2(0.0, -78.0), "SPRAWL!", Color("5ad1eb"))
+	if defender_id == 1:
+		tutorial.notify_bogyo_or_sprawl()
 
 
 func _on_throw_executed(_judoka_id: int, technique: String, power: float) -> void:
@@ -1517,6 +1780,8 @@ func _on_throw_executed(_judoka_id: int, technique: String, power: float) -> voi
 		_last_technique_name = _format_technique(technique)
 		sound_fx.play_entry()
 		_shake_power = maxf(_shake_power, clampf(power * 4.8, 2.5, 9.5))
+		if _judoka_id == 1:
+			tutorial.notify_throw(power)
 
 
 func _on_throw_blocked(_attacker_id: int, defender_id: int, _technique: String) -> void:
@@ -1531,6 +1796,8 @@ func _on_throw_blocked(_attacker_id: int, defender_id: int, _technique: String) 
 		_spawn_ring(def_j.torso.global_position, 56.0, Color("72c79a"), 0.32)
 		_spawn_dust(Vector2(def_j.torso.global_position.x, -2.0), 5, 0.65, 0.85)
 		_spawn_callout(def_j.torso.global_position + Vector2(0.0, -76.0), "BOGYO", Color("8cd6ad"))
+	if defender_id == 1:
+		tutorial.notify_bogyo_or_sprawl()
 
 
 func _on_kaeshi_executed(defender_id: int, _attacker_id: int, technique: String) -> void:
@@ -1635,6 +1902,8 @@ func _enter_ground_combat(top_id: int, world_x: float) -> void:
 	ground_hud.visible = true
 	_spawn_dust(Vector2(ground_ctrl.origin_x, -2.0), 10, 1.1, 1.15)
 	_spawn_ring(Vector2(ground_ctrl.origin_x, -10.0), 82.0, Color("f0c45d"), 0.40)
+	if top_id == 1:
+		tutorial.notify_takedown_to_ground()
 
 
 func _exit_ground_to_standing(callout_text: String, is_mate_banner: bool) -> void:
@@ -1690,6 +1959,8 @@ func _on_ground_position_changed(new_pos: String, top_id: int, _bottom_id: int, 
 	else:
 		var lbl: String = GroundController.get_position_label(new_pos)
 		_spawn_callout(Vector2(ground_ctrl.origin_x, -108.0), lbl, Color("f0c45d"))
+	if top_id == 1 and reason == "Pasaje de Guardia":
+		tutorial.notify_pass_or_frame()
 	_update_hud()
 
 
@@ -1700,6 +1971,7 @@ func _on_ground_frame_blocked(_defender_id: int, _attacker_id: int) -> void:
 	_shake_power = maxf(_shake_power, 4.5)
 	_spawn_ring(Vector2(ground_ctrl.origin_x, -26.0), 56.0, Color("72c79a"), 0.30)
 	_spawn_callout(Vector2(ground_ctrl.origin_x, -92.0), "FRAME!", Color("8cd6ad"))
+	tutorial.notify_pass_or_frame()
 
 
 func _on_ground_sweep(_new_top_id: int, _new_bottom_id: int) -> void:
@@ -1735,6 +2007,12 @@ func _on_submission_completed(attacker_id: int, _defender_id: int, sub_id: Strin
 	_spawn_ring(Vector2(ground_ctrl.origin_x, -14.0), 96.0, Color("f5b942"), 0.48)
 	_spawn_callout(Vector2(ground_ctrl.origin_x, -116.0), "TAP!", Color("f56c54"))
 	_trigger_hitstop(false)
+	if tutorial.active:
+		tutorial.notify_submission_tap()
+		return
+	if practice_free_active:
+		_exit_ground_to_standing("TAP!", false)
+		return
 	award_submission(attacker_id, GroundController.get_submission_label(sub_id))
 
 
@@ -1765,6 +2043,9 @@ func _on_pin_completed(top_id: int, _bottom_id: int) -> void:
 	_spawn_dust(Vector2(ground_ctrl.origin_x, -2.0), 12, 1.15, 1.15)
 	_spawn_ring(Vector2(ground_ctrl.origin_x, -14.0), 104.0, Color("f56c54"), 0.50)
 	_trigger_hitstop(false)
+	if practice_free_active or tutorial.active:
+		_exit_ground_to_standing("PIN!", false)
+		return
 	_finish_match(top_id, "PIN — TOQUE DE ESPALDA")
 
 
@@ -1793,17 +2074,18 @@ func award_grappling_points(winner_id: int, pts: int, reason: String, keep_groun
 		p2_points += pts
 	sound_fx.play_signal("waza_ari")
 	_shake_power = maxf(_shake_power, 11.0)
-	if golden_score:
-		ground_ctrl.stop()
-		ground_hud.visible = false
-		_finish_match(winner_id, reason)
-		return
-	var diff_pts: int = absi(p1_points - p2_points)
-	if ruleset_mode == "wrestling" and diff_pts >= WRESTLING_TECH_FALL_DIFF:
-		sound_fx.play_signal("ippon")
-		_trigger_hitstop(false)
-		_finish_match(1 if p1_points > p2_points else 2, "TECH FALL — +%d PTS" % diff_pts)
-		return
+	if not practice_free_active and not tutorial.active:
+		if golden_score:
+			ground_ctrl.stop()
+			ground_hud.visible = false
+			_finish_match(winner_id, reason)
+			return
+		var diff_pts: int = absi(p1_points - p2_points)
+		if ruleset_mode == "wrestling" and diff_pts >= WRESTLING_TECH_FALL_DIFF:
+			sound_fx.play_signal("ippon")
+			_trigger_hitstop(false)
+			_finish_match(1 if p1_points > p2_points else 2, "TECH FALL — +%d PTS" % diff_pts)
+			return
 	var cx: float = ground_ctrl.origin_x
 	if not keep_ground:
 		var target_j: Judoka = p2 if winner_id == 1 else p1
@@ -1889,7 +2171,7 @@ func _award_ippon(winner_id: int, title: String) -> void:
 
 	sound_fx.play_signal("ippon")
 	_shake_power = maxf(_shake_power, 20.0)
-	if ruleset_mode == "judo" and (golden_score or p1_points >= target_points or p2_points >= target_points):
+	if not practice_free_active and not tutorial.active and ruleset_mode == "judo" and (golden_score or p1_points >= target_points or p2_points >= target_points):
 		_finish_match(winner_id, "")
 		return
 
@@ -2123,7 +2405,10 @@ func _update_hud() -> void:
 	round_label.visible = not ground_ctrl.active
 	round_label.text = "R%d · DE PIE" % round_number
 
-	if golden_score:
+	if practice_free_active or tutorial.active:
+		clock_label.text = "LIBRE"
+		clock_label.add_theme_color_override("font_color", Color("72C79A"))
+	elif golden_score:
 		clock_label.text = "GOLDEN %s" % _format_clock(clock_sec)
 		clock_label.add_theme_color_override("font_color", Color("f5c556"))
 	else:

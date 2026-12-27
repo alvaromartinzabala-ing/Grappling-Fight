@@ -740,8 +740,68 @@ func _run_checks() -> void:
 	var dock_wrest: Array[String] = main.get_action_dock_labels()
 	_assert("Pin" in dock_wrest and not ("Sumisión" in dock_wrest), "ActionDock wrestling top mismatch: %s" % str(dock_wrest))
 
+	# (12) Etapa 4: Interactive 6-step Tutorial & Free Practice Dojo
+	main.open_practice_overlay()
+	_assert(main.match_state == "practice_select" and main.practice_overlay.visible, "PracticeOverlay did not open")
+	main.start_tutorial()
+	_assert(main.tutorial.active and main.tutorial.lesson_index == 0 and main.tutorial_banner.visible and not main.top_bar.visible, "Tutorial failed to start lesson 0")
+	main.tutorial.notify_bogyo_or_sprawl()
+	_assert(main.tutorial.lesson_flash > 0.0, "Lesson 1 (defense) did not complete")
+	main.tutorial.advance_now()
+	_assert(main.tutorial.lesson_index == 1, "Tutorial did not advance to lesson 2")
+	main.tutorial.notify_kuzushi(0.50)
+	_assert(main.tutorial.lesson_flash > 0.0, "Lesson 2 (kuzushi) did not complete")
+	main.tutorial.advance_now()
+	_assert(main.tutorial.lesson_index == 2, "Tutorial did not advance to lesson 3")
+	main.tutorial.notify_throw(0.80)
+	_assert(main.tutorial.lesson_flash > 0.0, "Lesson 3 (throw) did not complete")
+	main.tutorial.advance_now()
+	_assert(main.tutorial.lesson_index == 3 and main.p1.leg_takedowns_allowed, "Lesson 4 (shoot) mismatch")
+	main.tutorial.notify_takedown_to_ground()
+	_assert(main.tutorial.lesson_flash > 0.0, "Lesson 4 (takedown to ground) did not complete")
+	main.tutorial.advance_now()
+	_assert(main.tutorial.lesson_index == 4 and main.ground_ctrl.active and main.ground_ctrl.position_id == GroundController.POS_CLOSED_GUARD, "Lesson 5 (ground pass) setup mismatch")
+	main.tutorial.notify_pass_or_frame()
+	_assert(main.tutorial.lesson_flash > 0.0, "Lesson 5 (pass/frame) did not complete")
+	main.tutorial.advance_now()
+	_assert(main.tutorial.lesson_index == 5 and main.ground_ctrl.active and main.ground_ctrl.position_id == GroundController.POS_BACK_CONTROL, "Lesson 6 (submission) setup mismatch")
+	main.tutorial.notify_submission_tap()
+	_assert(main.tutorial.lesson_flash > 0.0, "Lesson 6 (tap) did not complete")
+	main.tutorial.advance_now()
+	_assert(main.tutorial.completed and not main.tutorial.active and main.match_state == "tutorial_done" and main.tutorial_done_overlay.visible, "Tutorial completion overlay failed")
+
+	main.start_practice_free("judo", "gi", "idle")
+	var pf_clock: float = main.clock_sec
+	main._tick_clock(5.0)
+	_assert(main.practice_free_active and is_equal_approx(main.clock_sec, pf_clock), "Free practice clock should not drain")
+	main.ai.update_controls(main.p2, main.p1, 1.0 / 60.0)
+	_assert(is_equal_approx(main.p2.move_input, 0.0) and not main.p2._grab_queued and not main.p2._seoi_queued, "Idle dummy attacked")
+	main.p1_points = 2
+	main._award_ippon(1, "IPPON")
+	_assert(main.match_state == "playing", "Free practice Ippon must not end session")
+	main.reset_round()
+	await physics_frame
+	_assert(main.joints_root.get_child_count() == 0, "Free practice reset left orphan joints")
+
+	main.set_practice_dummy("defensive")
+	main.p1.tsukuri_timer = 0.15
+	main.ai.update_controls(main.p2, main.p1, 1.0 / 60.0)
+	_assert(main.p2.posture_input > 0.35 and not main.p2._grab_queued, "Defensive dummy did not defend passively")
+	main.p1.tsukuri_timer = 0.0
+	main.set_practice_dummy("light_sparring")
+	_assert(main.ai.practice_mode == "light_sparring", "Light sparring toggle failed")
+
+	main.start_practice_free("sub_only", "nogi", "idle")
+	main._enter_ground_combat(1, 0.0)
+	main._on_submission_completed(1, 2, GroundController.SUB_RNC)
+	await physics_frame
+	_assert(main.match_state == "playing" and not main.ground_ctrl.active and main.joints_root.get_child_count() == 0, "Free practice submission must reset cleanly to standing")
+
+	main.return_to_title()
+	_assert(not main.practice_free_active and main.ai.practice_mode == "" and not main.tutorial.active and not main.tutorial_banner.visible and not main.tutorial_done_overlay.visible, "return_to_title leaked training state")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 AUDIT_OK=1 PIN_HOLD_L=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f STAND=%.3f) HEAD_POST(vel=%.3f rel=%.3f) POSE_STEP=%.2f CALLOUT_ONLY=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d TRIANGLE=1 GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 AUDIT_OK=1 PIN_HOLD_L=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, head_ang_vel, head_rel_rot, max_step_jump, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
