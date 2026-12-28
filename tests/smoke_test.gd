@@ -934,9 +934,9 @@ func _run_checks() -> void:
 	main.return_to_title()
 	_assert(is_equal_approx(Engine.time_scale, 1.0) and not main.slow_mo_active and not main._vignette_overlay.visible and not main._focus_bar_wrap.visible, "return_to_title did not clear slow-mo state/overlays")
 
-	# (13) Release 0.2.0-Beta: AppVersion, BootLoader guard, and UpdateManager offline unit tests
-	_assert(AppVersion.VERSION == "0.2.0-Beta" and AppVersion.BUILD_NUMBER == 2, "AppVersion mismatch")
-	_assert(main.version_label.text.contains("0.2.0-Beta") and main.btn_update.visible, "Title screen version/update UI missing")
+	# (13) Release 0.3.0-Beta: AppVersion, BootLoader guard, and UpdateManager offline unit tests
+	_assert(AppVersion.VERSION == "0.3.0-Beta" and AppVersion.BUILD_NUMBER == 3, "AppVersion mismatch")
+	_assert(main.version_label.text.contains("0.3.0-Beta") and main.btn_update.visible, "Title screen version/update UI missing")
 	_assert(not BootLoader.try_apply_saved_patch(), "BootLoader must skip patches in headless mode")
 	_assert(UpdateManager.is_newer_build(2, 1) and UpdateManager.is_newer_build(3, 2) and not UpdateManager.is_newer_build(1, 1) and not UpdateManager.is_newer_build(1, 2), "Build number comparison failed")
 	_assert(UpdateManager.is_allowed_download_url("https://github.com/alvaromartinzabala-ing/Grappling-Fight/releases/download/v0.1.0-Beta/patch.pck"), "Valid github.com URL rejected")

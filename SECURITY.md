@@ -4,8 +4,9 @@
 
 | Versión | Estado | Notas |
 | :--- | :---: | :--- |
-| `0.2.x-Beta` | Soportada | Rama activa de desarrollo y correcciones. |
-| `0.1.x-Beta` | Actualizable | Recibe parches vía `patch.pck` (`MIN_BASE_BUILD = 1`) hacia `0.2.0-Beta`. |
+| `0.3.x-Beta` | Soportada | Rama activa de desarrollo y correcciones. |
+| `0.2.x-Beta` | Actualizable | Recibe parches vía `patch.pck` (`MIN_BASE_BUILD = 1`) hacia `0.3.0-Beta`. |
+| `0.1.x-Beta` | Actualizable | Recibe parches vía `patch.pck` (`MIN_BASE_BUILD = 1`) hacia `0.3.0-Beta`. |
 
 ## Modelo de seguridad del auto-updater (`patch.pck`)
 

@@ -2,6 +2,23 @@
 
 Todos los cambios relevantes de **GRAPPLING FIGHT — Zstudio** se documentan siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.3.0-Beta] — 2026-12-28 (Build 3)
+
+### Añadido
+- **Pilar 5.1 — Peso real y límites anatómicos:** recalibración de masas, `linear_damp`, `angular_damp` y material de tatami sin rebote (`bounce = 0.0`); tono muscular con límites PD amortiguados en cuello y articulaciones (`NECK_REL = 0.112 rad`) y *Double Leg* más estable (`DL = 4.273 px`, `GRIP = 0.465 px`).
+- **Pilar 5.2 — Impacto realista, *Ukemi* activo y animaciones 2D fluidas:** consecuencias físicas reales en caídas fuertes (`head_slam`/`heavy_fall` con aturdimiento y gasto de stamina), *Ukemi* activo al presionar defensa (`S`) en la ventana previa al impacto, probabilidad de *Ukemi* escalada por cinturón en la IA y nuevos sonidos `play_head_slam()` / `play_ukemi_slap()`.
+- **Pilar 5.3 — Menú deportivo diagonal y VFX de interfaz (`scripts/menu_fx_overlay.gd`):** paleta slate/carmesí/dorado, cabecera con `assets/icon.png`, botón hero `JUGAR`, deslizamiento hover `+10 px`, destello, ráfagas de clic, ribbon contextual y transiciones escalonadas de entrada.
+- **Pilar 5.4 — Unificación de disciplinas y sparring de portada:** selector de 3 disciplinas (`JUDO`, `FULL GRAPPLING` con sub-reglas contextuales `CLÁSICO (Sub o Puntos)` / `SUB ONLY`, y `WRESTLING`); `WRESTLING` restringido estrictamente a `NO-GI (SINGLET)` en UI y lógica; sparring de portada rotativo en 6 presets (`judo:gi`, `wrestling:nogi`, `grappling:gi`, `grappling:nogi`, `sub_only:nogi`, `sub_only:gi`) con anti-stall en IA y watchdog en `MatchController`.
+
+### Corregido
+- **Esquina sin fricción y cierre limpio en Wrestling:** `PM_wall` con `friction = 0.0, bounce = 0.0` en `LeftWall`/`RightWall`, limpieza completa de estado de suelo/agarres/controles en `set_round_ended()`, guardas `round_active` en puntuación/pin de suelo y foco automático en `btn_rematch`.
+- Eliminada la llamada duplicada a `_update_vfx(real_dt)` en `match_controller.gd` (partículas/callouts a velocidad 1× real).
+- Separación de victorias por **Waza-ari** (`"WAZA-ARI — GOLDEN SCORE"` y `"WAZA-ARI — DECISIÓN"`) frente a **Ippon** real en `match_controller.gd` y `progression_manager.gd` (sin sumar `ippons` ni desbloquear `clean_ippon` por Waza-ari único).
+- `_finish_draw()` llama a `p1.set_round_ended(0)` y `p2.set_round_ended(0)` para limpiar flags de suelo, tethers y agarres en empates de `sub_only`.
+- `set_practice_attire()` ahora sincroniza `_free_attire = attire_mode`.
+- `ActionDock` (`"Levantarse"`) y `TutorialController` ahora reflejan las teclas reales configuradas en `SettingsManager` / `InputMap` (`p1_up`, `grip`, `throw`, `leg_attack`, `defend`).
+- `.github/workflows/release.yml` unificado al bucle `for s in scripts/*.gd tests/*.gd` de `ci.yml` para validar todos los scripts.
+
 ## [0.2.0-Beta] — 2026-12-28 (Build 2)
 
 ### Añadido
