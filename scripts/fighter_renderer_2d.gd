@@ -463,7 +463,7 @@ func _get_world_leg_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 				return Vector2(th_at.x - f * (58.0 if is_lead else 46.0), -5.0)
 			"collar_choke":
 				var th_cc: Vector2 = body.to_global(Vector2(0.0, -32.0))
-				return Vector2(th_cc.x - f * (34.0 if is_lead else 20.0), -14.0)
+				return Vector2(th_cc.x - f * (26.0 if is_lead else 14.0), -10.5)
 			"ankle_lock":
 				return opp.get_anatomical_anchor("hip" if is_lead else "thigh_back")
 	if opp != null and j.sub_locked_as_defender and (j.active_sub_id == "armbar" or j.active_sub_id == "arm_triangle" or j.active_sub_id == "collar_choke"):
@@ -480,7 +480,7 @@ func _get_world_leg_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 		return Vector2(d_hip_ak.x + float(-j.facing) * 28.0, -6.5)
 	if opp != null and j.ground_role == "top" and j.ground_pos_label == "MONTADA" and not j.sub_locked_as_attacker:
 		var th_m: Vector2 = body.to_global(Vector2(0.0, -32.0))
-		return Vector2(th_m.x - f * (24.0 if is_lead else 12.0), -5.5)
+		return Vector2(th_m.x - f * (30.0 if is_lead else 18.0), -10.5)
 	if opp != null and j.active_technique == "osoto" and is_lead and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("ankle_front") + Vector2(f * 18.0, -8.0)
 	if j.sprawling_active:
@@ -591,17 +591,27 @@ func draw_leg(j: Judoka, body: RigidBody2D, vis: Node2D) -> void:
 	var rim: Color = _rim_color(j) if is_lead else Color(0.0, 0.0, 0.0, 0.0)
 	var hip := Vector2(0.0, -32.0)
 
-	var raw_ankle: Vector2 = body.to_local(_get_world_leg_target(j, body, is_lead))
+	var raw_world: Vector2 = _get_world_leg_target(j, body, is_lead)
+	raw_world.y = minf(raw_world.y, -9.5)
+	var raw_ankle: Vector2 = body.to_local(raw_world)
 	if raw_ankle.distance_to(hip) <= 14.0:
 		raw_ankle = Vector2(0.0, 26.0)
 	var ankle: Vector2 = _blend_ik_target("leg_f" if is_lead else "leg_b", raw_ankle, 22.0)
 	ankle += _fatigue_jitter(j, 0.8)
+	var ankle_w: Vector2 = body.to_global(ankle)
+	if ankle_w.y > -9.5:
+		ankle_w.y = -9.5
+		ankle = body.to_local(ankle_w)
 	ankle = Judoka._clamp_ik_target(hip, ankle, Judoka.LEG_UPPER_LEN + Judoka.LEG_LOWER_LEN - 0.5)
 	# Pole-locked bend sign prevents knee inversion across hip midline
 	var knee_pole: float = -f
 	if j.sub_locked_as_attacker and j.active_sub_id == "armbar" and is_lead:
 		knee_pole = f
 	var knee: Vector2 = Judoka._solve_2bone_ik(hip, ankle, Judoka.LEG_UPPER_LEN, Judoka.LEG_LOWER_LEN, knee_pole)
+	var knee_w: Vector2 = body.to_global(knee)
+	if knee_w.y > -9.0:
+		knee_w.y = -9.0
+		knee = body.to_local(knee_w)
 
 	if j.attire_mode == "nogi":
 		var shorts_col: Color = j._shorts_col if is_lead else j._shorts_col.darkened(0.22)

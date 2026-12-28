@@ -332,12 +332,15 @@ func _run_checks() -> void:
 	main.p1._set_throw_passthrough(0.45)
 	for _i in range(36):
 		await physics_frame
+	var in_z_straddle: bool = main.ground_judge.sub_active or (main.ground_judge.active and main.ground_judge.current_pos == GroundJudge.POS_MOUNT)
+	var exp_m1: int = 1 if in_z_straddle else 5
+	var exp_m2: int = 1 if in_z_straddle else 3
 	var masks_restored: bool = true
 	for part_mask: RigidBody2D in main.p1._get_all_parts():
-		masks_restored = masks_restored and part_mask.collision_mask == 5
+		masks_restored = masks_restored and part_mask.collision_mask == exp_m1
 	for part_mask: RigidBody2D in main.p2._get_all_parts():
-		masks_restored = masks_restored and part_mask.collision_mask == 3
-	_assert(masks_restored and is_equal_approx(main.p1._throw_pass_timer, 0.0), "Ground overlap must not renew throw passthrough; collision masks should restore")
+		masks_restored = masks_restored and part_mask.collision_mask == exp_m2
+	_assert(masks_restored and is_equal_approx(main.p1._throw_pass_timer, 0.0), "Ground overlap must not renew throw passthrough; collision masks should match state (exp=%d/%d)" % [exp_m1, exp_m2])
 
 	# (3) Emergent GroundJudge consolidation (0.60s hysteresis) + 2D-native positions (GUARD -> MOUNT +3 pass, fresh MOUNT +4) + Sweep reversal
 	main.ground_judge.frame_blocked.connect(_on_frame_blocked)
@@ -1350,6 +1353,12 @@ func _run_checks() -> void:
 	main.ground_judge.current_pos = GroundJudge.POS_MOUNT
 	main.ground_judge.top_id = 1
 	main.ground_judge.bottom_id = 2
+	main.p1.in_ground_exchange = true
+	main.p2.in_ground_exchange = true
+	main.p1.ground_pos_label = "MONTADA"
+	main.p2.ground_pos_label = "MONTADA"
+	main.p1._sync_sub_collision_mask()
+	main.p2._sync_sub_collision_mask()
 	main.p1.facing = 1
 	main.p2.facing = -1
 	main.p1.stamina = 100.0
@@ -1359,16 +1368,64 @@ func _run_checks() -> void:
 	main.p1.move_input = 1.0
 	_assert(not main.ground_judge.can_attempt_submission(1, main.p1, main.p2), "can_attempt_submission() must reject arm_triangle when attacker is flat on back")
 
-	# Clean finish HUD check: submission finish must not display DE PIE
+	# Clean finish HUD check: submission finish must not display DE PIE and winner settles grounded on mat
 	main.start_match(false, 0, "sub_only", "nogi", true)
 	await physics_frame
-	main._on_submission_completed(1, 2, GroundJudge.SUB_GUILLOTINE)
+	main.p1.facing = 1
+	main.p2.facing = 1
+	main.p1.place_in_pose(Vector2(-16.0, -28.0), -0.46, -1.06)
+	main.p2.place_in_pose(Vector2(10.0, -28.0), -0.34, -1.12)
+	main.ground_judge.force_start_submission(1, main.p1, main.p2, GroundJudge.POS_BACK_CONTROL, GroundJudge.SUB_RNC)
+	var rnc_jerr: float = 0.0
+	for _i in range(28):
+		main.ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+		await physics_frame
+		rnc_jerr = maxf(rnc_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+	_assert(main.ground_judge.sub_active and main.ground_judge.sub_id == GroundJudge.SUB_RNC, "RNC dropped unexpectedly")
+	_assert(main.p1.torso.global_position.y > -52.0 and main.p2.torso.global_position.y > -52.0, "RNC fighters must rest low on mat (p1_y=%.1f p2_y=%.1f)" % [main.p1.torso.global_position.y, main.p2.torso.global_position.y])
+	_assert(rnc_jerr < MAX_JOINT_ERR_PX, "RNC joint drift exceeded limit: %.3f px" % rnc_jerr)
+
+	main._on_submission_completed(1, 2, GroundJudge.SUB_RNC)
 	_assert(main.match_state == "match_over" and not main.round_label.text.contains("DE PIE") and main.round_label.text.contains("SUMISIÓN"), "Top HUD must show FINAL · SUMISIÓN instead of DE PIE: %s" % main.round_label.text)
+	for _i in range(20):
+		await physics_frame
+	_assert(main.p1.torso.global_position.y > -58.0, "Submission winner floated after finish (p1_y=%.1f)" % main.p1.torso.global_position.y)
 	main.flush_match_over_overlay()
 
+	# Kneeling Mount check: attacker hips stay centered without hyperextending legs backward past 0.55 rad
+	main.start_match(false, 0, "grappling", "nogi", true)
+	await physics_frame
+	main.p1.facing = 1
+	main.p2.facing = -1
+	main.p2.place_in_pose(Vector2(0.0, -20.0), PI * 0.5)
+	main.p1.place_in_pose(Vector2(-4.0, -48.0), 0.55, -0.30)
+	main.ground_judge.active = true
+	main.ground_judge.current_pos = GroundJudge.POS_MOUNT
+	main.ground_judge.top_id = 1
+	main.ground_judge.bottom_id = 2
+	main.p1.in_ground_exchange = true
+	main.p2.in_ground_exchange = true
+	main.p1.ground_pos_label = "MONTADA"
+	main.p2.ground_pos_label = "MONTADA"
+	main.p1._sync_sub_collision_mask()
+	main.p2._sync_sub_collision_mask()
+	var mt_jerr: float = 0.0
+	var mt_back_ext: float = 0.0
+	for _i in range(28):
+		await physics_frame
+		mt_jerr = maxf(mt_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+		var ext_f: float = wrapf(main.p1.front_leg.rotation - main.p1.torso.rotation, -PI, PI) * float(main.p1.facing)
+		var ext_b: float = wrapf(main.p1.back_leg.rotation - main.p1.torso.rotation, -PI, PI) * float(main.p1.facing)
+		mt_back_ext = maxf(mt_back_ext, maxf(ext_f, ext_b))
+	_assert(mt_back_ext <= 0.55, "Mount attacker hyperextended legs backward: %.3f rad" % mt_back_ext)
+	_assert(mt_jerr < MAX_JOINT_ERR_PX, "Mount joint drift exceeded limit: %.3f px" % mt_jerr)
+	main.ground_judge.current_pos = GroundJudge.POS_GUARD
+	await physics_frame
+	_assert(main.p1.torso.collision_mask == 5 and main.p2.torso.collision_mask == 3, "Exiting Mount did not restore collision masks (got %d/%d)" % [main.p1.torso.collision_mask, main.p2.torso.collision_mask])
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()

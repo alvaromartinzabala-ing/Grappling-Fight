@@ -751,23 +751,23 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 			_drive_limb_angle(al_c, att_f * 1.18, 72000.0, 15000.0, 94000.0)
 			al_c.apply_central_force(Vector2(0.0, 3200.0))
 	elif sub_id == SUB_RNC:
-		# Back-control rear naked choke: chest-to-back seated low on mat facing same direction with hooks wrapped forward
-		var att_fy_r: float = clampf((-22.0 - att_j.torso.global_position.y) * 480.0 - att_j.torso.linear_velocity.y * 120.0, -1200.0, 18500.0)
-		att_j.torso.apply_central_force(Vector2(-att_j.torso.linear_velocity.x * 200.0, att_fy_r))
-		var att_lean_r: float = att_f * 0.24
+		# Back-control rear naked choke: chest-to-back seated low on mat with legs extended forward horizontally
+		var att_fy_r: float = clampf((-26.0 - att_j.torso.global_position.y) * 340.0 - att_j.torso.linear_velocity.y * 120.0, -1100.0, 11000.0)
+		att_j.torso.apply_central_force(Vector2(-att_j.torso.linear_velocity.x * 220.0, att_fy_r))
+		var att_lean_r: float = -att_f * 0.46
 		var a_err_r: float = wrapf(att_lean_r - att_j.torso.rotation, -PI, PI)
-		att_j.torso.apply_torque(clampf(a_err_r * 235000.0 - att_j.torso.angular_velocity * 47000.0, -335000.0, 335000.0))
+		att_j.torso.apply_torque(clampf(a_err_r * 220000.0 - att_j.torso.angular_velocity * 44000.0, -320000.0, 320000.0))
 		for al_r: RigidBody2D in [att_j.front_leg, att_j.back_leg]:
-			_drive_limb_angle(al_r, -att_f * 1.48, 62000.0, 13000.0, 82000.0)
+			_drive_limb_angle(al_r, -att_f * 1.52, 72000.0, 14500.0, 94000.0)
 		var def_target_x_r: float = att_j.torso.global_position.x + att_f * 26.0
-		var def_fx_r: float = clampf((def_target_x_r - def_j.torso.global_position.x) * 320.0 - def_j.torso.linear_velocity.x * 125.0, -7600.0, 7600.0)
-		var def_fy_r: float = clampf((-22.0 - def_j.torso.global_position.y) * 480.0 - def_j.torso.linear_velocity.y * 120.0, -1200.0, 18500.0)
+		var def_fx_r: float = clampf((def_target_x_r - def_j.torso.global_position.x) * 300.0 - def_j.torso.linear_velocity.x * 125.0, -7200.0, 7200.0)
+		var def_fy_r: float = clampf((-26.0 - def_j.torso.global_position.y) * 340.0 - def_j.torso.linear_velocity.y * 120.0, -1100.0, 11000.0)
 		def_j.torso.apply_central_force(Vector2(def_fx_r, def_fy_r))
-		var def_lean_r: float = att_f * 0.38
+		var def_lean_r: float = -att_f * 0.34
 		var d_err_r: float = wrapf(def_lean_r - def_j.torso.rotation, -PI, PI)
-		def_j.torso.apply_torque(clampf(d_err_r * 235000.0 - def_j.torso.angular_velocity * 47000.0, -335000.0, 335000.0))
+		def_j.torso.apply_torque(clampf(d_err_r * 220000.0 - def_j.torso.angular_velocity * 44000.0, -320000.0, 320000.0))
 		for dl_r: RigidBody2D in [def_j.front_leg, def_j.back_leg]:
-			_drive_limb_angle(dl_r, -att_f * 1.42, 62000.0, 13000.0, 82000.0)
+			_drive_limb_angle(dl_r, -att_f * 1.46, 70000.0, 14000.0, 92000.0)
 	elif sub_id == SUB_ANKLE_LOCK:
 		var def_flat_ak: float = PI * 0.5 if def_f < 0.0 else -PI * 0.5
 		var d_err_ak: float = wrapf(def_flat_ak - def_j.torso.rotation, -PI, PI)
@@ -889,20 +889,25 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 			j.sub_progress_vis = 0.0
 		j._update_limb_z_indices()
 
-	# Stabilize Mount posture cleanly on the 2D profile (no side control intermediate)
+	# Stabilize Mount posture cleanly on the 2D profile (kneeling straddle, no extended legs behind hip)
 	if active and current_pos == POS_MOUNT and top_id != 0 and not sub_active:
 		var t_mt: Judoka = p1 if top_id == 1 else p2
 		var b_mt: Judoka = p2 if top_id == 1 else p1
 		var b_flat: float = PI * 0.5 if float(b_mt.facing) < 0.0 else -PI * 0.5
 		var be: float = wrapf(b_flat - b_mt.torso.rotation, -PI, PI)
-		b_mt.torso.apply_torque(clampf(be * 195000.0 - b_mt.torso.angular_velocity * 35000.0, -295000.0, 295000.0))
+		b_mt.torso.apply_torque(clampf(be * 215000.0 - b_mt.torso.angular_velocity * 38000.0, -310000.0, 310000.0))
 		var b_fy: float = clampf((-20.0 - b_mt.torso.global_position.y) * 295.0 - b_mt.torso.linear_velocity.y * 95.0, -1350.0, 10200.0)
-		b_mt.torso.apply_central_force(Vector2(0.0, b_fy))
-		var t_goal: float = float(t_mt.facing) * 0.72
+		b_mt.torso.apply_central_force(Vector2(-b_mt.torso.linear_velocity.x * 180.0, b_fy))
+		var tf_mt: float = float(t_mt.facing)
+		var mount_x: float = b_mt.torso.global_position.x - tf_mt * 4.0
+		var t_fx: float = clampf((mount_x - t_mt.torso.global_position.x) * 260.0 - t_mt.torso.linear_velocity.x * 115.0, -5600.0, 5600.0)
+		var t_fy: float = clampf((-48.0 - t_mt.torso.global_position.y) * 340.0 - t_mt.torso.linear_velocity.y * 105.0, -1100.0, 11500.0)
+		t_mt.torso.apply_central_force(Vector2(t_fx, t_fy))
+		var t_goal: float = tf_mt * 0.55
 		var te: float = wrapf(t_goal - t_mt.torso.rotation, -PI, PI)
-		t_mt.torso.apply_torque(clampf(te * 155000.0 - t_mt.torso.angular_velocity * 29500.0, -255000.0, 255000.0))
-		if t_mt.torso.global_position.y < -66.0:
-			t_mt.torso.apply_central_force(Vector2(0.0, 3250.0))
+		t_mt.torso.apply_torque(clampf(te * 185000.0 - t_mt.torso.angular_velocity * 34000.0, -280000.0, 280000.0))
+		for ml: RigidBody2D in [t_mt.front_leg, t_mt.back_leg]:
+			_drive_limb_angle(ml, tf_mt * 0.25, 58000.0, 13000.0, 82000.0)
 
 	# Real mat weight vector whenever a fighter holds top control (or active Pin)
 	var has_ctrl_top: bool = active and top_id != 0 and (current_pos == POS_GUARD or current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or pin_active)

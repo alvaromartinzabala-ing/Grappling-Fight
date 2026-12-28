@@ -203,6 +203,7 @@ var is_secondary_gripping: bool = false
 var secondary_grip_tension: float = 0.0
 var is_downed: bool = false
 var round_ended: bool = false
+var _winner_grounded: bool = false
 var is_winner: bool = false
 var ambient_idle: bool = false
 var _grip_joint: DampedSpringJoint2D
@@ -374,9 +375,20 @@ func _update_limb_z_indices() -> void:
 	_sync_sub_collision_mask()
 
 
+func _should_bypass_opponent_collision() -> bool:
+	if _throw_pass_timer > 0.0 or sub_locked_as_attacker or sub_locked_as_defender:
+		return true
+	if in_ground_exchange and ground_pos_label == "MONTADA":
+		return true
+	if round_ended and opponent != null and (_winner_grounded or opponent._winner_grounded):
+		if torso.global_position.distance_to(opponent.torso.global_position) < 95.0:
+			return true
+	return false
+
+
 func _configure_collision_layers() -> void:
 	var own_layer: int = 2 if judoka_id == 1 else 4
-	var mask: int = 1 if (_throw_pass_timer > 0.0 or sub_locked_as_attacker or sub_locked_as_defender) else (1 | (4 if judoka_id == 1 else 2))
+	var mask: int = 1 if _should_bypass_opponent_collision() else (1 | (4 if judoka_id == 1 else 2))
 	for body: RigidBody2D in _get_all_parts():
 		body.collision_layer = own_layer
 		body.collision_mask = mask
@@ -388,7 +400,7 @@ func _sync_sub_collision_mask() -> void:
 	if torso == null or torso.collision_layer == 0:
 		return
 	var opp_layer: int = 4 if judoka_id == 1 else 2
-	var desired_mask: int = 1 if (_throw_pass_timer > 0.0 or sub_locked_as_attacker or sub_locked_as_defender) else (1 | opp_layer)
+	var desired_mask: int = 1 if _should_bypass_opponent_collision() else (1 | opp_layer)
 	if torso.collision_mask != desired_mask:
 		_configure_collision_layers()
 
@@ -495,8 +507,10 @@ func prepare_for_removal() -> void:
 
 
 func set_round_ended(winner_id: int) -> void:
+	var was_on_mat: bool = in_ground_exchange or sub_locked_as_attacker or sub_locked_as_defender or torso.global_position.y > -65.0
 	round_ended = true
 	is_winner = judoka_id == winner_id
+	_winner_grounded = is_winner and was_on_mat
 	set_controls_enabled(false)
 	tsukuri_timer = 0.0
 	tsukuri_technique = ""
@@ -619,19 +633,29 @@ func is_facing_opponent(opp: Judoka) -> bool:
 	return dx * float(facing) >= 0.0
 
 
-func place_in_pose(world_center: Vector2, body_angle: float) -> void:
+func place_in_pose(world_center: Vector2, body_angle: float, leg_rel_angle: float = NAN) -> void:
 	var pivot: Vector2 = torso.global_position
 	var delta_rot: float = wrapf(body_angle - torso.rotation, -PI, PI)
 	var transforms: Array[Transform2D] = []
 	var max_bottom_y: float = -9999.0
-	for part: RigidBody2D in _get_all_parts():
-		var rel: Vector2 = (part.global_position - pivot).rotated(delta_rot)
-		var xf := Transform2D(part.global_rotation + delta_rot, world_center + rel)
+	var parts: Array[RigidBody2D] = _get_all_parts()
+	var torso_xf := Transform2D(body_angle, world_center)
+	var f: float = float(facing)
+	for part: RigidBody2D in parts:
+		var xf: Transform2D
+		if not is_nan(leg_rel_angle) and (part == front_leg or part == back_leg):
+			var hip_sign: float = f if part == _get_lead_leg() else -f
+			var hip_w: Vector2 = torso_xf * Vector2(hip_sign * HIP_X, 28.0)
+			var leg_rot: float = body_angle + leg_rel_angle
+			var leg_origin: Vector2 = hip_w - LIMB_HIP_LOCAL.rotated(leg_rot)
+			xf = Transform2D(leg_rot, leg_origin)
+		else:
+			var rel: Vector2 = (part.global_position - pivot).rotated(delta_rot)
+			xf = Transform2D(part.global_rotation + delta_rot, world_center + rel)
 		transforms.append(xf)
-		var pad: float = 15.0 if part == head else 20.0
+		var pad: float = 15.0 if part == head else ((20.0 + absf(cos(xf.get_rotation())) * 14.0) if (part == front_leg or part == back_leg) else 20.0)
 		max_bottom_y = maxf(max_bottom_y, xf.origin.y + pad)
 	var lift_y: float = minf(0.0, -2.0 - max_bottom_y)
-	var parts: Array[RigidBody2D] = _get_all_parts()
 	for i in range(parts.size()):
 		var part: RigidBody2D = parts[i]
 		var xf: Transform2D = transforms[i]
@@ -1680,7 +1704,7 @@ func _apply_ground_pd(delta: float) -> void:
 	var lead_leg: RigidBody2D = _get_lead_leg()
 	var trail_leg: RigidBody2D = _get_trail_leg()
 	var arm_target: float = -f * 1.15 if framing_active else (-f * 0.85 if sprawling_active else -f * 0.55)
-	var leg_target: float = -f * 0.72 if ground_role == "bottom" else (f * 0.45 if sprawling_active else -f * 0.25)
+	var leg_target: float = -f * 0.72 if ground_role == "bottom" else (f * 0.34 if sprawling_active else -f * 0.25)
 	_apply_relative_limb_pd(lead_arm, arm_target, KP_ARM * 0.75, KD_ARM, MAX_ARM_TORQUE * 0.75, 0.85)
 	_apply_relative_limb_pd(trail_arm, arm_target * 0.85, KP_ARM * 0.65, KD_ARM, MAX_ARM_TORQUE * 0.65, 0.75)
 	_apply_relative_limb_pd(lead_leg, leg_target, KP_LEG * 0.55, KD_LEG, MAX_LEG_TORQUE * 0.55, 0.75)
@@ -1696,7 +1720,7 @@ func _apply_balance_pd(delta: float) -> void:
 		ground_pos_label = ""
 		top_pressure_on_me = 0.0
 		standup_input = false
-		if not is_winner:
+		if not is_winner or _winner_grounded:
 			_apply_passive_repose_damping()
 			return
 	if stun_timer > 0.0:
@@ -1896,8 +1920,14 @@ func _apply_anatomical_limits() -> void:
 		# Stable wrt head inertia (~152) and dt=1/60: kd*dt/I = 0.35 < 0.5
 		_apply_soft_joint_limit(head, -0.18, 0.18, 26000.0 * maxf(0.75, tone_mult), 3200.0, 26000.0)
 
-	for leg: RigidBody2D in [front_leg, back_leg]:
-		_apply_soft_joint_limit(leg, -0.96, 0.96, KP_LEG * 0.38 * tone_mult, KD_LEG * 0.55, MAX_LEG_TORQUE * 0.65)
+	if in_ground_exchange and not round_ended and active_technique == "" and action_timer <= 0.0 and stun_timer <= 0.0:
+		var hip_lo: float = -1.35 if facing >= 0 else -0.38
+		var hip_hi: float = 0.38 if facing >= 0 else 1.35
+		for leg: RigidBody2D in [front_leg, back_leg]:
+			_apply_soft_joint_limit(leg, hip_lo, hip_hi, KP_LEG * 0.38 * tone_mult, KD_LEG * 0.55, MAX_LEG_TORQUE * 0.65)
+	else:
+		for leg: RigidBody2D in [front_leg, back_leg]:
+			_apply_soft_joint_limit(leg, -0.96, 0.96, KP_LEG * 0.38 * tone_mult, KD_LEG * 0.55, MAX_LEG_TORQUE * 0.65)
 	for arm: RigidBody2D in [front_arm, back_arm]:
 		_apply_soft_joint_limit(arm, -1.85, 1.85, KP_ARM * 0.48 * tone_mult, KD_ARM * 0.65, MAX_ARM_TORQUE * 0.75)
 
