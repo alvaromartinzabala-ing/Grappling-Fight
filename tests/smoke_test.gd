@@ -332,7 +332,7 @@ func _run_checks() -> void:
 	main.p1._set_throw_passthrough(0.45)
 	for _i in range(36):
 		await physics_frame
-	var in_z_straddle: bool = main.ground_judge.sub_active or (main.ground_judge.active and main.ground_judge.current_pos in [GroundJudge.POS_MOUNT, GroundJudge.POS_GUARD, GroundJudge.POS_BACK_CONTROL])
+	var in_z_straddle: bool = main.ground_judge.sub_active or (main.ground_judge.active and main.ground_judge.current_pos in [GroundJudge.POS_MOUNT, GroundJudge.POS_NORTH_SOUTH, GroundJudge.POS_GUARD, GroundJudge.POS_BACK_CONTROL])
 	var exp_m1: int = 1 if in_z_straddle else 5
 	var exp_m2: int = 1 if in_z_straddle else 3
 	var masks_restored: bool = true
@@ -1419,9 +1419,103 @@ func _run_checks() -> void:
 		mt_back_ext = maxf(mt_back_ext, maxf(ext_f, ext_b))
 	_assert(mt_back_ext <= 0.55, "Mount attacker hyperextended legs backward: %.3f rad" % mt_back_ext)
 	_assert(mt_jerr < MAX_JOINT_ERR_PX, "Mount joint drift exceeded limit: %.3f px" % mt_jerr)
+	_assert(main.p1.z_index > main.p2.z_index, "Mount z-order failed for P1 top (%d <= %d)" % [main.p1.z_index, main.p2.z_index])
 	main.ground_judge.current_pos = GroundJudge.POS_SCRAMBLE
 	await physics_frame
 	_assert(main.p1.torso.collision_mask == 5 and main.p2.torso.collision_mask == 3, "Exiting Mount did not restore collision masks (got %d/%d)" % [main.p1.torso.collision_mask, main.p2.torso.collision_mask])
+	_assert(main.p1.z_index == 0 and main.p2.z_index == 0, "Exiting Mount did not restore z_index (%d/%d)" % [main.p1.z_index, main.p2.z_index])
+
+	# Mount z-order check for P2 on top (P2 must draw strictly in front of P1)
+	main.start_match(false, 0, "grappling", "nogi", true)
+	await physics_frame
+	main.p2.facing = 1
+	main.p1.facing = -1
+	main.p1.place_in_pose(Vector2(0.0, -20.0), PI * 0.5)
+	main.p2.place_in_pose(Vector2(-4.0, -48.0), 0.55, -0.30)
+	main.ground_judge.active = true
+	main.ground_judge.current_pos = GroundJudge.POS_MOUNT
+	main.ground_judge.top_id = 2
+	main.ground_judge.bottom_id = 1
+	main.p1.in_ground_exchange = true
+	main.p2.in_ground_exchange = true
+	main.p1.ground_role = "bottom"
+	main.p2.ground_role = "top"
+	main.p1.ground_pos_label = "MONTADA"
+	main.p2.ground_pos_label = "MONTADA"
+	main.p1._update_limb_z_indices()
+	main.p2._update_limb_z_indices()
+	await physics_frame
+	_assert(main.p2.z_index > main.p1.z_index, "Mount z-order failed for P2 top (%d <= %d)" % [main.p2.z_index, main.p1.z_index])
+	main.ground_judge.active = false
+	main.ground_judge.current_pos = GroundJudge.POS_STANDING
+	await physics_frame
+	_assert(main.p1.z_index == 0 and main.p2.z_index == 0, "Exiting ground did not restore z_index (%d/%d)" % [main.p1.z_index, main.p2.z_index])
+
+	# North-South (Kami-shiho-gatame): low opposite chest-to-chest, mask restore, +3 pass in grappling, Pin +2 Near Fall in wrestling
+	main.start_match(false, 0, "grappling", "nogi", true)
+	await physics_frame
+	main.p2.facing = -1
+	main.p1.facing = -1
+	main.p2.place_in_pose(Vector2(0.0, -18.0), PI * 0.5, 0.0)
+	main.p1.place_in_pose(Vector2(48.0, -35.0), -1.35, -0.09)
+	main.ground_judge.active = true
+	main.ground_judge.current_pos = GroundJudge.POS_NORTH_SOUTH
+	main.ground_judge.top_id = 1
+	main.ground_judge.bottom_id = 2
+	main.p1.in_ground_exchange = true
+	main.p2.in_ground_exchange = true
+	main.p1.ground_role = "top"
+	main.p2.ground_role = "bottom"
+	main.p1.ground_pos_label = "NORTE-SUR"
+	main.p2.ground_pos_label = "NORTE-SUR"
+	main.p1._update_limb_z_indices()
+	main.p2._update_limb_z_indices()
+	var ns_jerr: float = 0.0
+	for _i in range(30):
+		await physics_frame
+		ns_jerr = maxf(ns_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+	var ns_raw: Dictionary = main.ground_judge.classify_raw(main.p1, main.p2)
+	var ns_bot_hd: float = signf(main.p2.head.global_position.x - main.p2.torso.global_position.x)
+	var ns_top_hd: float = signf(main.p1.head.global_position.x - main.p1.torso.global_position.x)
+	_assert(str(ns_raw["pos"]) == GroundJudge.POS_NORTH_SOUTH, "North-South raw classify failed: got %s" % str(ns_raw["pos"]))
+	_assert(main.p1.ground_pos_label == "NORTE-SUR" and ns_top_hd * ns_bot_hd < -0.5 and main.p1.torso.global_position.y > -54.0, "North-South geometry invalid (lbl=%s hd=%.0f/%.0f y1=%.1f)" % [main.p1.ground_pos_label, ns_top_hd, ns_bot_hd, main.p1.torso.global_position.y])
+	_assert(main.p1.z_index > main.p2.z_index, "North-South z-order failed (%d <= %d)" % [main.p1.z_index, main.p2.z_index])
+	_assert(ns_jerr < MAX_JOINT_ERR_PX, "North-South joint drift exceeded limit: %.3f px" % ns_jerr)
+	main.ground_judge.current_pos = GroundJudge.POS_SCRAMBLE
+	await physics_frame
+	_assert(main.p1.torso.collision_mask == 5 and main.p2.torso.collision_mask == 3 and main.p1.z_index == 0 and main.p2.z_index == 0, "Exiting North-South did not restore masks/z (%d/%d z=%d/%d)" % [main.p1.torso.collision_mask, main.p2.torso.collision_mask, main.p1.z_index, main.p2.z_index])
+
+	# Grappling pass scoring (+3) into North-South from Guard (anti-farming respected)
+	main.start_match(false, 0, "grappling", "nogi", true)
+	await physics_frame
+	main.ground_judge.active = true
+	main.ground_judge.current_pos = GroundJudge.POS_GUARD
+	main.ground_judge.top_id = 1
+	main.ground_judge.bottom_id = 2
+	main.ground_judge._exchange_was_controlled = true
+	main.ground_judge._highest_rank_scored = {1: 1, 2: 0}
+	main.ground_judge._consolidate_position(GroundJudge.POS_NORTH_SOUTH, 1)
+	_assert(main.p1_points == 3 and main.ground_judge.current_pos == GroundJudge.POS_NORTH_SOUTH, "North-South grappling pass did not award +3 (got %d)" % main.p1_points)
+	main.ground_judge._consolidate_position(GroundJudge.POS_SCRAMBLE, 1)
+	main.ground_judge._consolidate_position(GroundJudge.POS_NORTH_SOUTH, 1)
+	_assert(main.p1_points == 3, "North-South anti-farming failed (got %d)" % main.p1_points)
+
+	# Wrestling North-South Pin advance + Near Fall (+2)
+	main.start_match(false, 0, "wrestling", "nogi", true)
+	await physics_frame
+	main.p2.facing = -1
+	main.p1.facing = -1
+	main.p2.place_in_pose(Vector2(0.0, -18.0), PI * 0.5, 0.0)
+	main.p1.place_in_pose(Vector2(48.0, -35.0), -1.35, -0.09)
+	main.ground_judge.active = true
+	main.ground_judge.current_pos = GroundJudge.POS_SCRAMBLE
+	main.ground_judge.top_id = 1
+	main.ground_judge.bottom_id = 2
+	main.ground_judge._consolidate_position(GroundJudge.POS_NORTH_SOUTH, 1)
+	for _i in range(30):
+		await physics_frame
+	_assert(main.p1_points == 2, "Wrestling North-South Near Fall did not award +2 (got %d)" % main.p1_points)
+	_assert(main.ground_judge.pin_active and main.ground_judge.pin_timer > 0.25, "Wrestling North-South did not advance Pin (active=%s t=%.2f)" % [str(main.ground_judge.pin_active), main.ground_judge.pin_timer])
 
 	# Realistic Guard check: top kneels on hips/legs side (never over head), low base, no backward hip hyperextension
 	main.start_match(false, 0, "grappling", "nogi", true)
@@ -1505,8 +1599,8 @@ func _run_checks() -> void:
 	_assert(not is_surfing, "Anti-surf failed: P1 stayed standing upright atop downed P2 (dx=%.1f y=%.1f)" % [absf(main.p1.torso.global_position.x - main.p2.torso.global_position.x), main.p1.torso.global_position.y])
 
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()

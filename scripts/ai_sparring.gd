@@ -318,7 +318,7 @@ func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta:
 		gj.set_submission_input(self_id, 0.0, 0.0, false, false)
 		return
 	if practice_mode == "defensive":
-		var def_post: float = 0.90 if (gj.sub_active or (gj.pin_enabled and gj.pin_active) or gj.raw_pos == GroundJudge.POS_MOUNT or gj.raw_pos == GroundJudge.POS_GUARD) else 0.0
+		var def_post: float = 0.90 if (gj.sub_active or (gj.pin_enabled and gj.pin_active) or gj.raw_pos == GroundJudge.POS_MOUNT or gj.raw_pos == GroundJudge.POS_NORTH_SOUTH or gj.raw_pos == GroundJudge.POS_GUARD) else 0.0
 		self_j.set_input(0.0, def_post, false, false, false, false, false, false)
 		gj.set_submission_input(self_id, 0.0, def_post, false, false)
 		return
@@ -371,7 +371,7 @@ func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta:
 		var top_sub_prob: float = 0.03 if difficulty == 0 else (0.06 if difficulty == 1 else (0.10 if difficulty == 2 else 0.15))
 		if gj.ruleset_mode == "sub_only":
 			top_sub_prob *= 1.85
-		if gj.pin_enabled and (gj.current_pos == GroundJudge.POS_MOUNT or gj.pin_active):
+		if gj.pin_enabled and (gj.current_pos == GroundJudge.POS_MOUNT or gj.current_pos == GroundJudge.POS_NORTH_SOUTH or gj.pin_active):
 			posture_y = 0.90
 		elif gj.can_attempt_submission(self_id, opp if self_id == 2 else self_j, self_j if self_id == 2 else opp) and _ground_cd <= 0.0 and _rng.randf() < top_sub_prob:
 			sub_req = true

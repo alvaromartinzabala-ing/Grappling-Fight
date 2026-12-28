@@ -15,6 +15,7 @@ signal stalling_mate()
 const POS_STANDING: String = "standing"
 const POS_SCRAMBLE: String = "scramble"
 const POS_GUARD: String = "guard"
+const POS_NORTH_SOUTH: String = "north_south"
 const POS_MOUNT: String = "mount"
 const POS_BACK_CONTROL: String = "back_control"
 
@@ -96,6 +97,7 @@ static func get_position_label(pos_id: String) -> String:
 	match pos_id:
 		POS_SCRAMBLE: return "SCRAMBLE"
 		POS_GUARD: return "GUARDIA"
+		POS_NORTH_SOUTH: return "NORTE-SUR"
 		POS_MOUNT: return "MONTADA"
 		POS_BACK_CONTROL: return "ESPALDA"
 		_: return "DE PIE"
@@ -104,8 +106,9 @@ static func get_position_label(pos_id: String) -> String:
 static func get_position_rank(pos_id: String) -> int:
 	match pos_id:
 		POS_GUARD: return 1
-		POS_MOUNT: return 2
-		POS_BACK_CONTROL: return 3
+		POS_NORTH_SOUTH: return 2
+		POS_MOUNT: return 3
+		POS_BACK_CONTROL: return 4
 		_: return 0
 
 
@@ -130,6 +133,10 @@ static func select_submission(pos_id: String, attire: String, from_bottom: bool 
 		POS_BACK_CONTROL:
 			return SUB_COLLAR if is_gi else SUB_RNC
 		POS_MOUNT:
+			if is_gi and variant == 2:
+				return SUB_COLLAR
+			return SUB_ARM_TRIANGLE if variant == 1 else SUB_ARMBAR
+		POS_NORTH_SOUTH:
 			if is_gi and variant == 2:
 				return SUB_COLLAR
 			return SUB_ARM_TRIANGLE if variant == 1 else SUB_ARMBAR
@@ -260,7 +267,7 @@ func set_submission_input(pid: int, move_x: float, posture_y: float, squeeze_hel
 
 func _preview_variant_for_attacker(attacker: Judoka) -> int:
 	var variant: int = 0
-	if current_pos == POS_MOUNT:
+	if current_pos == POS_MOUNT or current_pos == POS_NORTH_SOUTH:
 		if attire_mode == "gi" and attacker.posture_input > 0.55:
 			variant = 2
 		elif attacker.move_input * float(attacker.facing) > 0.2:
@@ -284,7 +291,7 @@ func can_attempt_submission(pid: int, p1: Judoka, p2: Judoka) -> bool:
 		return false
 	var role_ok: bool = false
 	if pid == top_id:
-		role_ok = current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or current_pos == POS_GUARD or current_pos == POS_SCRAMBLE
+		role_ok = current_pos == POS_MOUNT or current_pos == POS_NORTH_SOUTH or current_pos == POS_BACK_CONTROL or current_pos == POS_GUARD or current_pos == POS_SCRAMBLE
 	elif pid == bottom_id and (current_pos == POS_GUARD or current_pos == POS_SCRAMBLE):
 		role_ok = true
 	else:
@@ -421,8 +428,15 @@ func classify_raw(p1: Judoka, p2: Judoka) -> Dictionary:
 		var bot_head_dir: float = signf(bot_j.head.global_position.x - bot_j.torso.global_position.x)
 		if absf(bot_head_dir) < 0.1:
 			bot_head_dir = -float(bot_j.facing)
-		var top_on_head_side: bool = (top_j.torso.global_position.x - bot_j.torso.global_position.x) * bot_head_dir > 24.0
-		if dist_x <= 58.0 and (top_h - bot_h) >= 14.0:
+		var top_head_dir: float = signf(top_j.head.global_position.x - top_j.torso.global_position.x)
+		if absf(top_head_dir) < 0.1:
+			top_head_dir = float(top_j.facing)
+		var top_dx_rel: float = (top_j.torso.global_position.x - bot_j.torso.global_position.x) * bot_head_dir
+		var top_on_head_side: bool = top_dx_rel > 24.0
+		var opposite_head_hip: bool = (top_head_dir * bot_head_dir) < -0.5
+		if opposite_head_hip and top_dx_rel >= 12.0 and dist_x <= 92.0 and (top_h - bot_h) >= 4.0 and top_h <= 56.0:
+			pos_res = POS_NORTH_SOUTH
+		elif dist_x <= 58.0 and (top_h - bot_h) >= 14.0:
 			pos_res = POS_MOUNT
 		elif dist_x <= 120.0 and not top_on_head_side:
 			pos_res = POS_GUARD
@@ -557,6 +571,9 @@ func _consolidate_position(new_pos: String, new_top: int) -> void:
 			else:
 				pts = PTS_MOUNT
 				reason = "Montada"
+		elif new_pos == POS_NORTH_SOUTH:
+			pts = PTS_GUARD_PASS
+			reason = "Pase de Guardia"
 		elif new_pos == POS_BACK_CONTROL:
 			pts = PTS_BACK
 			reason = "Toma de Espalda"
@@ -934,6 +951,28 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 			t_g.torso.apply_torque(clampf(te_gd * 205000.0 - t_g.torso.angular_velocity * 38000.0, -295000.0, 295000.0))
 			for tl_gd: RigidBody2D in [t_g.front_leg, t_g.back_leg]:
 				_drive_limb_angle(tl_gd, tf_gd * 1.30, 64000.0, 13500.0, 88000.0)
+		elif current_pos == POS_NORTH_SOUTH:
+			# Opposite chest-to-chest Kami-shiho-gatame: top low on upper chest/head, legs sprawled back
+			var bf_ns: float = float(b_g.facing)
+			var bot_head_dir_ns: float = -bf_ns
+			var tf_ns: float = bf_ns
+			t_g.facing = int(tf_ns)
+			var b_flat_ns: float = -bf_ns * PI * 0.5
+			var be_ns: float = wrapf(b_flat_ns - b_g.torso.rotation, -PI, PI)
+			b_g.torso.apply_torque(clampf(be_ns * 230000.0 - b_g.torso.angular_velocity * 42000.0, -325000.0, 325000.0))
+			var b_fy_ns: float = clampf((-18.0 - b_g.torso.global_position.y) * 320.0 - b_g.torso.linear_velocity.y * 105.0, -1400.0, 11200.0)
+			b_g.torso.apply_central_force(Vector2(-b_g.torso.linear_velocity.x * 200.0, b_fy_ns))
+			for bl_ns: RigidBody2D in [b_g.front_leg, b_g.back_leg]:
+				_drive_limb_angle(bl_ns, -bf_ns * 1.48, 62000.0, 13000.0, 86000.0)
+			var ns_x: float = b_g.torso.global_position.x + bot_head_dir_ns * 48.0
+			var t_fx_ns: float = clampf((ns_x - t_g.torso.global_position.x) * 310.0 - t_g.torso.linear_velocity.x * 125.0, -7200.0, 7200.0)
+			var t_fy_ns: float = clampf(-17000.0 + (-35.0 - t_g.torso.global_position.y) * 420.0 - t_g.torso.linear_velocity.y * 140.0, -23000.0, 2000.0)
+			t_g.torso.apply_central_force(Vector2(t_fx_ns, t_fy_ns))
+			var t_goal_ns: float = tf_ns * 1.35
+			var te_ns: float = wrapf(t_goal_ns - t_g.torso.rotation, -PI, PI)
+			t_g.torso.apply_torque(clampf(te_ns * 215000.0 - t_g.torso.angular_velocity * 40000.0, -310000.0, 310000.0))
+			for tl_ns: RigidBody2D in [t_g.front_leg, t_g.back_leg]:
+				_drive_limb_angle(tl_ns, tf_ns * 1.44, 66000.0, 13800.0, 90000.0)
 		elif current_pos == POS_BACK_CONTROL:
 			# Both facing same direction, chest-to-back seated low on mat with low hooks around waist
 			var tf_bc: float = float(t_g.facing)
@@ -954,7 +993,7 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 				_drive_limb_angle(bl_bc, -tf_bc * 1.42, 68000.0, 13800.0, 90000.0)
 
 	# Real mat weight vector whenever a fighter holds top control (or active Pin)
-	var has_ctrl_top: bool = active and top_id != 0 and (current_pos == POS_GUARD or current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or pin_active)
+	var has_ctrl_top: bool = active and top_id != 0 and (current_pos == POS_GUARD or current_pos == POS_NORTH_SOUTH or current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or pin_active)
 	if has_ctrl_top:
 		var top_j: Judoka = p1 if top_id == 1 else p2
 		var bot_j: Judoka = p2 if top_id == 1 else p1
