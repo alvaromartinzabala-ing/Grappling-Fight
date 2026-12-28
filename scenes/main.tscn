@@ -6,6 +6,7 @@
 [ext_resource type="FontFile" path="res://assets/fonts/DejaVuSansCondensed-Bold.ttf" id="4_bold"]
 [ext_resource type="Script" path="res://scripts/dojo_music.gd" id="5_music"]
 [ext_resource type="Script" path="res://scripts/technique_preview_2d.gd" id="6_techprev"]
+[ext_resource type="Texture2D" path="res://assets/icon.png" id="7_icon"]
 
 [sub_resource type="PhysicsMaterial" id="PM_tatami"]
 friction = 0.95
@@ -22,53 +23,49 @@ size = Vector2(2000, 80)
 size = Vector2(60, 900)
 
 [sub_resource type="StyleBoxFlat" id="SB_hud_panel"]
-bg_color = Color(0.102, 0.078, 0.063, 0.80)
+bg_color = Color(0.067, 0.082, 0.114, 0.86)
 border_width_left = 1
-border_width_top = 1
+border_width_top = 2
 border_width_right = 1
 border_width_bottom = 2
-border_color = Color(0.851, 0.663, 0.306, 0.72)
-corner_radius_top_left = 5
-corner_radius_top_right = 5
-corner_radius_bottom_right = 5
-corner_radius_bottom_left = 5
+border_color = Color(0.898, 0.722, 0.341, 0.76)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 content_margin_left = 12.0
 content_margin_top = 7.0
 content_margin_right = 12.0
 content_margin_bottom = 7.0
 
 [sub_resource type="StyleBoxFlat" id="SB_hud_center"]
-bg_color = Color(0.12, 0.09, 0.07, 0.88)
+bg_color = Color(0.055, 0.067, 0.094, 0.92)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 3
-border_color = Color(0.659, 0.196, 0.157, 0.95)
-corner_radius_top_left = 5
-corner_radius_top_right = 5
-corner_radius_bottom_right = 5
-corner_radius_bottom_left = 5
+border_color = Color(0.839, 0.227, 0.196, 0.95)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 content_margin_left = 14.0
 content_margin_top = 5.0
 content_margin_right = 14.0
 content_margin_bottom = 5.0
 
 [sub_resource type="StyleBoxFlat" id="SB_title_rail"]
-bg_color = Color(0.102, 0.078, 0.063, 0.88)
-border_width_right = 3
-border_color = Color(0.851, 0.663, 0.306, 0.88)
-content_margin_left = 40.0
-content_margin_top = 38.0
-content_margin_right = 36.0
-content_margin_bottom = 28.0
+bg_color = Color(0, 0, 0, 0)
+content_margin_left = 36.0
+content_margin_top = 30.0
+content_margin_right = 54.0
+content_margin_bottom = 22.0
 
 [sub_resource type="StyleBoxFlat" id="SB_setup_panel"]
-bg_color = Color(0.102, 0.078, 0.063, 0.90)
-border_width_right = 2
-border_color = Color(0.851, 0.663, 0.306, 0.85)
+bg_color = Color(0, 0, 0, 0)
 content_margin_left = 28.0
 content_margin_top = 22.0
-content_margin_right = 26.0
+content_margin_right = 34.0
 content_margin_bottom = 20.0
 
 [node name="Main" type="Node2D"]
@@ -484,30 +481,55 @@ theme_override_styles/panel = SubResource("SB_title_rail")
 
 [node name="VBox" type="VBoxContainer" parent="HUD/TitleScreen/LeftRail"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 9
 
 [node name="SpacerTop" type="Control" parent="HUD/TitleScreen/LeftRail/VBox"]
 layout_mode = 2
 size_flags_vertical = 3
-size_flags_stretch_ratio = 0.35
+size_flags_stretch_ratio = 0.25
 
-[node name="TitleLabel" type="Label" parent="HUD/TitleScreen/LeftRail/VBox"]
+[node name="BrandHeader" type="HBoxContainer" parent="HUD/TitleScreen/LeftRail/VBox"]
 layout_mode = 2
-text = "GRAPPLING
-FIGHT"
+theme_override_constants/separation = 14
+
+[node name="Emblem" type="TextureRect" parent="HUD/TitleScreen/LeftRail/VBox/BrandHeader"]
+layout_mode = 2
+custom_minimum_size = Vector2(68, 68)
+size_flags_vertical = 4
+texture = ExtResource("7_icon")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="BrandTitles" type="VBoxContainer" parent="HUD/TitleScreen/LeftRail/VBox/BrandHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+alignment = 1
+theme_override_constants/separation = 2
+
+[node name="TitleLabel" type="Label" parent="HUD/TitleScreen/LeftRail/VBox/BrandHeader/BrandTitles"]
+layout_mode = 2
+text = "GRAPPLING"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 50
-theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)
-theme_override_colors/font_outline_color = Color(0.07, 0.055, 0.043, 1)
-theme_override_constants/outline_size = 6
-theme_override_constants/line_spacing = -4
+theme_override_font_sizes/font_size = 44
+theme_override_colors/font_color = Color(0.949, 0.937, 0.906, 1)
+theme_override_colors/font_outline_color = Color(0.03, 0.04, 0.06, 1)
+theme_override_constants/outline_size = 5
+
+[node name="TitleLabel2" type="Label" parent="HUD/TitleScreen/LeftRail/VBox/BrandHeader/BrandTitles"]
+layout_mode = 2
+text = "FIGHT"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 44
+theme_override_colors/font_color = Color(0.898, 0.722, 0.341, 1)
+theme_override_colors/font_outline_color = Color(0.03, 0.04, 0.06, 1)
+theme_override_constants/outline_size = 5
 
 [node name="SubtitleLabel" type="Label" parent="HUD/TitleScreen/LeftRail/VBox"]
 layout_mode = 2
-text = "COMBATE TÁCTICO 2D"
+text = "CIRCUITO TÁCTICO 2D  ·  GI & NO-GI"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 17
-theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.839, 0.227, 0.196, 1)
 
 [node name="BetaRow" type="HBoxContainer" parent="HUD/TitleScreen/LeftRail/VBox"]
 layout_mode = 2
@@ -521,16 +543,16 @@ theme_override_styles/panel = SubResource("SB_hud_panel")
 layout_mode = 2
 text = "BETA"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 13
-theme_override_colors/font_color = Color(0.95, 0.78, 0.42, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.969, 0.831, 0.478, 1)
 
 [node name="VersionLabel" type="Label" parent="HUD/TitleScreen/LeftRail/VBox/BetaRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 vertical_alignment = 1
-text = "v0.1.0-Beta · Desarrollo activo"
-theme_override_font_sizes/font_size = 14
-theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 0.92)
+text = "v0.2.0-Beta · Desarrollo activo"
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.604, 0.639, 0.71, 0.96)
 
 [node name="Divider" type="HSeparator" parent="HUD/TitleScreen/LeftRail/VBox"]
 layout_mode = 2
@@ -541,9 +563,9 @@ theme_override_constants/separation = 6
 
 [node name="PlayBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 54)
 text = "JUGAR"
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 22
 
 [node name="CareerBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
 layout_mode = 2
@@ -552,6 +574,7 @@ disabled = true
 focus_mode = 0
 tooltip_text = "Próximamente"
 text = "🔒 MODO CARRERA"
+alignment = 0
 theme_override_font_sizes/font_size = 15
 
 [node name="SoonBadge" type="Label" parent="HUD/TitleScreen/LeftRail/VBox/Buttons/CareerBtn"]
@@ -616,10 +639,10 @@ theme_override_constants/separation = 6
 layout_mode = 2
 size_flags_horizontal = 3
 vertical_alignment = 1
-text = "Zstudio"
+text = "ZSTUDIO"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 14
-theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 0.85)
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.898, 0.722, 0.341, 0.88)
 
 [node name="UpdateBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/FooterRow"]
 layout_mode = 2
@@ -652,17 +675,17 @@ layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -352.0
+offset_left = -356.0
 offset_top = 20.0
 offset_right = -24.0
-offset_bottom = 174.0
+offset_bottom = 176.0
 grow_horizontal = 0
 theme_override_styles/panel = SubResource("SB_hud_panel")
 
 [node name="VBox" type="VBoxContainer" parent="HUD/TitleScreen/RecordsCard"]
 layout_mode = 2
 mouse_filter = 2
-theme_override_constants/separation = 4
+theme_override_constants/separation = 5
 
 [node name="HeaderRow" type="HBoxContainer" parent="HUD/TitleScreen/RecordsCard/VBox"]
 layout_mode = 2
@@ -674,8 +697,8 @@ size_flags_horizontal = 3
 mouse_filter = 2
 text = "RÉCORDS LOCALES"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 15
-theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.898, 0.722, 0.341, 1)
 
 [node name="RecordsBeltLabel" type="Label" parent="HUD/TitleScreen/RecordsCard/VBox/HeaderRow"]
 layout_mode = 2
@@ -683,7 +706,7 @@ mouse_filter = 2
 text = "● Blanco"
 theme_override_fonts/font = ExtResource("4_bold")
 theme_override_font_sizes/font_size = 13
-theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.95)
+theme_override_colors/font_color = Color(0.949, 0.937, 0.906, 0.96)
 
 [node name="RecordsStatsLabel" type="Label" parent="HUD/TitleScreen/RecordsCard/VBox"]
 layout_mode = 2
@@ -691,9 +714,10 @@ mouse_filter = 2
 text = "Victorias: 0  ·  Racha máx.: 0
 Ippon: 0  ·  Sum.: 0  ·  Pin: 0
 IA máx.: —  ·  Logros: 0/8"
-theme_override_font_sizes/font_size = 14
-theme_override_constants/line_spacing = 3
-theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.94)
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 15
+theme_override_constants/line_spacing = 4
+theme_override_colors/font_color = Color(0.949, 0.937, 0.906, 0.96)
 
 [node name="RecordsHint" type="Label" parent="HUD/TitleScreen/RecordsCard/VBox"]
 layout_mode = 2
@@ -702,7 +726,7 @@ mouse_filter = 2
 text = "Ver detalle ▸"
 theme_override_fonts/font = ExtResource("4_bold")
 theme_override_font_sizes/font_size = 12
-theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 0.88)
+theme_override_colors/font_color = Color(0.898, 0.722, 0.341, 0.92)
 
 [node name="RecordsOpenBtn" type="Button" parent="HUD/TitleScreen/RecordsCard"]
 layout_mode = 2
@@ -716,12 +740,12 @@ layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -126.0
-offset_top = 182.0
+offset_left = -132.0
+offset_top = 186.0
 offset_right = -24.0
-offset_bottom = 216.0
+offset_bottom = 220.0
 grow_horizontal = 0
-custom_minimum_size = Vector2(96, 32)
+custom_minimum_size = Vector2(104, 34)
 text = "? Guía"
 theme_override_font_sizes/font_size = 14
 
@@ -771,28 +795,28 @@ theme_override_constants/v_separation = 8
 [node name="RuleJudo" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeGrid"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(280, 74)
+custom_minimum_size = Vector2(280, 82)
 clip_contents = true
 text = ""
 
 [node name="RuleSubOnly" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeGrid"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(280, 74)
+custom_minimum_size = Vector2(280, 82)
 clip_contents = true
 text = ""
 
 [node name="RuleGrappling" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeGrid"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(280, 74)
+custom_minimum_size = Vector2(280, 82)
 clip_contents = true
 text = ""
 
 [node name="RuleWrestling" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeGrid"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(280, 74)
+custom_minimum_size = Vector2(280, 82)
 clip_contents = true
 text = ""
 

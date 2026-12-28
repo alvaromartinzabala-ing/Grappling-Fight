@@ -74,6 +74,8 @@ const BELT_NAMES: Array[String] = ["CINTURÓN BLANCO", "CINTURÓN AZUL", "CINTUR
 const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4EB8"), Color("1D1B18")]
 
 @onready var title_screen: Control = $HUD/TitleScreen
+@onready var left_rail: PanelContainer = $HUD/TitleScreen/LeftRail
+@onready var records_card: PanelContainer = $HUD/TitleScreen/RecordsCard
 @onready var btn_play: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/PlayBtn
 @onready var btn_career: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/CareerBtn
 @onready var btn_practice: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/PracticeBtn
@@ -341,6 +343,13 @@ var _vs_remaining: float = 0.0
 var _vs_grace: float = 0.0
 var _screen_tween: Tween
 var _screen_tween_target: Control
+var _btn_tweens: Dictionary = {}
+var _title_stagger_tweens: Array[Tween] = []
+var menu_fx_overlay: MenuFxOverlay
+var _title_chrome_bg: Control
+var _setup_chrome_bg: Control
+var _wardrobe_chrome_bg: Control
+var _capture_pilar5_menu: bool = false
 var _syncing_options: bool = false
 var _ambient_time: float = 0.0
 var _last_dock_sig: String = ""
@@ -471,6 +480,7 @@ func _ready() -> void:
 	_rebuild_achievements_grid()
 	_refresh_records_card()
 	_wire_ui()
+	_setup_sport_menu_chrome()
 	_wire_focus_neighbors()
 	backdrop.draw.connect(_draw_dojo)
 	grip_overlay.draw.connect(_draw_overlay)
@@ -488,7 +498,16 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar5" in uargs:
+	if "--capture-pilar5-menu" in uargs:
+		_capture_pilar5_menu = true
+		_capture_dir = "/tmp/gf_pilar5_menu"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+		progression.persistence_enabled = false
+		title_screen.modulate.a = 1.0
+	elif "--capture-pilar5" in uargs:
 		_capture_pilar5 = true
 		_capture_dir = "/tmp/gf_pilar5"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -593,6 +612,8 @@ func request_quit() -> void:
 		dojo_music.shutdown()
 	if update_manager != null and is_instance_valid(update_manager):
 		update_manager.shutdown()
+	if menu_fx_overlay != null and is_instance_valid(menu_fx_overlay):
+		menu_fx_overlay.shutdown()
 
 
 func _build_focus_hud() -> void:
@@ -679,6 +700,10 @@ func _exit_tree() -> void:
 	if _toast_tween != null and _toast_tween.is_valid():
 		_toast_tween.kill()
 	_toast_tween = null
+	_kill_title_stagger()
+	_kill_all_button_tweens()
+	if menu_fx_overlay != null and is_instance_valid(menu_fx_overlay):
+		menu_fx_overlay.shutdown()
 	var tree: SceneTree = get_tree()
 	if tree != null:
 		tree.paused = false
@@ -694,6 +719,8 @@ func _exit_tree() -> void:
 		dojo_music.shutdown()
 	if update_manager != null and is_instance_valid(update_manager):
 		update_manager.shutdown()
+	if menu_fx_overlay != null and is_instance_valid(menu_fx_overlay):
+		menu_fx_overlay.shutdown()
 
 
 func _init_ambient_motes() -> void:
@@ -859,52 +886,191 @@ func _rebuild_pause_tech_list() -> void:
 		pause_tech_list.add_child(hb)
 
 
+func _kill_title_stagger() -> void:
+	for tw: Tween in _title_stagger_tweens:
+		if tw != null and tw.is_valid():
+			tw.kill()
+	_title_stagger_tweens.clear()
+	if title_screen != null and is_instance_valid(title_screen):
+		for ctrl: Control in _get_title_stagger_items():
+			ctrl.modulate.a = 1.0
+			ctrl.position.x = 0.0
+
+
+func _kill_all_button_tweens() -> void:
+	for key: Variant in _btn_tweens.keys():
+		var tw: Tween = _btn_tweens[key] as Tween
+		if tw != null and tw.is_valid():
+			tw.kill()
+	_btn_tweens.clear()
+
+
+func _get_title_stagger_items() -> Array[Control]:
+	return [btn_play, btn_career, btn_practice, btn_title_wardrobe, btn_title_ach, btn_title_options, btn_quit]
+
+
+func _play_title_stagger() -> void:
+	_kill_title_stagger()
+	if DisplayServer.get_name() == "headless":
+		return
+	var items: Array[Control] = _get_title_stagger_items()
+	for i in range(items.size()):
+		var item: Control = items[i]
+		item.modulate.a = 0.0
+		item.position.x = -22.0
+		var tw: Tween = item.create_tween()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw.set_trans(Tween.TRANS_CUBIC)
+		tw.set_ease(Tween.EASE_OUT)
+		tw.tween_interval(float(i) * 0.036)
+		tw.set_parallel(true)
+		tw.tween_property(item, "modulate:a", 1.0, 0.17)
+		tw.tween_property(item, "position:x", 0.0, 0.21)
+		_title_stagger_tweens.append(tw)
+
+
+func _setup_sport_menu_chrome() -> void:
+	var hud: CanvasLayer = $HUD as CanvasLayer
+	if hud == null:
+		return
+	var sport_theme: Theme = UiThemeBuilder.build_dojo_theme()
+	for root_ctrl: Control in [title_screen, setup_screen, wardrobe_screen, options_screen, pause_overlay, over_overlay, guide_overlay, achievements_overlay, records_overlay, practice_overlay]:
+		if root_ctrl != null:
+			root_ctrl.theme = sport_theme
+
+	if _title_chrome_bg == null:
+		_title_chrome_bg = Control.new()
+		_title_chrome_bg.name = "TitleChromeBg"
+		_title_chrome_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_title_chrome_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_title_chrome_bg.draw.connect(func() -> void:
+			MenuFxOverlay.draw_title_rail_chrome(_title_chrome_bg, left_rail.size)
+		)
+		title_screen.add_child(_title_chrome_bg)
+		title_screen.move_child(_title_chrome_bg, 0)
+		left_rail.resized.connect(func() -> void: _title_chrome_bg.queue_redraw())
+
+	var setup_panel := setup_screen.get_node_or_null("Panel") as Control
+	if setup_panel != null and _setup_chrome_bg == null:
+		_setup_chrome_bg = Control.new()
+		_setup_chrome_bg.name = "SetupChromeBg"
+		_setup_chrome_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_setup_chrome_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_setup_chrome_bg.draw.connect(func() -> void:
+			MenuFxOverlay.draw_side_panel_chrome(_setup_chrome_bg, setup_panel.size)
+		)
+		setup_screen.add_child(_setup_chrome_bg)
+		setup_screen.move_child(_setup_chrome_bg, 0)
+		setup_panel.resized.connect(func() -> void: _setup_chrome_bg.queue_redraw())
+
+	var ward_panel := wardrobe_screen.get_node_or_null("Panel") as Control
+	if ward_panel != null and _wardrobe_chrome_bg == null:
+		_wardrobe_chrome_bg = Control.new()
+		_wardrobe_chrome_bg.name = "WardrobeChromeBg"
+		_wardrobe_chrome_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_wardrobe_chrome_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_wardrobe_chrome_bg.draw.connect(func() -> void:
+			MenuFxOverlay.draw_side_panel_chrome(_wardrobe_chrome_bg, ward_panel.size)
+		)
+		wardrobe_screen.add_child(_wardrobe_chrome_bg)
+		wardrobe_screen.move_child(_wardrobe_chrome_bg, 0)
+		ward_panel.resized.connect(func() -> void: _wardrobe_chrome_bg.queue_redraw())
+
+	if menu_fx_overlay == null:
+		menu_fx_overlay = MenuFxOverlay.new()
+		menu_fx_overlay.name = "MenuFxOverlay"
+		hud.add_child(menu_fx_overlay)
+
+
 func _fade_in_screen(ctrl: Control) -> void:
 	if _screen_tween != null and _screen_tween.is_valid():
 		_screen_tween.kill()
 		if _screen_tween_target != null and is_instance_valid(_screen_tween_target):
 			_screen_tween_target.modulate.a = 1.0
+			_screen_tween_target.position.y = 0.0
 	_screen_tween_target = ctrl
 	ctrl.modulate.a = 0.0
+	var use_lift: bool = ctrl != title_screen
+	if use_lift:
+		ctrl.position.y = 14.0
 	ctrl.visible = true
 	_screen_tween = create_tween()
 	_screen_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	_screen_tween.set_trans(Tween.TRANS_CUBIC)
 	_screen_tween.set_ease(Tween.EASE_OUT)
-	_screen_tween.tween_property(ctrl, "modulate:a", 1.0, 0.18)
+	_screen_tween.set_parallel(true)
+	_screen_tween.tween_property(ctrl, "modulate:a", 1.0, 0.16)
+	if use_lift:
+		_screen_tween.tween_property(ctrl, "position:y", 0.0, 0.18)
 
 
-func _pulse_button(btn: Button, target_scale: float) -> void:
-	if btn.size.x < 1.0 or btn.size.y < 1.0:
-		return
-	btn.pivot_offset = btn.size * 0.5
+func _animate_button_hover(btn: Button, active: bool, slide_px: float, target_scale: float) -> void:
+	var bid: int = btn.get_instance_id()
+	if _btn_tweens.has(bid):
+		var prev: Tween = _btn_tweens[bid] as Tween
+		if prev != null and prev.is_valid():
+			prev.kill()
+	if btn.size.x >= 1.0 and btn.size.y >= 1.0:
+		btn.pivot_offset = btn.size * 0.5
 	var clamped_scale: float = minf(target_scale, 1.015) if target_scale > 1.0 else target_scale
+	var tw: Tween = btn.create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.set_trans(Tween.TRANS_BACK if active else Tween.TRANS_CUBIC)
+	tw.set_ease(Tween.EASE_OUT)
+	tw.set_parallel(true)
+	tw.tween_property(btn, "scale", Vector2(clamped_scale, clamped_scale), 0.14 if active else 0.11)
+	if slide_px > 0.0:
+		tw.tween_property(btn, "position:x", slide_px if active else 0.0, 0.14 if active else 0.11)
+	_btn_tweens[bid] = tw
+
+
+func _animate_button_click(btn: Button, accent: Color) -> void:
+	if btn.size.x >= 1.0 and btn.size.y >= 1.0:
+		btn.pivot_offset = btn.size * 0.5
+	var bid: int = btn.get_instance_id()
+	if _btn_tweens.has(bid):
+		var prev: Tween = _btn_tweens[bid] as Tween
+		if prev != null and prev.is_valid():
+			prev.kill()
 	var tw: Tween = btn.create_tween()
 	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tw.set_trans(Tween.TRANS_CUBIC)
 	tw.set_ease(Tween.EASE_OUT)
-	tw.tween_property(btn, "scale", Vector2(clamped_scale, clamped_scale), 0.12)
+	tw.tween_property(btn, "scale", Vector2(0.965, 0.965), 0.055)
+	tw.tween_property(btn, "scale", Vector2(1.012, 1.012), 0.095)
+	_btn_tweens[bid] = tw
+	if menu_fx_overlay != null and is_instance_valid(menu_fx_overlay):
+		menu_fx_overlay.trigger_click_fx(btn, accent)
 
 
-func _wire_button_fx(btn: Button, kind: String = "confirm") -> void:
+func _pulse_button(btn: Button, target_scale: float) -> void:
+	_animate_button_hover(btn, target_scale > 1.0, 0.0, target_scale)
+
+
+func _wire_button_fx(btn: Button, kind: String = "confirm", context_tag: String = "", slide_px: float = 0.0, accent: Color = UiThemeBuilder.GOLD_BRIGHT) -> void:
 	btn.resized.connect(func() -> void:
 		btn.pivot_offset = btn.size * 0.5
 	)
 	btn.mouse_entered.connect(func() -> void:
 		sound_fx.play_ui_hover()
-		_pulse_button(btn, 1.03)
+		_animate_button_hover(btn, true, slide_px, 1.015)
+		if menu_fx_overlay != null and is_instance_valid(menu_fx_overlay):
+			menu_fx_overlay.trigger_hover_fx(btn, context_tag, accent)
 	)
 	btn.focus_entered.connect(func() -> void:
 		sound_fx.play_ui_hover()
-		_pulse_button(btn, 1.03)
+		_animate_button_hover(btn, true, slide_px, 1.015)
+		if menu_fx_overlay != null and is_instance_valid(menu_fx_overlay):
+			menu_fx_overlay.trigger_hover_fx(btn, context_tag, accent)
 	)
 	btn.mouse_exited.connect(func() -> void:
-		_pulse_button(btn, 1.0)
+		_animate_button_hover(btn, false, slide_px, 1.0)
 	)
 	btn.focus_exited.connect(func() -> void:
-		_pulse_button(btn, 1.0)
+		_animate_button_hover(btn, false, slide_px, 1.0)
 	)
 	btn.pressed.connect(func() -> void:
+		_animate_button_click(btn, UiThemeBuilder.CRIMSON_HOVER if kind == "back" else accent)
 		if kind == "back":
 			sound_fx.play_ui_back()
 		else:
@@ -982,9 +1148,19 @@ func _wire_ui() -> void:
 	UiThemeBuilder.apply_primary_button(btn_start_free)
 	UiThemeBuilder.apply_primary_button(btn_tut_go_combat)
 
-	for b: Button in [btn_play, btn_practice, btn_title_wardrobe, btn_title_ach, btn_title_options, btn_records_open, btn_prev_gi, btn_prev_nogi, btn_prev_singlet, btn_belt_auto, btn_belt_white, btn_belt_blue, btn_belt_purple, btn_belt_black, btn_ward_cos_ivory, btn_ward_cos_charcoal, btn_ward_cos_crimson, btn_ward_cos_gold, btn_ward_theme_trad, btn_ward_theme_tourn, btn_ward_theme_night, guide_tab_controls, guide_tab_throws, guide_tab_ground, guide_tab_subs, btn_rule_judo, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_cos_ivory, btn_cos_charcoal, btn_cos_crimson, btn_cos_gold, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3, btn_start, tab_video_btn, tab_audio_btn, tab_controls_btn, btn_res_1280, btn_res_1600, btn_res_1920, btn_fps_30, btn_fps_60, btn_fps_120, btn_fps_0, btn_part_0, btn_part_1, btn_part_2, btn_part_3, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
+	for nav_btn: Button in [btn_practice, btn_title_wardrobe, btn_title_ach, btn_title_options, btn_quit]:
+		UiThemeBuilder.apply_nav_button(nav_btn)
+
+	_wire_button_fx(btn_play, "confirm", "COMBATE OFICIAL · 4 MODOS", 10.0, UiThemeBuilder.GOLD_BRIGHT)
+	_wire_button_fx(btn_practice, "confirm", "DOJO DE ENTRENAMIENTO · 6 LECCIONES", 10.0, UiThemeBuilder.GOLD_BRIGHT)
+	_wire_button_fx(btn_title_wardrobe, "confirm", "CINTURÓN, INDUMENTARIA Y TATAMI", 10.0, Color("6EA8FF"))
+	_wire_button_fx(btn_title_ach, "confirm", "HAZAÑAS Y PROGRESO", 10.0, UiThemeBuilder.GOLD_BRIGHT)
+	_wire_button_fx(btn_title_options, "confirm", "VIDEO, AUDIO Y CONTROLES", 10.0, Color("A4AFC2"))
+	_wire_button_fx(btn_quit, "back", "SALIR DEL DOJO", 10.0, UiThemeBuilder.CRIMSON_HOVER)
+
+	for b: Button in [btn_records_open, btn_title_guide, btn_prev_gi, btn_prev_nogi, btn_prev_singlet, btn_belt_auto, btn_belt_white, btn_belt_blue, btn_belt_purple, btn_belt_black, btn_ward_cos_ivory, btn_ward_cos_charcoal, btn_ward_cos_crimson, btn_ward_cos_gold, btn_ward_theme_trad, btn_ward_theme_tourn, btn_ward_theme_night, guide_tab_controls, guide_tab_throws, guide_tab_ground, guide_tab_subs, btn_rule_judo, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_cos_ivory, btn_cos_charcoal, btn_cos_crimson, btn_cos_gold, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3, btn_start, tab_video_btn, tab_audio_btn, tab_controls_btn, btn_res_1280, btn_res_1600, btn_res_1920, btn_fps_30, btn_fps_60, btn_fps_120, btn_fps_0, btn_part_0, btn_part_1, btn_part_2, btn_part_3, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
 		_wire_button_fx(b, "confirm")
-	for b: Button in [btn_quit, btn_setup_back, btn_ward_back, btn_rec_close, btn_rec_reset, btn_opt_reset, btn_opt_back, btn_reset_binds, btn_ach_close, btn_menu, btn_over_menu, btn_close_guide, btn_practice_back, btn_tut_exit]:
+	for b: Button in [btn_setup_back, btn_ward_back, btn_rec_close, btn_rec_reset, btn_opt_reset, btn_opt_back, btn_reset_binds, btn_ach_close, btn_menu, btn_over_menu, btn_close_guide, btn_practice_back, btn_tut_exit]:
 		_wire_button_fx(b, "back")
 
 	btn_start_tutorial.pressed.connect(start_tutorial)
@@ -1052,9 +1228,10 @@ func _wire_ui() -> void:
 	btn_github.pressed.connect(func() -> void: OS.shell_open("https://github.com/" + AppVersion.REPO_SLUG))
 	btn_report_issue.pressed.connect(_on_report_issue_pressed)
 	btn_career.add_theme_stylebox_override("disabled", UiThemeBuilder.make_locked_button())
-	btn_career.add_theme_color_override("font_disabled_color", Color(0.722, 0.678, 0.588, 0.62))
-	btn_title_guide.add_theme_stylebox_override("normal", UiThemeBuilder.make_mini_normal())
-	btn_title_guide.add_theme_stylebox_override("hover", UiThemeBuilder.make_mini_hover())
+	btn_career.add_theme_color_override("font_disabled_color", Color(0.604, 0.639, 0.71, 0.62))
+	btn_title_guide.add_theme_stylebox_override("normal", UiThemeBuilder.make_pill_button(false))
+	btn_title_guide.add_theme_stylebox_override("hover", UiThemeBuilder.make_pill_button(true))
+	btn_title_guide.add_theme_stylebox_override("focus", UiThemeBuilder.make_pill_button(true))
 	btn_title_guide.add_theme_font_size_override("font_size", 14)
 	for small_btn: Button in [btn_update, btn_github, btn_report_issue]:
 		small_btn.add_theme_stylebox_override("normal", UiThemeBuilder.make_mini_normal())
@@ -1133,12 +1310,16 @@ func open_setup_screen() -> void:
 	guide_overlay.visible = false
 	_refresh_setup_buttons()
 	_refresh_preview_fighters()
+	if menu_fx_overlay != null:
+		menu_fx_overlay.clear_ribbon()
 	_fade_in_screen(setup_screen)
 	btn_start.grab_focus()
 
 
 func open_wardrobe_screen() -> void:
 	stop_title_demo()
+	if menu_fx_overlay != null:
+		menu_fx_overlay.clear_ribbon()
 	match_state = "wardrobe"
 	title_screen.visible = false
 	setup_screen.visible = false
@@ -1159,6 +1340,8 @@ func open_wardrobe_screen() -> void:
 func open_options_screen(from_state: String = "title") -> void:
 	if from_state == "title":
 		stop_title_demo()
+	if menu_fx_overlay != null:
+		menu_fx_overlay.clear_ribbon()
 	_options_return_state = from_state
 	_rebinding_slot = ""
 	match_state = "options"
@@ -1202,6 +1385,8 @@ func set_options_tab(tab_id: String) -> void:
 
 func set_achievements_open(open: bool) -> void:
 	if open:
+		if menu_fx_overlay != null:
+			menu_fx_overlay.clear_ribbon()
 		_ach_return_focus = get_viewport().gui_get_focus_owner()
 		_rebuild_achievements_grid()
 		_fade_in_screen(achievements_overlay)
@@ -1215,6 +1400,8 @@ func set_achievements_open(open: bool) -> void:
 
 func open_vs_screen() -> void:
 	match_state = "vs"
+	if menu_fx_overlay != null:
+		menu_fx_overlay.clear_ribbon()
 	title_screen.visible = false
 	setup_screen.visible = false
 	options_screen.visible = false
@@ -1248,6 +1435,8 @@ func skip_vs_screen() -> void:
 
 func set_guide_open(open: bool) -> void:
 	if open:
+		if menu_fx_overlay != null:
+			menu_fx_overlay.clear_ribbon()
 		_guide_return_focus = get_viewport().gui_get_focus_owner()
 		_build_visual_guide()
 		set_guide_tab(_guide_tab)
@@ -1339,6 +1528,8 @@ func set_records_open(open: bool) -> void:
 	_reset_confirm_armed = false
 	btn_rec_reset.text = "Reiniciar récords"
 	if open:
+		if menu_fx_overlay != null:
+			menu_fx_overlay.clear_ribbon()
 		_records_return_focus = get_viewport().gui_get_focus_owner()
 		_rebuild_records_modal()
 		_fade_in_screen(records_overlay)
@@ -1689,6 +1880,9 @@ func _refresh_records_card() -> void:
 	var belt_idx: int = progression.get_effective_p1_belt_idx()
 	var belt_name: String = ProgressionManager.BELT_NAMES[belt_idx]
 	var belt_col: Color = progression.get_effective_p1_belt_color()
+	if records_card != null:
+		var accent_b: Color = UiThemeBuilder.GOLD if belt_idx == 3 else belt_col
+		records_card.add_theme_stylebox_override("panel", UiThemeBuilder.make_broadcast_card(accent_b))
 	if records_belt_label != null:
 		records_belt_label.text = "● " + belt_name
 		records_belt_label.add_theme_color_override("font_color", belt_col.lightened(0.28) if belt_idx == 3 else belt_col)
@@ -2244,7 +2438,7 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 func _is_static_capture_flag() -> bool:
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
 	for arg: String in uargs:
-		if arg.begins_with("--capture-") and arg != "--capture-pilar4-5":
+		if arg.begins_with("--capture-") and arg != "--capture-pilar4-5" and arg != "--capture-pilar5-menu":
 			return true
 	return false
 
@@ -2379,13 +2573,16 @@ func return_to_title() -> void:
 	sub_banner_label.visible = false
 	_refresh_records_card()
 	_refresh_setup_buttons()
+	if menu_fx_overlay != null:
+		menu_fx_overlay.clear_ribbon()
 	_fade_in_screen(title_screen)
+	_play_title_stagger()
 	btn_play.grab_focus()
 	if settings.title_demo_enabled and DisplayServer.get_name() != "headless" and not _is_static_capture_flag():
 		start_title_demo()
 	if dojo_music != null:
 		dojo_music.set_intensity_mode("menu")
-	if update_manager != null and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -2582,6 +2779,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 	if event is InputEventKey:
 		var fk := event as InputEventKey
+		if fk.pressed and match_state == "title" and not _title_stagger_tweens.is_empty():
+			_kill_title_stagger()
 		if fk.pressed and fk.physical_keycode == KEY_F11:
 			settings.fullscreen = not settings.fullscreen
 			settings.apply_display()
@@ -2791,7 +2990,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar5:
+	if _capture_pilar5_menu:
+		_step_capture_pilar5_menu(real_dt)
+	elif _capture_pilar5:
 		_step_capture_pilar5(real_dt)
 	elif _capture_pilar45:
 		_step_capture_pilar45(real_dt)
@@ -4410,6 +4611,65 @@ func _apply_capture_pilar5_inputs() -> void:
 	else:
 		p1.set_input(0.0, 0.0, false, false, false, false)
 	p2.set_input(0.0, 0.0, false, false, false, false)
+
+
+func _step_capture_pilar5_menu(real_dt: float) -> void:
+	if _capture_saving:
+		return
+	_capture_shot_timer += real_dt
+	if _capture_phase == 0 and _capture_shot_timer >= 1.55:
+		_capture_saving = true
+		_kill_title_stagger()
+		if menu_fx_overlay != null:
+			menu_fx_overlay.clear_ribbon()
+		title_screen.modulate.a = 1.0
+		await RenderingServer.frame_post_draw
+		var img0: Image = get_viewport().get_texture().get_image()
+		if img0 != null:
+			img0.save_png("%s/01_title_sport_idle.png" % _capture_dir)
+		print("CAP_P5M 01_title_sport_idle.png demo=%s" % str(title_demo_active))
+		btn_practice.grab_focus()
+		_animate_button_hover(btn_practice, true, 10.0, 1.015)
+		if menu_fx_overlay != null:
+			menu_fx_overlay.trigger_hover_fx(btn_practice, "DOJO DE ENTRENAMIENTO · 6 LECCIONES", UiThemeBuilder.GOLD_BRIGHT)
+		_capture_phase = 1
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+	elif _capture_phase == 1 and _capture_shot_timer >= 0.14:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img1: Image = get_viewport().get_texture().get_image()
+		if img1 != null:
+			img1.save_png("%s/02_title_button_hover_fx.png" % _capture_dir)
+		print("CAP_P5M 02_title_button_hover_fx.png focus=%s" % btn_practice.name)
+		_animate_button_hover(btn_practice, false, 10.0, 1.0)
+		btn_play.grab_focus()
+		_animate_button_click(btn_play, UiThemeBuilder.GOLD_BRIGHT)
+		_capture_phase = 2
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+	elif _capture_phase == 2 and _capture_shot_timer >= 0.07:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img2: Image = get_viewport().get_texture().get_image()
+		if img2 != null:
+			img2.save_png("%s/03_title_button_click_fx.png" % _capture_dir)
+		print("CAP_P5M 03_title_button_click_fx.png")
+		open_setup_screen()
+		setup_screen.modulate.a = 1.0
+		setup_screen.position.y = 0.0
+		_capture_phase = 3
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+	elif _capture_phase == 3 and _capture_shot_timer >= 0.45:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img3: Image = get_viewport().get_texture().get_image()
+		if img3 != null:
+			img3.save_png("%s/04_setup_sport.png" % _capture_dir)
+		print("CAP_P5M 04_setup_sport.png")
+		_capture_saving = false
+		request_quit()
 
 
 func _step_capture_pilar5(real_dt: float) -> void:
