@@ -586,72 +586,72 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		return
 	if d > 36.0:
 		var dir: Vector2 = to_att / maxf(d, 0.001)
-		def_j.torso.apply_central_force(dir * 1350.0)
-		att_j.torso.apply_central_force(-dir * 650.0)
+		def_j.torso.apply_central_force(dir * 1850.0)
+		att_j.torso.apply_central_force(-dir * 900.0)
 	if sub_id == SUB_ARMBAR:
 		var def_f: float = float(def_j.facing)
 		var att_f: float = float(att_j.facing)
 		var def_flat_rot: float = PI * 0.5 if def_f < 0.0 else -PI * 0.5
 		var d_err: float = wrapf(def_flat_rot - def_j.torso.rotation, -PI, PI)
-		def_j.torso.apply_torque(clampf(d_err * 240000.0 - def_j.torso.angular_velocity * 48000.0, -320000.0, 320000.0))
-		var def_fy: float = clampf((-20.0 - def_j.torso.global_position.y) * 260.0 - def_j.torso.linear_velocity.y * 85.0, -1400.0, 8800.0)
+		def_j.torso.apply_torque(clampf(d_err * 320000.0 - def_j.torso.angular_velocity * 64000.0, -440000.0, 440000.0))
+		var def_fy: float = clampf((-20.0 - def_j.torso.global_position.y) * 350.0 - def_j.torso.linear_velocity.y * 115.0, -1900.0, 11800.0)
 		def_j.torso.apply_central_force(Vector2(0.0, def_fy))
-		def_j.front_leg.apply_central_force(Vector2(0.0, 3000.0))
-		def_j.back_leg.apply_central_force(Vector2(0.0, 3000.0))
+		def_j.front_leg.apply_central_force(Vector2(0.0, 3900.0))
+		def_j.back_leg.apply_central_force(Vector2(0.0, 3900.0))
 		var seat_x: float = def_j.torso.global_position.x - att_f * 54.0
 		var seat_err: float = seat_x - att_j.torso.global_position.x
-		var att_fy: float = clampf((-28.0 - att_j.torso.global_position.y) * 380.0 - att_j.torso.linear_velocity.y * 85.0, -800.0, 14500.0)
-		att_j.torso.apply_central_force(Vector2(clampf(seat_err * 200.0, -4200.0, 4200.0), att_fy))
+		var att_fy: float = clampf((-28.0 - att_j.torso.global_position.y) * 510.0 - att_j.torso.linear_velocity.y * 115.0, -1080.0, 19500.0)
+		att_j.torso.apply_central_force(Vector2(clampf(seat_err * 270.0, -5600.0, 5600.0), att_fy))
 		var att_lean: float = -att_f * 0.62
 		var a_err: float = wrapf(att_lean - att_j.torso.rotation, -PI, PI)
-		att_j.torso.apply_torque(clampf(a_err * 160000.0 - att_j.torso.angular_velocity * 32000.0, -240000.0, 240000.0))
+		att_j.torso.apply_torque(clampf(a_err * 215000.0 - att_j.torso.angular_velocity * 43000.0, -320000.0, 320000.0))
 		var leg_horiz: float = -att_f * 1.45
 		for al: RigidBody2D in [att_j.front_leg, att_j.back_leg]:
 			var l_err: float = wrapf(leg_horiz - al.rotation, -PI, PI)
-			al.apply_torque(clampf(l_err * 58000.0 - al.angular_velocity * 12000.0, -75000.0, 75000.0))
+			al.apply_torque(clampf(l_err * 75000.0 - al.angular_velocity * 15500.0, -98000.0, 98000.0))
 		var arm_dir: Vector2 = (att_j.get_anatomical_anchor("hip") - def_j.get_joint_target_pos(sub_id)).normalized()
-		def_j._get_lead_arm().apply_central_force(arm_dir * (480.0 + sub_progress * 440.0))
+		def_j._get_lead_arm().apply_central_force(arm_dir * (560.0 + sub_progress * 510.0))
 	elif sub_id == SUB_ARM_TRIANGLE:
 		var def_f_at: float = float(def_j.facing)
 		var att_f_at: float = float(att_j.facing)
 		var def_flat_at: float = PI * 0.5 if def_f_at < 0.0 else -PI * 0.5
 		var d_err_at: float = wrapf(def_flat_at - def_j.torso.rotation, -PI, PI)
-		def_j.torso.apply_torque(clampf(d_err_at * 240000.0 - def_j.torso.angular_velocity * 46000.0, -300000.0, 300000.0))
-		var def_fy_at: float = clampf((-18.0 - def_j.torso.global_position.y) * 260.0 - def_j.torso.linear_velocity.y * 85.0, -1400.0, 8800.0)
-		def_j.torso.apply_central_force(Vector2(-def_j.torso.linear_velocity.x * 160.0, def_fy_at))
-		def_j.front_leg.apply_central_force(Vector2(0.0, 2600.0))
-		def_j.back_leg.apply_central_force(Vector2(0.0, 2600.0))
+		def_j.torso.apply_torque(clampf(d_err_at * 320000.0 - def_j.torso.angular_velocity * 62000.0, -400000.0, 400000.0))
+		var def_fy_at: float = clampf((-18.0 - def_j.torso.global_position.y) * 350.0 - def_j.torso.linear_velocity.y * 115.0, -1900.0, 11800.0)
+		def_j.torso.apply_central_force(Vector2(-def_j.torso.linear_velocity.x * 220.0, def_fy_at))
+		def_j.front_leg.apply_central_force(Vector2(0.0, 3400.0))
+		def_j.back_leg.apply_central_force(Vector2(0.0, 3400.0))
 		var top_x_at: float = def_j.torso.global_position.x - att_f_at * 4.0
-		var att_fx_at: float = clampf((top_x_at - att_j.torso.global_position.x) * 260.0 - att_j.torso.linear_velocity.x * 90.0, -6800.0, 6800.0)
-		var att_fy_at: float = clampf((-42.0 - att_j.torso.global_position.y) * 320.0 - att_j.torso.linear_velocity.y * 85.0, -1200.0, 9600.0)
+		var att_fx_at: float = clampf((top_x_at - att_j.torso.global_position.x) * 350.0 - att_j.torso.linear_velocity.x * 120.0, -9200.0, 9200.0)
+		var att_fy_at: float = clampf((-42.0 - att_j.torso.global_position.y) * 430.0 - att_j.torso.linear_velocity.y * 115.0, -1600.0, 13000.0)
 		att_j.torso.apply_central_force(Vector2(att_fx_at, att_fy_at))
 		var att_lean_at: float = att_f_at * 1.05
 		var a_err_at: float = wrapf(att_lean_at - att_j.torso.rotation, -PI, PI)
-		att_j.torso.apply_torque(clampf(a_err_at * 160000.0 - att_j.torso.angular_velocity * 32000.0, -240000.0, 240000.0))
+		att_j.torso.apply_torque(clampf(a_err_at * 215000.0 - att_j.torso.angular_velocity * 43000.0, -320000.0, 320000.0))
 	elif sub_id == SUB_ANKLE_LOCK:
 		var def_f_ak: float = float(def_j.facing)
 		var att_f_ak: float = float(att_j.facing)
 		var def_flat_ak: float = PI * 0.5 if def_f_ak < 0.0 else -PI * 0.5
 		var d_err_ak: float = wrapf(def_flat_ak - def_j.torso.rotation, -PI, PI)
-		def_j.torso.apply_torque(clampf(d_err_ak * 220000.0 - def_j.torso.angular_velocity * 44000.0, -280000.0, 280000.0))
-		var def_fy_ak: float = clampf((-22.0 - def_j.torso.global_position.y) * 260.0 - def_j.torso.linear_velocity.y * 85.0, -1200.0, 8800.0)
+		def_j.torso.apply_torque(clampf(d_err_ak * 295000.0 - def_j.torso.angular_velocity * 59000.0, -380000.0, 380000.0))
+		var def_fy_ak: float = clampf((-22.0 - def_j.torso.global_position.y) * 350.0 - def_j.torso.linear_velocity.y * 115.0, -1600.0, 11800.0)
 		def_j.torso.apply_central_force(Vector2(0.0, def_fy_ak))
 		var seat_x_ak: float = def_j.torso.global_position.x - att_f_ak * 80.0
-		var att_fx_ak: float = clampf((seat_x_ak - att_j.torso.global_position.x) * 185.0, -4000.0, 4000.0)
-		var att_fy_ak: float = clampf((-34.0 - att_j.torso.global_position.y) * 340.0 - att_j.torso.linear_velocity.y * 85.0, -800.0, 12500.0)
+		var att_fx_ak: float = clampf((seat_x_ak - att_j.torso.global_position.x) * 250.0, -5400.0, 5400.0)
+		var att_fy_ak: float = clampf((-34.0 - att_j.torso.global_position.y) * 460.0 - att_j.torso.linear_velocity.y * 115.0, -1100.0, 16800.0)
 		att_j.torso.apply_central_force(Vector2(att_fx_ak, att_fy_ak))
 		var att_lean_ak: float = -att_f_ak * 0.72
 		var a_err_ak: float = wrapf(att_lean_ak - att_j.torso.rotation, -PI, PI)
-		att_j.torso.apply_torque(clampf(a_err_ak * 160000.0 - att_j.torso.angular_velocity * 32000.0, -240000.0, 240000.0))
+		att_j.torso.apply_torque(clampf(a_err_ak * 215000.0 - att_j.torso.angular_velocity * 43000.0, -320000.0, 320000.0))
 		var leg_straight_def: float = -def_f_ak * 1.48
 		var dl_err: float = wrapf(leg_straight_def - def_j._get_lead_leg().rotation, -PI, PI)
-		def_j._get_lead_leg().apply_torque(clampf(dl_err * 62000.0 - def_j._get_lead_leg().angular_velocity * 12000.0, -80000.0, 80000.0))
+		def_j._get_lead_leg().apply_torque(clampf(dl_err * 80000.0 - def_j._get_lead_leg().angular_velocity * 15500.0, -104000.0, 104000.0))
 		var leg_brace_att: float = -att_f_ak * 1.38
 		for al_ak: RigidBody2D in [att_j.front_leg, att_j.back_leg]:
 			var l_err_ak: float = wrapf(leg_brace_att - al_ak.rotation, -PI, PI)
-			al_ak.apply_torque(clampf(l_err_ak * 56000.0 - al_ak.angular_velocity * 11000.0, -72000.0, 72000.0))
+			al_ak.apply_torque(clampf(l_err_ak * 72000.0 - al_ak.angular_velocity * 14500.0, -94000.0, 94000.0))
 		var ank_dir: Vector2 = (att_j.torso.global_position - def_j.get_anatomical_anchor("ankle_front")).normalized()
-		def_j._get_lead_leg().apply_central_force(ank_dir * (380.0 + sub_progress * 380.0))
+		def_j._get_lead_leg().apply_central_force(ank_dir * (495.0 + sub_progress * 495.0))
 
 	var is_collar: bool = sub_id == SUB_COLLAR and attire_mode == "gi"
 	_sub_sweet_phase += delta * (1.42 if is_collar else 1.65)
@@ -756,14 +756,14 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 		var b_mt: Judoka = p2 if top_id == 1 else p1
 		var b_flat: float = PI * 0.5 if float(b_mt.facing) < 0.0 else -PI * 0.5
 		var be: float = wrapf(b_flat - b_mt.torso.rotation, -PI, PI)
-		b_mt.torso.apply_torque(clampf(be * 145000.0 - b_mt.torso.angular_velocity * 26000.0, -220000.0, 220000.0))
-		var b_fy: float = clampf((-20.0 - b_mt.torso.global_position.y) * 220.0 - b_mt.torso.linear_velocity.y * 70.0, -1000.0, 7600.0)
+		b_mt.torso.apply_torque(clampf(be * 195000.0 - b_mt.torso.angular_velocity * 35000.0, -295000.0, 295000.0))
+		var b_fy: float = clampf((-20.0 - b_mt.torso.global_position.y) * 295.0 - b_mt.torso.linear_velocity.y * 95.0, -1350.0, 10200.0)
 		b_mt.torso.apply_central_force(Vector2(0.0, b_fy))
 		var t_goal: float = float(t_mt.facing) * 0.72
 		var te: float = wrapf(t_goal - t_mt.torso.rotation, -PI, PI)
-		t_mt.torso.apply_torque(clampf(te * 115000.0 - t_mt.torso.angular_velocity * 22000.0, -190000.0, 190000.0))
+		t_mt.torso.apply_torque(clampf(te * 155000.0 - t_mt.torso.angular_velocity * 29500.0, -255000.0, 255000.0))
 		if t_mt.torso.global_position.y < -66.0:
-			t_mt.torso.apply_central_force(Vector2(0.0, 2400.0))
+			t_mt.torso.apply_central_force(Vector2(0.0, 3250.0))
 
 	# Real mat weight vector whenever a fighter holds top control (or active Pin)
 	var has_ctrl_top: bool = active and top_id != 0 and (current_pos == POS_GUARD or current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or pin_active)

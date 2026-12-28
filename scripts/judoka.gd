@@ -14,13 +14,15 @@ signal kaeshi_executed(defender_id: int, attacker_id: int, technique: String)
 signal footstep_triggered(judoka_id: int, intensity: float)
 signal upa_executed(judoka_id: int)
 signal ground_step_executed(judoka_id: int)
+signal impact_consequence(judoka_id: int, kind: String, intensity: float, world_pos: Vector2)
 
+const TOTAL_BODY_MASS: float = 17.25
 const TARGET_TORSO_Y: float = -96.0
 const WALK_SPEED: float = 205.0
-const WALK_ACCEL_GAIN: float = 52.0
-const WALK_FORCE: float = 6400.0
-const STOP_BRAKE_GAIN: float = 34.0
-const STOP_BRAKE_FORCE: float = 3800.0
+const WALK_ACCEL_GAIN: float = 72.0
+const WALK_FORCE: float = 9000.0
+const STOP_BRAKE_GAIN: float = 48.0
+const STOP_BRAKE_FORCE: float = 5400.0
 const LOW_POSTURE_THRESHOLD: float = 0.35
 const LOW_POSTURE_SPEED_MULT: float = 0.55
 const LOW_POSTURE_KUZUSHI_RESIST: float = 0.55
@@ -35,10 +37,10 @@ const NOGI_GRAB_RANGE: float = 70.0
 const NOGI_GRIP_REST_LEN: float = 20.0
 const NOGI_GRIP_BREAK_DIST: float = 90.0
 const NOGI_GRIP_BREAK_COOLDOWN: float = 0.42
-const GRIP_STIFFNESS: float = 46.0
-const GRIP_DAMPING: float = 10.5
-const SECONDARY_GRIP_STIFFNESS: float = 34.0
-const SECONDARY_GRIP_DAMPING: float = 9.0
+const GRIP_STIFFNESS: float = 58.0
+const GRIP_DAMPING: float = 13.5
+const SECONDARY_GRIP_STIFFNESS: float = 42.0
+const SECONDARY_GRIP_DAMPING: float = 11.5
 const SWEAT_STAMINA_THRESHOLD: float = 35.0
 
 const THROW_MAX_DIST: float = 98.0
@@ -60,23 +62,37 @@ const GROUND_STEP_COST: float = 16.0
 const GROUND_STEP_COOLDOWN: float = 0.52
 const GROUND_GRIP_BREAK_BONUS: float = 28.0
 
-const KP_HEIGHT: float = 2600.0
-const KD_HEIGHT: float = 230.0
-const MAX_UP_FORCE: float = 23000.0
-const KP_TORSO: float = 290000.0
-const KD_TORSO: float = 48000.0
-const MAX_TORSO_TORQUE: float = 460000.0
-const KP_GETUP: float = 220000.0
-const KD_GETUP: float = 38000.0
-const KP_LEG: float = 115000.0
-const KD_LEG: float = 20000.0
-const MAX_LEG_TORQUE: float = 240000.0
-const KP_ARM: float = 32000.0
-const KD_ARM: float = 6200.0
-const MAX_ARM_TORQUE: float = 68000.0
-const KP_HEAD: float = 14000.0
-const KD_HEAD: float = 2600.0
-const MAX_HEAD_TORQUE: float = 22000.0
+const UKEMI_WINDOW_SEC: float = 0.22
+const UKEMI_ANIM_SEC: float = 0.28
+const HEAD_SLAM_SPEED_MIN: float = 148.0
+const FACEPLANT_SPEED_MIN: float = 145.0
+const HEAVY_FALL_SPEED_MIN: float = 155.0
+const DAZED_HEAD_MIN: float = 0.65
+const DAZED_HEAD_MAX: float = 0.95
+const DAZED_HEAVY_MIN: float = 0.25
+const DAZED_HEAVY_MAX: float = 0.40
+const STAMINA_HEAD_MIN: float = 18.0
+const STAMINA_HEAD_MAX: float = 26.0
+const STAMINA_HEAVY_MIN: float = 10.0
+const STAMINA_HEAVY_MAX: float = 15.0
+
+const KP_HEIGHT: float = 3640.0
+const KD_HEIGHT: float = 336.0
+const MAX_UP_FORCE: float = 32000.0
+const KP_TORSO: float = 406000.0
+const KD_TORSO: float = 72000.0
+const MAX_TORSO_TORQUE: float = 640000.0
+const KP_GETUP: float = 308000.0
+const KD_GETUP: float = 56000.0
+const KP_LEG: float = 150000.0
+const KD_LEG: float = 28000.0
+const MAX_LEG_TORQUE: float = 315000.0
+const KP_ARM: float = 38000.0
+const KD_ARM: float = 7800.0
+const MAX_ARM_TORQUE: float = 82000.0
+const KP_HEAD: float = 16500.0
+const KD_HEAD: float = 3400.0
+const MAX_HEAD_TORQUE: float = 26000.0
 
 const MAX_LINEAR_SPEED: float = 600.0
 const MAX_ANGULAR_SPEED: float = 10.5
@@ -154,6 +170,14 @@ var kaeshi_flash: float = 0.0
 var sprawl_flash: float = 0.0
 var upa_flash: float = 0.0
 var upa_cooldown: float = 0.0
+var dazed_timer: float = 0.0
+var ukemi_timer: float = 0.0
+var ukemi_flash: float = 0.0
+var ukemi_window_timer: float = 0.0
+var head_slam_flash: float = 0.0
+var last_impact_kind: String = ""
+var _impact_zone_cooldown: float = 0.0
+var _prev_posture_low: bool = false
 var in_ground_exchange: bool = false
 var ground_role: String = ""
 var ground_pos_label: String = ""
@@ -426,7 +450,9 @@ func _bind_skeleton_once() -> void:
 func _bind_pin(pin: PinJoint2D, body_a: RigidBody2D, body_b: RigidBody2D, local_pos: Vector2) -> void:
 	pin.position = local_pos
 	pin.softness = 0.0
-	pin.bias = 0.2
+	pin.bias = 0.25
+	if pin == neck_joint:
+		pin.angular_limit_enabled = false
 	pin.disable_collision = true
 	pin.node_a = body_a.get_path()
 	pin.node_b = body_b.get_path()
@@ -470,10 +496,22 @@ func set_round_ended(winner_id: int) -> void:
 	tech_phase = 0
 	tech_elapsed = 0.0
 	tech_duration = 0.0
+	reset_combat_states()
 	_clear_tech_tethers()
 	release_grip(false)
 	if not is_winner:
 		is_downed = true
+
+
+func reset_combat_states() -> void:
+	dazed_timer = 0.0
+	ukemi_timer = 0.0
+	ukemi_flash = 0.0
+	ukemi_window_timer = 0.0
+	head_slam_flash = 0.0
+	last_impact_kind = ""
+	_impact_zone_cooldown = 0.0
+	_prev_posture_low = false
 
 
 func get_joint_deviations() -> Dictionary:
@@ -712,7 +750,14 @@ func _physics_process(delta: float) -> void:
 	_tick_timers(delta)
 
 	if not (sub_locked_as_attacker and sub_squeeze_active):
-		stamina = minf(MAX_STAMINA, stamina + STAMINA_REGEN * delta)
+		var regen_mult: float = 0.45 if dazed_timer > 0.0 else 1.0
+		stamina = minf(MAX_STAMINA, stamina + STAMINA_REGEN * regen_mult * delta)
+
+	var posture_low_now: bool = posture_input > LOW_POSTURE_THRESHOLD
+	var falling_fast: bool = (thrown_timer > 0.0 or stun_timer > 0.0 or absf(torso.rotation) > 0.55) and (torso.linear_velocity.y > 105.0 or head.linear_velocity.y > 105.0 or last_torso_vel.y > 105.0 or last_head_vel.y > 105.0)
+	if not round_ended and posture_low_now and not _prev_posture_low and falling_fast:
+		ukemi_window_timer = UKEMI_WINDOW_SEC
+	_prev_posture_low = posture_low_now
 
 	if stun_timer <= 0.0 and not in_ground_exchange and tsukuri_timer <= 0.0 and shoot_timer <= 0.0 and action_timer <= 0.0 and absf(torso.rotation) < 0.72 and not round_ended and opponent != null:
 		var dx: float = opponent.torso.global_position.x - torso.global_position.x
@@ -736,6 +781,7 @@ func _physics_process(delta: float) -> void:
 	_update_grip(delta)
 	_update_downed_and_getup(delta)
 	_apply_balance_pd(delta)
+	_apply_anatomical_limits()
 	_enforce_safety_limits()
 	_check_ground_slam()
 	_renderer.step(delta, self)
@@ -794,11 +840,25 @@ func _tick_timers(delta: float) -> void:
 		upa_flash = maxf(0.0, upa_flash - delta)
 	if upa_cooldown > 0.0:
 		upa_cooldown = maxf(0.0, upa_cooldown - delta)
+	if dazed_timer > 0.0:
+		dazed_timer = maxf(0.0, dazed_timer - delta)
+	if ukemi_timer > 0.0:
+		ukemi_timer = maxf(0.0, ukemi_timer - delta)
+	if ukemi_flash > 0.0:
+		ukemi_flash = maxf(0.0, ukemi_flash - delta)
+	if ukemi_window_timer > 0.0:
+		ukemi_window_timer = maxf(0.0, ukemi_window_timer - delta)
+	if head_slam_flash > 0.0:
+		head_slam_flash = maxf(0.0, head_slam_flash - delta)
+	if _impact_zone_cooldown > 0.0:
+		_impact_zone_cooldown = maxf(0.0, _impact_zone_cooldown - delta)
 	if _double_leg_follow_timer > 0.0:
 		_double_leg_follow_timer = maxf(0.0, _double_leg_follow_timer - delta)
 		if opponent != null and not round_ended:
 			var dx_f: float = opponent.torso.global_position.x - torso.global_position.x
-			var ax_f: float = clampf(dx_f * 13.0, -560.0, 560.0)
+			var follow_gain: float = 24.0 if opponent.torso.global_position.y > -72.0 else 4.5
+			var follow_cap: float = 760.0 if opponent.torso.global_position.y > -72.0 else 220.0
+			var ax_f: float = clampf(dx_f * follow_gain, -follow_cap, follow_cap)
 			for ap_f: RigidBody2D in _get_all_parts():
 				ap_f.apply_central_force(Vector2(ax_f * ap_f.mass, 0.0))
 			var tgt_ang: float = float(facing) * 0.72
@@ -949,8 +1009,8 @@ func try_grip_break() -> bool:
 	grip_break_flash = 0.30
 	kuzushi = move_toward(kuzushi, 0.0, 0.22)
 	var f: float = float(facing)
-	opponent.torso.apply_central_impulse(Vector2(f * 650.0, -40.0))
-	torso.apply_central_impulse(Vector2(-f * 420.0, -40.0))
+	opponent.torso.apply_central_impulse(Vector2(f * 860.0, -52.0))
+	torso.apply_central_impulse(Vector2(-f * 560.0, -52.0))
 	opponent.kuzushi = clampf(opponent.kuzushi - 0.14, -1.0, 1.0)
 	grip_broken.emit(judoka_id)
 	return true
@@ -1117,17 +1177,17 @@ func _update_grip(delta: float) -> void:
 				secondary_grip_tension = lerpf(secondary_grip_tension, clampf((sec_dist - get_grip_rest_len()) / 52.0, 0.18, 0.88), minf(1.0, delta * 9.0))
 	else:
 		secondary_grip_tension = move_toward(secondary_grip_tension, 0.0, delta * 4.0)
-	var resist: float = LOW_POSTURE_KUZUSHI_RESIST if opponent.is_low_posture() else 1.0
+	var resist: float = LOW_POSTURE_KUZUSHI_RESIST if (opponent.is_low_posture() and opponent.dazed_timer <= 0.0) else 1.0
 	var toward_me: Vector2 = (torso.global_position - opponent.torso.global_position).normalized()
 	var pull_strength: float = move_input * float(-facing)
 	var target_tension: float = clampf((dist - get_grip_rest_len()) / 55.0, 0.15, 0.55)
 	if pull_strength > 0.2:
-		opponent.torso.apply_central_force(toward_me * 1050.0 * pull_strength * leverage)
+		opponent.torso.apply_central_force(toward_me * 1380.0 * pull_strength * leverage)
 		opponent.kuzushi = clampf(opponent.kuzushi + 1.15 * pull_strength * leverage * resist * delta, -1.0, 1.0)
 		target_tension = maxf(target_tension, clampf(0.65 + pull_strength * 0.35, 0.0, 1.0))
 	elif move_input * float(facing) > 0.2:
 		var push_strength: float = move_input * float(facing)
-		opponent.torso.apply_central_force(-toward_me * 980.0 * push_strength * leverage)
+		opponent.torso.apply_central_force(-toward_me * 1290.0 * push_strength * leverage)
 		opponent.kuzushi = clampf(opponent.kuzushi - 1.18 * push_strength * leverage * resist * delta, -1.0, 1.0)
 		target_tension = maxf(target_tension, clampf(0.60 + push_strength * 0.35, 0.0, 1.0))
 	if posture_input > LOW_POSTURE_THRESHOLD:
@@ -1198,7 +1258,7 @@ func try_leg_takedown() -> bool:
 	var entry_dv := Vector2(float(facing) * 205.0, 125.0)
 	for ep: RigidBody2D in _get_all_parts():
 		ep.apply_central_impulse(entry_dv * ep.mass)
-	torso.apply_torque_impulse(float(facing) * 5200.0)
+	torso.apply_torque_impulse(float(facing) * 6900.0)
 	shoot_started.emit(judoka_id, shoot_technique)
 	return true
 
@@ -1229,14 +1289,14 @@ func _start_throw(tech: String, cost: float, cd: float) -> bool:
 	action_timer = 0.85
 	var f: float = float(facing)
 	if tech == "seoi":
-		torso.apply_central_impulse(Vector2(f * 160.0, 420.0))
-		torso.apply_torque_impulse(f * 3800.0)
+		torso.apply_central_impulse(Vector2(f * 220.0, 560.0))
+		torso.apply_torque_impulse(f * 5100.0)
 	else:
 		_set_throw_passthrough(0.32)
-		torso.apply_central_impulse(Vector2(f * 420.0, -40.0))
-		torso.apply_torque_impulse(f * 4400.0)
-		_get_lead_leg().apply_torque_impulse(-f * 6800.0)
-		opponent.torso.apply_torque_impulse(f * 3800.0)
+		torso.apply_central_impulse(Vector2(f * 560.0, -52.0))
+		torso.apply_torque_impulse(f * 5900.0)
+		_get_lead_leg().apply_torque_impulse(-f * 8800.0)
+		opponent.torso.apply_torque_impulse(f * 5100.0)
 	tsukuri_started.emit(judoka_id, tech)
 	return true
 
@@ -1245,7 +1305,7 @@ func _tick_tsukuri(delta: float) -> void:
 	if tsukuri_timer <= 0.0:
 		return
 	if tsukuri_technique == "osoto" and opponent != null and opponent.stun_timer <= 0.0:
-		opponent.torso.apply_torque(float(facing) * 120000.0)
+		opponent.torso.apply_torque(float(facing) * 162000.0)
 	tsukuri_timer -= delta
 	if tsukuri_timer > 0.0:
 		return
@@ -1258,12 +1318,12 @@ func _tick_tsukuri(delta: float) -> void:
 		return
 
 	var fav_kuzushi: float = maxf(0.0, opponent.kuzushi) if tech == "seoi" else maxf(0.0, -opponent.kuzushi)
-	if opponent.is_low_posture() and fav_kuzushi < 0.32:
+	if opponent.is_low_posture() and opponent.dazed_timer <= 0.0 and fav_kuzushi < 0.32:
 		bogyo_flash = 0.18
 		opponent.bogyo_flash = 0.42
 		kuzushi = clampf(kuzushi + 0.25, -1.0, 1.0)
 		action_timer = 0.22
-		torso.apply_central_impulse(Vector2(float(-facing) * 520.0, 0.0))
+		torso.apply_central_impulse(Vector2(float(-facing) * 700.0, 0.0))
 		throw_blocked.emit(judoka_id, opponent.judoka_id, tech)
 		return
 
@@ -1273,18 +1333,18 @@ func _tick_tsukuri(delta: float) -> void:
 func _tick_shoot(delta: float) -> void:
 	if shoot_timer <= 0.0:
 		return
-	if opponent != null and opponent.is_low_posture() and opponent.stun_timer <= 0.0:
+	if opponent != null and opponent.is_low_posture() and opponent.stun_timer <= 0.0 and opponent.dazed_timer <= 0.0:
 		_opp_sprawled_during_shoot = true
 	if opponent != null and not _opp_sprawled_during_shoot and shoot_technique == "single_leg":
-		opponent._get_lead_leg().apply_central_force(Vector2(-float(facing) * 750.0, -5400.0))
-		opponent._get_trail_leg().apply_central_force(Vector2(0.0, 4200.0))
+		opponent._get_lead_leg().apply_central_force(Vector2(-float(facing) * 980.0, -7000.0))
+		opponent._get_trail_leg().apply_central_force(Vector2(0.0, 5400.0))
 		var sep_s: float = absf(opponent.torso.global_position.x - torso.global_position.x)
 		if sep_s < 42.0:
 			for sp_p: RigidBody2D in _get_all_parts():
 				sp_p.apply_central_force(Vector2(-float(facing) * 140.0 * sp_p.mass, 0.0))
 	elif opponent != null and not _opp_sprawled_during_shoot and shoot_technique == "double_leg":
-		opponent._get_lead_leg().apply_central_force(Vector2(float(facing) * 650.0, -1800.0))
-		opponent._get_trail_leg().apply_central_force(Vector2(float(facing) * 650.0, -1800.0))
+		opponent._get_lead_leg().apply_central_force(Vector2(float(facing) * 840.0, -2300.0))
+		opponent._get_trail_leg().apply_central_force(Vector2(float(facing) * 840.0, -2300.0))
 	shoot_timer -= delta
 	if shoot_timer > 0.0:
 		return
@@ -1303,8 +1363,8 @@ func _tick_shoot(delta: float) -> void:
 		kuzushi = 0.35
 		throw_cooldown = 0.55
 		var f_s: float = float(facing)
-		torso.apply_central_impulse(Vector2(-f_s * 680.0, 260.0))
-		opponent.torso.apply_central_impulse(Vector2(f_s * 260.0, -40.0))
+		torso.apply_central_impulse(Vector2(-f_s * 910.0, 340.0))
+		opponent.torso.apply_central_impulse(Vector2(f_s * 340.0, -52.0))
 		opponent.sprawl_flash = 0.48
 		sprawl_executed.emit(opponent.judoka_id, judoka_id)
 		return
@@ -1333,32 +1393,39 @@ func _execute_leg_kake(target: Judoka, tech: String) -> void:
 	var lead_l: RigidBody2D = target._get_lead_leg()
 	var trail_l: RigidBody2D = target._get_trail_leg()
 	if tech == "double_leg":
+		# Coordinated whole-body shear + matched rotational impulse keeps joints tight (< 6 px)
 		var base_dv := Vector2(f * 155.0, -25.0) * power
-		var torso_dv := base_dv + Vector2(f * 45.0, 42.0) * power
-		var leg_dv := base_dv + Vector2(-f * 45.0, -72.0) * power
-		var torque_imp: float = clampf(f * 6000.0 * power, -6000.0, 6000.0)
+		var torso_dv := base_dv + Vector2(f * 16.0, 14.0) * power
+		var leg_dv := base_dv + Vector2(-f * 18.0, -28.0) * power
+		var torque_imp: float = clampf(f * 7600.0 * power, -7800.0, 7800.0)
 		target.torso.apply_central_impulse(torso_dv * target.torso.mass)
 		target.head.apply_central_impulse(torso_dv * target.head.mass)
 		target.front_arm.apply_central_impulse(torso_dv * target.front_arm.mass)
 		target.back_arm.apply_central_impulse(torso_dv * target.back_arm.mass)
 		lead_l.apply_central_impulse(leg_dv * lead_l.mass)
-		trail_l.apply_central_impulse((leg_dv + Vector2(f * 8.0, 8.0)) * trail_l.mass)
+		trail_l.apply_central_impulse((leg_dv + Vector2(f * 5.0, 5.0)) * trail_l.mass)
 		target.torso.apply_torque_impulse(torque_imp)
-		target.head.apply_torque_impulse(clampf(torque_imp * 0.14, -840.0, 840.0))
-		lead_l.apply_torque_impulse(clampf(torque_imp * 0.24, -1800.0, 1800.0))
-		trail_l.apply_torque_impulse(clampf(torque_imp * 0.22, -1650.0, 1650.0))
-		# Drive attacker cleanly forward ABOVE opponent's falling waist so attacker lands ON TOP
+		target.head.apply_torque_impulse(clampf(torque_imp * 0.16, -1250.0, 1250.0))
+		target.front_arm.apply_torque_impulse(clampf(torque_imp * 0.14, -1090.0, 1090.0))
+		target.back_arm.apply_torque_impulse(clampf(torque_imp * 0.14, -1090.0, 1090.0))
+		lead_l.apply_torque_impulse(clampf(torque_imp * 0.28, -2200.0, 2200.0))
+		trail_l.apply_torque_impulse(clampf(torque_imp * 0.26, -2050.0, 2050.0))
+		# Drive attacker cleanly forward ABOVE opponent's falling waist so attacker lands ON TOP without deep overlap
 		_set_throw_passthrough(0.45)
 		_double_leg_follow_timer = 0.72
-		var att_dv := Vector2(f * 235.0, -105.0)
+		var att_dv := Vector2(f * 204.0, -148.0)
 		for ap: RigidBody2D in _get_all_parts():
 			ap.linear_velocity.y = minf(ap.linear_velocity.y, -10.0)
 			ap.apply_central_impulse(att_dv * ap.mass)
-		torso.apply_torque_impulse(f * 1200.0)
-		head.apply_torque_impulse(f * 160.0)
+		torso.apply_torque_impulse(f * 1550.0)
+		head.apply_torque_impulse(f * 220.0)
+		front_arm.apply_torque_impulse(f * 190.0)
+		back_arm.apply_torque_impulse(f * 190.0)
+		front_leg.apply_torque_impulse(f * 360.0)
+		back_leg.apply_torque_impulse(f * 360.0)
 	else:
 		var base_dv := Vector2(f * 260.0, -140.0) * power
-		var torque_imp: float = clampf(f * 5400.0 * power, -9400.0, 9400.0)
+		var torque_imp: float = clampf(f * 7200.0 * power, -12200.0, 12200.0)
 		target.torso.apply_central_impulse(base_dv * target.torso.mass)
 		target.head.apply_central_impulse(base_dv * target.head.mass)
 		target.front_arm.apply_central_impulse(base_dv * target.front_arm.mass)
@@ -1366,13 +1433,15 @@ func _execute_leg_kake(target: Judoka, tech: String) -> void:
 		lead_l.apply_central_impulse(Vector2(-f * 210.0, -340.0) * power * lead_l.mass)
 		trail_l.apply_central_impulse(Vector2(-f * 130.0, -155.0) * power * trail_l.mass)
 		target.torso.apply_torque_impulse(torque_imp)
-		target.head.apply_torque_impulse(clampf(torque_imp * 0.12, -1100.0, 1100.0))
+		target.head.apply_torque_impulse(clampf(torque_imp * 0.14, -1450.0, 1450.0))
+		target.front_arm.apply_torque_impulse(clampf(torque_imp * 0.12, -1250.0, 1250.0))
+		target.back_arm.apply_torque_impulse(clampf(torque_imp * 0.12, -1250.0, 1250.0))
 		_set_throw_passthrough(0.45)
 		var att_dv_s := Vector2(f * 195.0, 95.0)
 		for ap: RigidBody2D in _get_all_parts():
 			ap.linear_velocity.y = maxf(ap.linear_velocity.y, 0.0)
 			ap.apply_central_impulse(att_dv_s * ap.mass)
-		torso.apply_torque_impulse(f * 700.0)
+		torso.apply_torque_impulse(f * 920.0)
 
 	throw_executed.emit(judoka_id, tech, power)
 
@@ -1409,7 +1478,7 @@ func _execute_kake(target: Judoka, tech: String, fav_kuzushi: float, is_kaeshi: 
 	var trail_l: RigidBody2D = target._get_trail_leg()
 	if tech == "seoi":
 		var base_dv := Vector2(-f * 320.0, -175.0) * power
-		var torque_imp: float = clampf(-f * 7600.0 * power, -10800.0, 10800.0)
+		var torque_imp: float = clampf(-f * 10200.0 * power, -14200.0, 14200.0)
 		target.torso.apply_central_impulse(base_dv * target.torso.mass)
 		target.head.apply_central_impulse(base_dv * target.head.mass)
 		target.front_arm.apply_central_impulse(base_dv * target.front_arm.mass)
@@ -1417,12 +1486,14 @@ func _execute_kake(target: Judoka, tech: String, fav_kuzushi: float, is_kaeshi: 
 		lead_l.apply_central_impulse((base_dv + Vector2(f * 80.0, -55.0)) * lead_l.mass)
 		trail_l.apply_central_impulse((base_dv + Vector2(f * 70.0, -50.0)) * trail_l.mass)
 		target.torso.apply_torque_impulse(torque_imp)
-		target.head.apply_torque_impulse(clampf(torque_imp * 0.14, -1500.0, 1500.0))
-		lead_l.apply_torque_impulse(clampf(torque_imp * 0.22, -2400.0, 2400.0))
-		trail_l.apply_torque_impulse(clampf(torque_imp * 0.18, -2000.0, 2000.0))
+		target.head.apply_torque_impulse(clampf(torque_imp * 0.15, -2000.0, 2000.0))
+		target.front_arm.apply_torque_impulse(clampf(torque_imp * 0.13, -1750.0, 1750.0))
+		target.back_arm.apply_torque_impulse(clampf(torque_imp * 0.13, -1750.0, 1750.0))
+		lead_l.apply_torque_impulse(clampf(torque_imp * 0.22, -3100.0, 3100.0))
+		trail_l.apply_torque_impulse(clampf(torque_imp * 0.18, -2600.0, 2600.0))
 	else:
 		var base_dv := Vector2(f * 340.0, -95.0) * power
-		var torque_imp: float = clampf(f * 4900.0 * power, -9000.0, 9000.0)
+		var torque_imp: float = clampf(f * 6600.0 * power, -12000.0, 12000.0)
 		target.torso.apply_central_impulse(base_dv * target.torso.mass)
 		target.head.apply_central_impulse(base_dv * target.head.mass)
 		target.front_arm.apply_central_impulse(base_dv * target.front_arm.mass)
@@ -1430,32 +1501,34 @@ func _execute_kake(target: Judoka, tech: String, fav_kuzushi: float, is_kaeshi: 
 		lead_l.apply_central_impulse(Vector2(-f * 235.0, -205.0) * power * lead_l.mass)
 		trail_l.apply_central_impulse(Vector2(-f * 205.0, -185.0) * power * trail_l.mass)
 		target.torso.apply_torque_impulse(torque_imp)
-		target.head.apply_torque_impulse(clampf(torque_imp * 0.12, -1100.0, 1100.0))
-		lead_l.apply_torque_impulse(clampf(torque_imp * 0.24, -2200.0, 2200.0))
-		trail_l.apply_torque_impulse(clampf(torque_imp * 0.20, -1800.0, 1800.0))
+		target.head.apply_torque_impulse(clampf(torque_imp * 0.14, -1500.0, 1500.0))
+		target.front_arm.apply_torque_impulse(clampf(torque_imp * 0.12, -1350.0, 1350.0))
+		target.back_arm.apply_torque_impulse(clampf(torque_imp * 0.12, -1350.0, 1350.0))
+		lead_l.apply_torque_impulse(clampf(torque_imp * 0.24, -2860.0, 2860.0))
+		trail_l.apply_torque_impulse(clampf(torque_imp * 0.20, -2340.0, 2340.0))
 
 	if not is_kaeshi:
 		throw_executed.emit(judoka_id, tech, power)
 
 
 func _apply_passive_repose_damping() -> void:
-	torso.angular_damp = 4.2
-	head.angular_damp = 8.0
-	front_arm.angular_damp = 6.5
-	back_arm.angular_damp = 6.5
-	front_leg.angular_damp = 5.0
-	back_leg.angular_damp = 5.0
-	torso.linear_damp = 1.6 if round_ended else 0.9
+	torso.angular_damp = 5.4
+	head.angular_damp = 16.0
+	front_arm.angular_damp = 8.2
+	back_arm.angular_damp = 8.2
+	front_leg.angular_damp = 6.5
+	back_leg.angular_damp = 6.5
+	torso.linear_damp = 1.95 if round_ended else 1.35
 
 
 func _restore_active_damping() -> void:
-	torso.angular_damp = 2.0
-	head.angular_damp = 2.8
-	front_arm.angular_damp = 2.2
-	back_arm.angular_damp = 2.2
-	front_leg.angular_damp = 2.0
-	back_leg.angular_damp = 2.0
-	torso.linear_damp = 0.65
+	torso.angular_damp = 2.6
+	head.angular_damp = 3.8
+	front_arm.angular_damp = 2.9
+	back_arm.angular_damp = 2.9
+	front_leg.angular_damp = 2.6
+	back_leg.angular_damp = 2.6
+	torso.linear_damp = 0.78
 
 
 func _execute_ground_burst() -> void:
@@ -1482,17 +1555,17 @@ func _execute_ground_burst() -> void:
 		upa_flash = 0.44
 		var bridge_dir: float = move_input if absf(move_input) > 0.2 else -dir_to_opp
 		# Coordinated whole-body hip-bridge explosion (Upa) preserves joint integrity
-		var my_dv := Vector2(bridge_dir * 205.0, -335.0)
+		var my_dv := Vector2(bridge_dir * 205.0, -405.0)
 		for part: RigidBody2D in _get_all_parts():
 			part.apply_central_impulse(my_dv * part.mass)
-		torso.apply_torque_impulse(-bridge_dir * 5400.0)
+		torso.apply_torque_impulse(-bridge_dir * 7200.0)
 		var dist_opp: float = torso.global_position.distance_to(opponent.torso.global_position)
 		if dist_opp <= 116.0:
 			var resist: float = 0.56 if opponent.sprawling_active else 1.0
-			var opp_dv := Vector2(bridge_dir * 275.0 * resist, -345.0 * resist)
+			var opp_dv := Vector2(bridge_dir * 275.0 * resist, -395.0 * resist)
 			for opp_part: RigidBody2D in opponent._get_all_parts():
 				opp_part.apply_central_impulse(opp_dv * opp_part.mass)
-			opponent.torso.apply_torque_impulse(bridge_dir * 6200.0 * resist)
+			opponent.torso.apply_torque_impulse(bridge_dir * 8100.0 * resist)
 		upa_executed.emit(judoka_id)
 
 
@@ -1501,18 +1574,18 @@ func _apply_ground_pd(delta: float) -> void:
 	sprawling_active = ground_role == "top" and posture_input > LOW_POSTURE_THRESHOLD and not sub_locked_as_attacker
 
 	if sprawling_active:
-		torso.linear_damp = 4.2
-		torso.angular_damp = 6.5
+		torso.linear_damp = 4.4
+		torso.angular_damp = 7.2
 		if stamina > 4.0:
 			stamina = maxf(0.0, stamina - 5.0 * delta)
 	else:
-		torso.linear_damp = 1.85 if is_sweaty_slip() else 2.6
-		torso.angular_damp = 4.0 if is_sweaty_slip() else 4.6
-	head.angular_damp = 6.0
-	front_arm.angular_damp = 4.8
-	back_arm.angular_damp = 4.8
-	front_leg.angular_damp = 4.8
-	back_leg.angular_damp = 4.8
+		torso.linear_damp = 1.95 if is_sweaty_slip() else 2.65
+		torso.angular_damp = 4.4 if is_sweaty_slip() else 5.2
+	head.angular_damp = 7.6
+	front_arm.angular_damp = 5.8
+	back_arm.angular_damp = 5.8
+	front_leg.angular_damp = 5.8
+	back_leg.angular_damp = 5.8
 
 	var opp_dir: float = 1.0
 	var dist_to_opp: float = 999.0
@@ -1524,36 +1597,37 @@ func _apply_ground_pd(delta: float) -> void:
 		to_opp = diff / maxf(dist_to_opp, 0.001)
 
 	var f: float = float(facing)
+	var daze_g: float = 0.62 if dazed_timer > 0.0 else 1.0
 	if ground_role == "top":
 		if absf(move_input) > 0.08:
-			torso.apply_central_force(Vector2(move_input * 4800.0, 950.0))
+			torso.apply_central_force(Vector2(move_input * 6700.0 * daze_g, 1300.0))
 		if sprawling_active:
-			torso.apply_central_force(Vector2(0.0, 2400.0))
+			torso.apply_central_force(Vector2(0.0, 3300.0))
 		elif dist_to_opp <= 110.0:
-			torso.apply_central_force(Vector2(opp_dir * 650.0, 1400.0))
+			torso.apply_central_force(Vector2(opp_dir * 900.0, 1950.0))
 		var top_tilt_goal: float = clampf(opp_dir * 0.65, -1.25, 1.25)
 		var top_err: float = wrapf(top_tilt_goal - torso.rotation, -PI, PI)
-		torso.apply_torque(clampf(top_err * 95000.0 - torso.angular_velocity * 18000.0, -180000.0, 180000.0))
+		torso.apply_torque(clampf(top_err * 132000.0 - torso.angular_velocity * 25000.0, -250000.0, 250000.0))
 	elif ground_role == "bottom":
 		if absf(move_input) > 0.08:
-			torso.apply_central_force(Vector2(move_input * 4200.0, -1200.0))
-			torso.apply_torque(-move_input * 36000.0)
+			torso.apply_central_force(Vector2(move_input * 5800.0 * daze_g, -1650.0 * daze_g))
+			torso.apply_torque(-move_input * 49000.0 * daze_g)
 		if framing_active and opponent != null and dist_to_opp <= 112.0:
 			var push_away: Vector2 = -to_opp
-			torso.apply_central_force(Vector2(push_away.x * 1250.0, 0.0))
-			opponent.torso.apply_central_force(Vector2(-push_away.x * 2250.0, -900.0))
+			torso.apply_central_force(Vector2(push_away.x * 1700.0 * daze_g, 0.0))
+			opponent.torso.apply_central_force(Vector2(-push_away.x * 3050.0 * daze_g, -1220.0 * daze_g))
 			if top_pressure_on_me > 0.35:
 				stamina = maxf(0.0, stamina - 4.0 * delta)
 	else:
 		if absf(move_input) > 0.08:
-			torso.apply_central_force(Vector2(move_input * 4200.0, -640.0))
+			torso.apply_central_force(Vector2(move_input * 5800.0 * daze_g, -880.0 * daze_g))
 
 	# Real physical stand-up push scaled by body mass to overcome gravity cleanly
 	if standup_input:
-		var freedom: float = clampf(1.0 - top_pressure_on_me * 0.68, 0.25, 1.0)
-		var f_up: float = -17200.0 * freedom
+		var freedom: float = clampf(1.0 - top_pressure_on_me * 0.68, 0.25, 1.0) * daze_g
+		var f_up: float = -22500.0 * freedom
 		for part: RigidBody2D in _get_all_parts():
-			part.apply_central_force(Vector2(0.0, f_up * (part.mass / 13.2)))
+			part.apply_central_force(Vector2(0.0, f_up * (part.mass / TOTAL_BODY_MASS)))
 		var u_err: float = wrapf(0.0 - torso.rotation, -PI, PI)
 		torso.apply_torque(clampf(u_err * KP_GETUP * freedom - torso.angular_velocity * KD_GETUP, -MAX_TORSO_TORQUE * 0.72, MAX_TORSO_TORQUE * 0.72))
 		if top_pressure_on_me > 0.40:
@@ -1561,8 +1635,8 @@ func _apply_ground_pd(delta: float) -> void:
 	elif is_physically_down() and dist_to_opp > 110.0 and absf(torso.global_position.x) > 335.0:
 		# Corner face-down anti-stall safety
 		var center_dir: float = -signf(torso.global_position.x)
-		torso.apply_central_force(Vector2(center_dir * 900.0, -1400.0))
-		torso.apply_torque(clampf(wrapf(0.0 - torso.rotation, -PI, PI) * 85000.0, -120000.0, 120000.0))
+		torso.apply_central_force(Vector2(center_dir * 1240.0, -1920.0))
+		torso.apply_torque(clampf(wrapf(0.0 - torso.rotation, -PI, PI) * 118000.0, -165000.0, 165000.0))
 
 	_apply_relative_limb_pd(head, clampf(-torso.rotation * 0.12, -0.22, 0.22), KP_HEAD * 0.65, KD_HEAD, MAX_HEAD_TORQUE * 0.65, 0.65)
 	var lead_arm: RigidBody2D = _get_lead_arm()
@@ -1623,14 +1697,15 @@ func _apply_balance_pd(delta: float) -> void:
 
 	if grounded and posture_factor > 0.05:
 		var height_err: float = target_y - torso.global_position.y
-		var kp_h: float = 1900.0 if is_getting_up else KP_HEIGHT
-		var kd_h: float = 180.0 if is_getting_up else KD_HEIGHT
+		var daze_b: float = 0.62 if dazed_timer > 0.0 else 1.0
+		var kp_h: float = (2660.0 * daze_b) if is_getting_up else KP_HEIGHT
+		var kd_h: float = 250.0 if is_getting_up else KD_HEIGHT
 		var fy: float = height_err * kp_h - torso.linear_velocity.y * kd_h
-		fy = clampf(fy, -MAX_UP_FORCE, 4500.0) * posture_factor
+		fy = clampf(fy, -MAX_UP_FORCE, 6300.0) * posture_factor
 		torso.apply_central_force(Vector2(0.0, fy))
 
 		if not is_getting_up and not round_ended and absf(move_input) > 0.05:
-			var speed_mult: float = get_walk_speed_mult()
+			var speed_mult: float = get_walk_speed_mult() * daze_b
 			if is_low_posture():
 				speed_mult *= LOW_POSTURE_SPEED_MULT
 			if is_gripping:
@@ -1760,6 +1835,80 @@ func _guard_joint_anchor(limb: RigidBody2D, torso_local: Vector2, limb_local: Ve
 	limb.linear_velocity = limb.linear_velocity.lerp(torso.linear_velocity, 0.75)
 
 
+func _apply_anatomical_limits() -> void:
+	var tone_mult: float = 1.0
+	if round_ended and not is_winner:
+		tone_mult = 0.35
+	elif stun_timer > 0.0:
+		tone_mult = 0.58
+	elif dazed_timer > 0.0:
+		tone_mult = 0.72
+
+	var f: float = float(facing)
+	# Active Ukemi tucks chin and throws free arm down to absorb breakfall
+	if ukemi_timer > 0.0 and not round_ended:
+		_apply_relative_limb_pd(head, f * 0.25, 19500.0, 2400.0, 24000.0, 1.0)
+		var slap_arm: RigidBody2D = _get_trail_arm()
+		_apply_relative_limb_pd(slap_arm, -f * 0.92, KP_ARM * 1.35, KD_ARM * 1.1, MAX_ARM_TORQUE * 1.2, 1.0)
+	else:
+		# Stable wrt head inertia (~152) and dt=1/60: kd*dt/I = 0.35 < 0.5
+		_apply_soft_joint_limit(head, -0.18, 0.18, 26000.0 * maxf(0.75, tone_mult), 3200.0, 26000.0)
+
+	for leg: RigidBody2D in [front_leg, back_leg]:
+		_apply_soft_joint_limit(leg, -0.96, 0.96, KP_LEG * 0.38 * tone_mult, KD_LEG * 0.55, MAX_LEG_TORQUE * 0.65)
+	for arm: RigidBody2D in [front_arm, back_arm]:
+		_apply_soft_joint_limit(arm, -1.85, 1.85, KP_ARM * 0.48 * tone_mult, KD_ARM * 0.65, MAX_ARM_TORQUE * 0.75)
+
+
+func _apply_soft_joint_limit(body: RigidBody2D, lo: float, hi: float, kp: float, kd: float, max_t: float) -> void:
+	var rel: float = wrapf(body.rotation - torso.rotation, -PI, PI)
+	if rel >= lo and rel <= hi:
+		return
+	var clamped: float = clampf(rel, lo, hi)
+	var err: float = clamped - rel
+	var rel_ang_vel: float = body.angular_velocity - torso.angular_velocity
+	body.apply_torque(clampf(err * kp - rel_ang_vel * kd, -max_t, max_t))
+
+
+func _evaluate_impact_consequence(body_part: String, speed: float, world_pos: Vector2) -> void:
+	if round_ended or age_timer < 0.45 or _impact_zone_cooldown > 0.0:
+		return
+	var front_down: float = Vector2(float(facing), 0.0).rotated(torso.rotation).dot(Vector2.DOWN)
+	var is_head_hit: bool = (body_part == "head" and speed >= HEAD_SLAM_SPEED_MIN) or ((body_part == "torso" or body_part == "torso_slam") and front_down >= 0.48 and speed >= FACEPLANT_SPEED_MIN) or (head.global_position.y >= -24.0 and absf(last_head_vel.y) >= HEAD_SLAM_SPEED_MIN)
+	var is_heavy_hit: bool = not is_head_hit and speed >= HEAVY_FALL_SPEED_MIN and (thrown_timer > 0.0 or absf(torso.rotation) >= 0.55 or absf(get_back_dot()) >= 0.35)
+	if not is_head_hit and not is_heavy_hit:
+		return
+
+	var norm: float = clampf((speed - (HEAD_SLAM_SPEED_MIN if is_head_hit else HEAVY_FALL_SPEED_MIN)) / 240.0, 0.0, 1.0)
+	var base_cost: float = lerpf(STAMINA_HEAD_MIN, STAMINA_HEAD_MAX, norm) if is_head_hit else lerpf(STAMINA_HEAVY_MIN, STAMINA_HEAVY_MAX, norm)
+	if ukemi_window_timer > 0.0:
+		ukemi_window_timer = 0.0
+		ukemi_timer = UKEMI_ANIM_SEC
+		ukemi_flash = 0.52
+		last_impact_kind = "ukemi"
+		_impact_zone_cooldown = 0.55
+		stamina = maxf(0.0, stamina - base_cost * 0.30)
+		stun_timer = maxf(0.0, stun_timer - 0.25)
+		var slap_pos: Vector2 = _get_trail_arm().to_global(Vector2(0.0, 22.0))
+		impact_consequence.emit(judoka_id, "ukemi", norm, Vector2(slap_pos.x, -2.0))
+		return
+
+	if is_head_hit:
+		dazed_timer = maxf(dazed_timer, lerpf(DAZED_HEAD_MIN, DAZED_HEAD_MAX, norm))
+		head_slam_flash = 0.58
+		stamina = maxf(0.0, stamina - base_cost)
+		kuzushi = clampf(kuzushi + (0.45 if front_down >= 0.0 else -0.45), -1.0, 1.0)
+		last_impact_kind = "head_slam"
+		_impact_zone_cooldown = 0.65
+		impact_consequence.emit(judoka_id, "head_slam", norm, head.global_position)
+	else:
+		dazed_timer = maxf(dazed_timer, lerpf(DAZED_HEAVY_MIN, DAZED_HEAVY_MAX, norm))
+		stamina = maxf(0.0, stamina - base_cost)
+		last_impact_kind = "heavy_fall"
+		_impact_zone_cooldown = 0.55
+		impact_consequence.emit(judoka_id, "heavy_fall", norm, world_pos)
+
+
 func _check_ground_slam() -> void:
 	if round_ended or age_timer < 0.45 or impact_debounce > 0.0 or thrown_timer <= 0.0 or thrown_power < 0.55:
 		return
@@ -1771,6 +1920,7 @@ func _check_ground_slam() -> void:
 	if speed < 105.0 and absf(torso.rotation) < 0.85:
 		return
 	impact_debounce = 0.55
+	_evaluate_impact_consequence("torso_slam", maxf(speed, absf(last_head_vel.y)), torso.global_position)
 	impact_reported.emit(judoka_id, maxf(speed, 120.0), get_back_dot(), "torso_slam")
 
 
@@ -1783,7 +1933,10 @@ func _on_torso_body_entered(body: Node) -> void:
 	var speed: float = maxf(absf(last_torso_vel.y), last_torso_vel.length() * 0.65)
 	if speed < 95.0:
 		return
+	if absf(wrapf(head.rotation - torso.rotation, -PI, PI)) > 0.16:
+		head.angular_velocity = lerpf(head.angular_velocity, torso.angular_velocity, 0.78)
 	impact_debounce = 0.22 if (absf(get_back_dot()) < 0.22 and absf(torso.rotation) < 0.85) else 0.55
+	_evaluate_impact_consequence("torso", speed, torso.global_position)
 	impact_reported.emit(judoka_id, speed, get_back_dot(), "torso")
 
 
@@ -1791,7 +1944,13 @@ func _on_head_body_entered(body: Node) -> void:
 	var col_obj := body as CollisionObject2D
 	if col_obj == null or (col_obj.collision_layer & 1) == 0:
 		return
-	if age_timer < 0.45 or impact_debounce > 0.0:
+	if age_timer < 0.45:
+		return
+	head.angular_velocity = lerpf(head.angular_velocity, torso.angular_velocity, 0.94)
+	var raw_speed: float = maxf(absf(last_head_vel.y), last_head_vel.length() * 0.72)
+	if raw_speed >= HEAD_SLAM_SPEED_MIN:
+		_evaluate_impact_consequence("head", raw_speed, head.global_position)
+	if impact_debounce > 0.0:
 		return
 	var speed: float = absf(last_head_vel.y)
 	if speed < 155.0:

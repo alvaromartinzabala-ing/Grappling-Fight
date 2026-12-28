@@ -1127,9 +1127,85 @@ func _run_checks() -> void:
 	_assert(not main.records_overlay.visible, "Records modal close failed")
 	_assert(main.btn_title_wardrobe.visible and main.btn_records_open.visible and main.btn_title_guide.visible and main.btn_career.disabled, "Pilar 4.5 Title nodes missing")
 
+	# (16) Pilar 5: Peso real, límites anatómicos, caídas con consecuencia (head_slam) y Ukemi activo
+	main.start_match(false, 1, "grappling", "nogi")
+	await physics_frame
+	var p5_events: Array[String] = []
+	var p5_cb: Callable = func(_id: int, kind: String, _intensity: float, _pos: Vector2) -> void:
+		p5_events.append(kind)
+	main.p2.impact_consequence.connect(p5_cb)
+	var stam_before_slam: float = main.p2.stamina
+	main.p2.age_timer = 1.0
+	main.p2.stun_timer = 0.8
+	main.p2.thrown_timer = 1.2
+	main.p2.thrown_power = 0.9
+	main.p2.place_in_pose(Vector2(200.0, -145.0), -1.25)
+	var max_neck_rel_p5: float = 0.0
+	for p_part: RigidBody2D in main.p2._get_all_parts():
+		p_part.linear_velocity = Vector2(0.0, 260.0)
+	for _i in range(42):
+		await physics_frame
+		max_neck_rel_p5 = maxf(max_neck_rel_p5, absf(wrapf(main.p2.head.rotation - main.p2.torso.rotation, -PI, PI)))
+		if main.p2.last_impact_kind != "":
+			break
+	var slam_kind: String = main.p2.last_impact_kind
+	var slam_daze: float = main.p2.dazed_timer
+	var slam_stam_loss: float = stam_before_slam - main.p2.stamina
+	_assert(slam_kind == "head_slam" and "head_slam" in p5_events, "Expected head_slam on unmitigated face/head fall, got kind=%s events=%s" % [slam_kind, str(p5_events)])
+	_assert(slam_daze > 0.0 and slam_stam_loss >= 14.0, "head_slam must daze and drain stamina (daze=%.2f loss=%.1f)" % [slam_daze, slam_stam_loss])
+	_assert(max_neck_rel_p5 <= 0.44, "Anatomical neck limit exceeded during fall: %.3f rad" % max_neck_rel_p5)
+	if main.p2.impact_consequence.is_connected(p5_cb):
+		main.p2.impact_consequence.disconnect(p5_cb)
+	main.reset_round()
+	await physics_frame
+	_assert(main.p2.dazed_timer == 0.0 and main.p2.ukemi_timer == 0.0 and main.p2.last_impact_kind == "", "reset_round() did not clear Pilar 5 impact/ukemi state")
+
+	# Active Ukemi in the pre-impact window cuts stamina loss and prevents head_slam daze
+	var p5_uk_events: Array[String] = []
+	var p5_uk_cb: Callable = func(_id: int, kind: String, _intensity: float, _pos: Vector2) -> void:
+		p5_uk_events.append(kind)
+	main.p2.impact_consequence.connect(p5_uk_cb)
+	var stam_before_uk: float = main.p2.stamina
+	main.p2.age_timer = 1.0
+	main.p2.stun_timer = 0.8
+	main.p2.thrown_timer = 1.2
+	main.p2.thrown_power = 0.9
+	main.p2.place_in_pose(Vector2(200.0, -145.0), -1.25)
+	for p_part: RigidBody2D in main.p2._get_all_parts():
+		p_part.linear_velocity = Vector2(0.0, 260.0)
+	var uk_pressed: bool = false
+	for _i in range(42):
+		await physics_frame
+		if not uk_pressed and main.p2.torso.global_position.y >= -78.0:
+			uk_pressed = true
+			Input.action_press("p2_down")
+		if main.p2.last_impact_kind != "":
+			break
+	if uk_pressed:
+		Input.action_release("p2_down")
+	var uk_kind: String = main.p2.last_impact_kind
+	var uk_daze: float = main.p2.dazed_timer
+	var uk_stam_loss: float = stam_before_uk - main.p2.stamina
+	_assert(uk_kind == "ukemi" and "ukemi" in p5_uk_events, "Expected active ukemi when pressing defense in fall window, got kind=%s events=%s" % [uk_kind, str(p5_uk_events)])
+	_assert(uk_stam_loss < slam_stam_loss * 0.55 and uk_daze < slam_daze, "Ukemi must cut stamina loss and prevent heavy daze (uk_loss=%.1f vs slam=%.1f, uk_daze=%.2f vs slam=%.2f)" % [uk_stam_loss, slam_stam_loss, uk_daze, slam_daze])
+	if main.p2.impact_consequence.is_connected(p5_uk_cb):
+		main.p2.impact_consequence.disconnect(p5_uk_cb)
+
+	# AI Ukemi probability scales cleanly by belt
+	var ai_chk := AiSparring.new()
+	ai_chk.set_difficulty(0)
+	var uk_w: float = ai_chk.get_ukemi_chance()
+	ai_chk.set_difficulty(1)
+	var uk_b: float = ai_chk.get_ukemi_chance()
+	ai_chk.set_difficulty(2)
+	var uk_p: float = ai_chk.get_ukemi_chance()
+	ai_chk.set_difficulty(3)
+	var uk_k: float = ai_chk.get_ukemi_chance()
+	_assert(uk_w < uk_b and uk_b < uk_p and uk_p < uk_k and uk_k >= 0.80, "AI Ukemi belt scaling invalid: %.2f %.2f %.2f %.2f" % [uk_w, uk_b, uk_p, uk_k])
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()

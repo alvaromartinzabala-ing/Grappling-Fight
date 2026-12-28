@@ -167,6 +167,49 @@ func play_tatami_slam(intensity: float) -> void:
 	})
 
 
+func play_head_slam(intensity: float) -> void:
+	var n: float = clampf(intensity, 0.25, 1.0)
+	_push_voice({
+		"kind": "thud",
+		"t": 0.0,
+		"dur": lerpf(0.36, 0.54, n),
+		"f0": lerpf(84.0, 102.0, n),
+		"f1": lerpf(28.0, 20.0, n),
+		"phase": 0.0,
+		"gain": lerpf(0.56, 0.96, n),
+	})
+	_push_voice({
+		"kind": "cloth",
+		"t": 0.0,
+		"dur": 0.068,
+		"lp": 0.0,
+		"cutoff": 0.22,
+		"atk": 0.004,
+		"gain": lerpf(0.36, 0.58, n),
+	})
+
+
+func play_ukemi_slap() -> void:
+	_push_voice({
+		"kind": "cloth",
+		"t": 0.0,
+		"dur": 0.075,
+		"lp": 0.0,
+		"cutoff": 0.64,
+		"atk": 0.002,
+		"gain": 0.72,
+	})
+	_push_voice({
+		"kind": "thud",
+		"t": 0.0,
+		"dur": 0.088,
+		"f0": 212.0,
+		"f1": 86.0,
+		"phase": 0.0,
+		"gain": 0.44,
+	})
+
+
 func play_footstep(intensity: float) -> void:
 	var n: float = clampf(intensity, 0.2, 1.0)
 	_push_voice({

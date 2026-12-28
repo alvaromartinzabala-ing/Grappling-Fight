@@ -14,6 +14,7 @@ var _attack_cd_max: float = 1.75
 var _grip_break_kuz: float = 0.52
 var _def_posture_kuz: float = 0.28
 var _sprawl_chance: float = 0.62
+var _ukemi_chance: float = 0.28
 var _punish_low_stamina: bool = false
 
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -23,6 +24,8 @@ var _tactic: String = "pull"
 var _attack_cooldown: float = 0.9
 var _react_rolled: bool = false
 var _react_action: String = "none"
+var _ukemi_rolled: bool = false
+var _ukemi_do: bool = false
 var _ground_cd: float = 0.4
 var _ground_frame_rolled: bool = false
 var _ground_framing: bool = false
@@ -47,6 +50,7 @@ func set_difficulty(level: int) -> void:
 		_grip_break_kuz = 0.65
 		_def_posture_kuz = 0.42
 		_sprawl_chance = 0.30
+		_ukemi_chance = 0.05
 		_punish_low_stamina = false
 	elif difficulty == 1:
 		# Cinturón Azul (Intermedio)
@@ -60,6 +64,7 @@ func set_difficulty(level: int) -> void:
 		_grip_break_kuz = 0.56
 		_def_posture_kuz = 0.33
 		_sprawl_chance = 0.50
+		_ukemi_chance = 0.28
 		_punish_low_stamina = false
 	elif difficulty == 2:
 		# Cinturón Violeta (Avanzado)
@@ -73,6 +78,7 @@ func set_difficulty(level: int) -> void:
 		_grip_break_kuz = 0.48
 		_def_posture_kuz = 0.27
 		_sprawl_chance = 0.68
+		_ukemi_chance = 0.58
 		_punish_low_stamina = false
 	else:
 		# Cinturón Negro (Maestro)
@@ -86,6 +92,7 @@ func set_difficulty(level: int) -> void:
 		_grip_break_kuz = 0.38
 		_def_posture_kuz = 0.23
 		_sprawl_chance = 0.86
+		_ukemi_chance = 0.86
 		_punish_low_stamina = true
 
 
@@ -105,6 +112,10 @@ func get_sprawl_chance() -> float:
 	return _sprawl_chance
 
 
+func get_ukemi_chance() -> float:
+	return _ukemi_chance
+
+
 func reset() -> void:
 	_think_timer = _think_min * 0.8
 	_phase_timer = 0.95 if difficulty < 2 else 0.65
@@ -112,6 +123,8 @@ func reset() -> void:
 	_attack_cooldown = _attack_cd_min * 0.85
 	_react_rolled = false
 	_react_action = "none"
+	_ukemi_rolled = false
+	_ukemi_do = false
 	_ground_cd = 0.35
 	_ground_frame_rolled = false
 	_ground_framing = false
@@ -145,6 +158,19 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 
 	var near_edge: bool = absf(self_j.torso.global_position.x) > 345.0
 	var center_dir: float = -signf(self_j.torso.global_position.x)
+
+	var falling_fast: bool = (self_j.thrown_timer > 0.0 or self_j.stun_timer > 0.0) and (self_j.torso.linear_velocity.y > 115.0 or self_j.head.linear_velocity.y > 115.0)
+	if falling_fast:
+		if not _ukemi_rolled:
+			_ukemi_rolled = true
+			var u_ch: float = 0.14 if practice_mode == "light_sparring" else _ukemi_chance
+			_ukemi_do = _rng.randf() < u_ch
+		if _ukemi_do and self_j.ukemi_window_timer <= 0.0 and (self_j.torso.global_position.y > -128.0 or self_j.head.global_position.y > -130.0):
+			self_j.set_input(0.0, 0.90, false, false, false, false)
+			return
+	else:
+		_ukemi_rolled = false
+		_ukemi_do = false
 
 	if self_j.stun_timer > 0.0 or self_j.getup_timer > 0.0:
 		self_j.set_input(0.0, 0.0, false, false, false)

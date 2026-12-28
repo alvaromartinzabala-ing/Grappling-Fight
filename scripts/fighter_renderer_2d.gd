@@ -18,6 +18,8 @@ var _belt_b_pos: Array[Vector2] = []
 var _belt_b_prev: Array[Vector2] = []
 var _ik_cache: Dictionary = {}
 var _ik_dt: float = 1.0 / 60.0
+var _last_ik_state: String = "stand"
+var _ik_trans_blend: float = 1.0
 
 
 func get_spine_bend() -> float:
@@ -34,7 +36,8 @@ func _blend_ik_target(key: String, desired: Vector2, max_step: float = 18.0) -> 
 	if not prev.is_finite():
 		_ik_cache[key] = desired
 		return desired
-	var alpha: float = minf(1.0, _ik_dt * 18.0)
+	var rate: float = lerpf(8.5, 18.0, _ik_trans_blend)
+	var alpha: float = minf(1.0, _ik_dt * rate)
 	var step_v: Vector2 = (desired - prev) * alpha
 	if step_v.length() > max_step:
 		step_v = step_v.normalized() * max_step
@@ -64,6 +67,8 @@ func reset_belt(j: Judoka) -> void:
 		_belt_b_prev.append(pb)
 	_belt_init = true
 	_ik_cache.clear()
+	_last_ik_state = "stand"
+	_ik_trans_blend = 1.0
 
 
 func step(delta: float, j: Judoka) -> void:
@@ -71,7 +76,13 @@ func step(delta: float, j: Judoka) -> void:
 		return
 	var fatigue: float = clampf((100.0 - j.stamina) / 100.0, 0.0, 1.0)
 	_ik_dt = clampf(delta, 0.001, 0.05)
-	_breath_phase += delta * lerpf(2.8, 6.8, fatigue)
+	var cur_state: String = "ukemi" if j.ukemi_timer > 0.0 else ("sub" if (j.sub_locked_as_attacker or j.sub_locked_as_defender) else ("ground" if j.in_ground_exchange else ("fall" if j.stun_timer > 0.0 else ("throw" if (j.tsukuri_timer > 0.0 or j.shoot_timer > 0.0 or j.action_timer > 0.0) else ("getup" if j.getup_timer > 0.0 else "stand")))))
+	if cur_state != _last_ik_state:
+		_last_ik_state = cur_state
+		_ik_trans_blend = 0.25
+	else:
+		_ik_trans_blend = minf(1.0, _ik_trans_blend + delta * 6.0)
+	_breath_phase += delta * lerpf(2.8, 7.6, fatigue)
 	_tremor_phase += delta * 42.0
 
 	var f: float = float(j.facing)
@@ -80,15 +91,20 @@ func step(delta: float, j: Judoka) -> void:
 		sub_bend = -0.32 * f
 	elif j.sub_locked_as_attacker and (j.active_sub_id == "arm_triangle" or j.active_sub_id == "collar_choke"):
 		sub_bend = 0.26 * f
+	var entry_lean: float = (0.18 * f if j.tsukuri_timer > 0.0 else 0.0) + (0.30 * f if j.shoot_timer > 0.0 else 0.0)
+	var slump_lean: float = clampf((40.0 - j.stamina) / 40.0, 0.0, 1.0) * 0.08 * f
 	var target_bend: float = clampf(
 		-j.torso.angular_velocity * 0.075
-		+ j.move_input * f * 0.065
+		+ j.move_input * f * 0.075
+		+ entry_lean
+		+ slump_lean
 		+ (0.32 * f if j.active_technique == "seoi" else 0.0)
 		+ (0.30 * f if j.active_technique == "osoto" else 0.0)
 		+ (-0.26 * f if j.upa_flash > 0.0 else 0.0)
+		+ (0.20 * f if j.ukemi_timer > 0.0 else 0.0)
 		+ sub_bend,
-		-0.36,
-		0.36
+		-0.38,
+		0.38
 	)
 	_spine_bend = lerpf(_spine_bend, target_bend, minf(1.0, delta * 11.5))
 
@@ -178,23 +194,25 @@ func _rim_color(j: Judoka) -> Color:
 
 
 func _fatigue_jitter(j: Judoka, scale_px: float) -> Vector2:
-	if j.stamina >= 30.0 and not j.sub_locked_as_defender:
+	if j.stamina >= 30.0 and not j.sub_locked_as_defender and j.dazed_timer <= 0.0:
 		return Vector2.ZERO
-	var amp: float = scale_px * (1.0 if j.sub_locked_as_defender else clampf((30.0 - j.stamina) / 30.0, 0.25, 1.0))
+	var daze_amp: float = 1.15 if j.dazed_timer > 0.0 else 0.0
+	var amp: float = scale_px * maxf(daze_amp, 1.0 if j.sub_locked_as_defender else clampf((30.0 - j.stamina) / 30.0, 0.25, 1.0))
 	return Vector2(sin(_tremor_phase + float(j.judoka_id) * 1.7) * amp, cos(_tremor_phase * 1.23) * amp * 0.6)
 
 
 func draw_torso(j: Judoka, vis: Node2D) -> void:
 	var f: float = float(j.facing)
 	var fatigue: float = clampf((100.0 - j.stamina) / 100.0, 0.0, 1.0)
-	var breath: float = sin(_breath_phase) * lerpf(0.9, 2.7, fatigue)
+	var breath: float = sin(_breath_phase) * lerpf(1.0, 3.2, fatigue)
+	var slump_y: float = clampf((40.0 - j.stamina) / 40.0, 0.0, 1.0) * 3.6
 	var bend_x: float = _spine_bend * 11.0
 	var rim: Color = _rim_color(j)
 
 	# Upper neck stem so head/torso never gap at extreme rotation
-	vis.draw_rect(Rect2(-6.5, -40.0, 13.0, 12.0), j._skin_shade)
+	vis.draw_rect(Rect2(-6.5, -40.0 + slump_y * 0.5, 13.0, 12.0), j._skin_shade)
 
-	var chest_w: float = 21.0 + breath * 0.45
+	var chest_w: float = 21.0 + breath * 0.55
 	var waist_w: float = 16.5
 	var hip_w: float = 18.5
 	var pelvis := PackedVector2Array([
@@ -203,11 +221,12 @@ func draw_torso(j: Judoka, vis: Node2D) -> void:
 		Vector2(hip_w, 37.0),
 		Vector2(-hip_w, 37.0),
 	])
+	var sh_y: float = -30.0 + slump_y - breath * 0.45
 	var chest := PackedVector2Array([
-		Vector2(-chest_w + bend_x, -30.0),
-		Vector2(-10.0 + bend_x, -35.0),
-		Vector2(10.0 + bend_x, -35.0),
-		Vector2(chest_w + bend_x, -30.0),
+		Vector2(-chest_w + bend_x, sh_y),
+		Vector2(-10.0 + bend_x, -35.0 + slump_y * 0.5 - breath * 0.35),
+		Vector2(10.0 + bend_x, -35.0 + slump_y * 0.5 - breath * 0.35),
+		Vector2(chest_w + bend_x, sh_y),
 		Vector2(waist_w + 1.5, 12.0),
 		Vector2(-waist_w - 1.5, 12.0),
 	])
@@ -347,6 +366,8 @@ func draw_torso(j: Judoka, vis: Node2D) -> void:
 		vis.draw_arc(Vector2(f * 10.0, 16.0), 34.0, -0.4, PI + 0.4, 20, Color("48c2e0", minf(1.0, j.sprawl_flash * 2.2)), 3.8)
 	if j.kaeshi_flash > 0.0:
 		vis.draw_arc(Vector2.ZERO, 35.0, 0.0, TAU, 24, Color("f5b942", minf(1.0, j.kaeshi_flash * 2.0)), 3.8)
+	if j.ukemi_flash > 0.0:
+		vis.draw_arc(Vector2(-f * 10.0, 6.0), 34.0, -0.2, PI + 0.2, 20, Color("8cd6ad", minf(1.0, j.ukemi_flash * 2.1)), 3.4)
 
 
 func _draw_belt_chain(vis: Node2D, chain: Array[Vector2], col: Color) -> void:
@@ -371,47 +392,59 @@ func _close_poly(poly: PackedVector2Array) -> PackedVector2Array:
 func draw_head(j: Judoka, vis: Node2D) -> void:
 	var f: float = float(j.facing)
 	var rim: Color = _rim_color(j)
-	vis.draw_rect(Rect2(-6.0, 8.5, 12.0, 11.0), j._skin_shade)
+	var dazed: bool = j.dazed_timer > 0.0 or j.head_slam_flash > 0.0
+	var head_off: Vector2 = _fatigue_jitter(j, 1.35) if dazed else Vector2.ZERO
+	if j.ukemi_timer > 0.0:
+		head_off += Vector2(f * 3.0, 4.2)
+	vis.draw_rect(Rect2(-6.0 + head_off.x * 0.4, 8.5, 12.0, 11.0), j._skin_shade)
 	# Sculpted cranium + strong jaw contour
 	var skull := PackedVector2Array([
-		Vector2(-f * 13.5, -5.0),
-		Vector2(-f * 9.0, -14.8),
-		Vector2(f * 3.5, -15.4),
-		Vector2(f * 13.2, -8.0),
-		Vector2(f * 14.2, 1.5),
-		Vector2(f * 11.8, 10.6),
-		Vector2(f * 4.0, 14.2),
-		Vector2(-f * 6.5, 11.8),
-		Vector2(-f * 13.2, 4.0),
+		Vector2(-f * 13.5, -5.0) + head_off,
+		Vector2(-f * 9.0, -14.8) + head_off,
+		Vector2(f * 3.5, -15.4) + head_off,
+		Vector2(f * 13.2, -8.0) + head_off,
+		Vector2(f * 14.2, 1.5) + head_off,
+		Vector2(f * 11.8, 10.6) + head_off,
+		Vector2(f * 4.0, 14.2) + head_off,
+		Vector2(-f * 6.5, 11.8) + head_off,
+		Vector2(-f * 13.2, 4.0) + head_off,
 	])
 	vis.draw_colored_polygon(skull, j._skin_color)
+	if j.head_slam_flash > 0.0:
+		vis.draw_colored_polygon(skull, Color(0.84, 0.34, 0.24, minf(0.32, j.head_slam_flash * 0.6)))
 	var jaw_shade := PackedVector2Array([
-		Vector2(-f * 13.2, 4.0), Vector2(-f * 6.5, 11.8),
-		Vector2(f * 4.0, 14.2), Vector2(f * 2.5, 8.2),
-		Vector2(-f * 7.0, 3.0), Vector2(-f * 12.8, -1.0),
+		Vector2(-f * 13.2, 4.0) + head_off, Vector2(-f * 6.5, 11.8) + head_off,
+		Vector2(f * 4.0, 14.2) + head_off, Vector2(f * 2.5, 8.2) + head_off,
+		Vector2(-f * 7.0, 3.0) + head_off, Vector2(-f * 12.8, -1.0) + head_off,
 	])
 	vis.draw_colored_polygon(jaw_shade, j._skin_shade)
 	vis.draw_polyline(_close_poly(skull), j._skin_shade.darkened(0.24), 1.5)
 	# Serious short hair crop
 	var hair := PackedVector2Array([
-		Vector2(-f * 14.2, 3.2),
-		Vector2(-f * 14.6, -5.8),
-		Vector2(-f * 10.0, -15.6),
-		Vector2(f * 4.2, -16.2),
-		Vector2(f * 13.6, -9.2),
-		Vector2(f * 10.8, -5.6),
-		Vector2(f * 0.5, -7.2),
-		Vector2(-f * 7.5, -2.5),
-		Vector2(-f * 11.5, 3.5),
+		Vector2(-f * 14.2, 3.2) + head_off,
+		Vector2(-f * 14.6, -5.8) + head_off,
+		Vector2(-f * 10.0, -15.6) + head_off,
+		Vector2(f * 4.2, -16.2) + head_off,
+		Vector2(f * 13.6, -9.2) + head_off,
+		Vector2(f * 10.8, -5.6) + head_off,
+		Vector2(f * 0.5, -7.2) + head_off,
+		Vector2(-f * 7.5, -2.5) + head_off,
+		Vector2(-f * 11.5, 3.5) + head_off,
 	])
 	vis.draw_colored_polygon(hair, j._hair_color)
-	vis.draw_arc(Vector2(f * 2.0, -1.5), 14.2, -PI * 0.72, -PI * 0.16, 12, rim, 1.5)
-	# Ear & resolute brow/eye/nose/mouth
-	vis.draw_circle(Vector2(-f * 3.0, 2.2), 3.1, j._skin_shade)
-	vis.draw_line(Vector2(f * 4.2, -3.2), Vector2(f * 11.6, -1.2), j._hair_color, 2.2)
-	vis.draw_line(Vector2(f * 6.8, 0.9), Vector2(f * 10.5, 0.9), j._hair_color, 1.8)
-	vis.draw_line(Vector2(f * 13.3, 0.5), Vector2(f * 14.6, 3.6), j._skin_shade.darkened(0.28), 1.4)
-	vis.draw_line(Vector2(f * 7.0, 6.8), Vector2(f * 11.4, 6.3), j._skin_shade.darkened(0.38), 1.4)
+	vis.draw_arc(Vector2(f * 2.0, -1.5) + head_off, 14.2, -PI * 0.72, -PI * 0.16, 12, rim, 1.5)
+	# Ear & expressive brow/eye/nose/mouth
+	vis.draw_circle(Vector2(-f * 3.0, 2.2) + head_off, 3.1, j._skin_shade)
+	if dazed:
+		vis.draw_line(Vector2(f * 3.8, -4.0) + head_off, Vector2(f * 11.8, -0.2) + head_off, j._hair_color, 2.5)
+		vis.draw_line(Vector2(f * 6.2, 0.2) + head_off, Vector2(f * 10.8, 2.0) + head_off, j._hair_color, 2.0)
+		vis.draw_line(Vector2(f * 6.2, 2.2) + head_off, Vector2(f * 10.8, 0.4) + head_off, j._hair_color, 1.7)
+		vis.draw_line(Vector2(f * 6.4, 7.6) + head_off, Vector2(f * 11.6, 5.6) + head_off, j._skin_shade.darkened(0.45), 1.9)
+	else:
+		vis.draw_line(Vector2(f * 4.2, -3.2) + head_off, Vector2(f * 11.6, -1.2) + head_off, j._hair_color, 2.2)
+		vis.draw_line(Vector2(f * 6.8, 0.9) + head_off, Vector2(f * 10.5, 0.9) + head_off, j._hair_color, 1.8)
+		vis.draw_line(Vector2(f * 7.0, 6.8) + head_off, Vector2(f * 11.4, 6.3) + head_off, j._skin_shade.darkened(0.38), 1.4)
+	vis.draw_line(Vector2(f * 13.3, 0.5) + head_off, Vector2(f * 14.6, 3.6) + head_off, j._skin_shade.darkened(0.28), 1.4)
 
 
 func _get_world_leg_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vector2:
@@ -457,13 +490,18 @@ func _get_world_leg_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 	if grounded_ik:
 		var hip_world: Vector2 = body.to_global(Vector2(0.0, -32.0))
 		var stance_x: float = f * (6.0 if is_lead else -5.0)
+		var flex_y: float = 0.0
 		if j.is_low_posture() or j.active_technique == "seoi" or is_shooting:
-			stance_x = f * (14.0 if is_lead else -18.0)
-		var ankle_world := Vector2(hip_world.x + stance_x, -5.5)
+			stance_x = f * (15.0 if is_lead else -19.0)
+			flex_y = -2.2
+		elif j.tsukuri_timer > 0.0 or j.shoot_timer > 0.0:
+			stance_x = f * (18.0 if is_lead else -16.0)
+			flex_y = -2.8
+		var ankle_world := Vector2(hip_world.x + stance_x, -5.5 + flex_y)
 		if absf(j.move_input) > 0.08 and not j.round_ended:
 			var swing_val: float = sin(j.walk_phase) * (1.0 if is_lead else -1.0)
-			ankle_world.x += swing_val * 6.0
-			ankle_world.y -= maxf(0.0, swing_val) * 4.0
+			ankle_world.x += swing_val * 7.0
+			ankle_world.y -= maxf(0.0, swing_val) * 5.2
 		return ankle_world
 	return body.to_global(Vector2(0.0, 26.0))
 
@@ -471,6 +509,8 @@ func _get_world_leg_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 func _get_world_arm_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vector2:
 	var f: float = float(j.facing)
 	var opp: Judoka = j.opponent
+	if j.ukemi_timer > 0.0 and not is_lead:
+		return Vector2(j.torso.global_position.x - f * 48.0, -4.0)
 	if opp != null and j.sub_locked_as_attacker:
 		match j.active_sub_id:
 			"armbar":
@@ -630,3 +670,5 @@ func draw_arm(j: Judoka, body: RigidBody2D, vis: Node2D) -> void:
 		vis.draw_arc(hand, 7.6, 0.0, TAU, 16, Color("5ad1eb") if j.is_sweaty_slip() else Color("e3b24c"), 1.8)
 	if j.grip_break_flash > 0.0 and is_lead:
 		vis.draw_arc(hand, 13.5, 0.0, TAU, 16, Color("e06a4a", j.grip_break_flash * 3.0), 2.6)
+	if j.ukemi_timer > 0.10 and not is_lead:
+		vis.draw_arc(hand, 12.0 + (0.28 - j.ukemi_timer) * 42.0, 0.0, TAU, 14, Color("8cd6ad", clampf(j.ukemi_timer * 3.2, 0.0, 0.85)), 2.4)

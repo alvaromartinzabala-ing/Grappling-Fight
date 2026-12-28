@@ -3,16 +3,16 @@
 [ext_resource type="Script" path="res://scripts/judoka.gd" id="1_judoka"]
 
 [sub_resource type="PhysicsMaterial" id="PM_torso"]
-friction = 0.55
-bounce = 0.02
+friction = 0.82
+bounce = 0.0
 
 [sub_resource type="CapsuleShape2D" id="Shape_torso"]
 radius = 19.0
 height = 70.0
 
 [sub_resource type="PhysicsMaterial" id="PM_limb"]
-friction = 0.8
-bounce = 0.02
+friction = 0.88
+bounce = 0.0
 
 [sub_resource type="CircleShape2D" id="Shape_head"]
 radius = 15.0
@@ -22,8 +22,8 @@ radius = 8.0
 height = 56.0
 
 [sub_resource type="PhysicsMaterial" id="PM_leg"]
-friction = 1.18
-bounce = 0.01
+friction = 1.38
+bounce = 0.0
 
 [sub_resource type="CapsuleShape2D" id="Shape_leg"]
 radius = 10.0
@@ -34,60 +34,60 @@ script = ExtResource("1_judoka")
 
 [node name="Torso" type="RigidBody2D" parent="."]
 position = Vector2(0, -96)
-mass = 6.0
+mass = 8.4
 physics_material_override = SubResource("PM_torso")
-linear_damp = 0.65
-angular_damp = 2.0
+linear_damp = 0.78
+angular_damp = 2.6
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Torso"]
 shape = SubResource("Shape_torso")
 
 [node name="Head" type="RigidBody2D" parent="."]
 position = Vector2(0, -148)
-mass = 1.2
+mass = 1.35
 physics_material_override = SubResource("PM_limb")
-linear_damp = 0.55
-angular_damp = 2.8
+linear_damp = 0.7
+angular_damp = 3.8
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Head"]
 shape = SubResource("Shape_head")
 
 [node name="FrontArm" type="RigidBody2D" parent="."]
 position = Vector2(8, -96)
-mass = 1.0
+mass = 1.15
 physics_material_override = SubResource("PM_limb")
-linear_damp = 0.5
-angular_damp = 2.2
+linear_damp = 0.65
+angular_damp = 2.9
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="FrontArm"]
 shape = SubResource("Shape_arm")
 
 [node name="BackArm" type="RigidBody2D" parent="."]
 position = Vector2(-8, -96)
-mass = 1.0
+mass = 1.15
 physics_material_override = SubResource("PM_limb")
-linear_damp = 0.5
-angular_damp = 2.2
+linear_damp = 0.65
+angular_damp = 2.9
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="BackArm"]
 shape = SubResource("Shape_arm")
 
 [node name="FrontLeg" type="RigidBody2D" parent="."]
 position = Vector2(9, -36)
-mass = 2.0
+mass = 2.6
 physics_material_override = SubResource("PM_leg")
-linear_damp = 0.6
-angular_damp = 2.0
+linear_damp = 0.72
+angular_damp = 2.6
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="FrontLeg"]
 shape = SubResource("Shape_leg")
 
 [node name="BackLeg" type="RigidBody2D" parent="."]
 position = Vector2(-9, -36)
-mass = 2.0
+mass = 2.6
 physics_material_override = SubResource("PM_leg")
-linear_damp = 0.6
-angular_damp = 2.0
+linear_damp = 0.72
+angular_damp = 2.6
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="BackLeg"]
 shape = SubResource("Shape_leg")
@@ -95,16 +95,16 @@ shape = SubResource("Shape_leg")
 [node name="NeckJoint" type="PinJoint2D" parent="."]
 position = Vector2(0, -132)
 softness = 0.0
-bias = 0.2
+bias = 0.25
 disable_collision = true
 angular_limit_enabled = false
-angular_limit_lower = -0.36
-angular_limit_upper = 0.36
+angular_limit_lower = -0.35
+angular_limit_upper = 0.35
 
 [node name="FrontHipJoint" type="PinJoint2D" parent="."]
 position = Vector2(9, -68)
 softness = 0.0
-bias = 0.2
+bias = 0.25
 disable_collision = true
 angular_limit_enabled = true
 angular_limit_lower = -1.2
@@ -113,7 +113,7 @@ angular_limit_upper = 1.2
 [node name="BackHipJoint" type="PinJoint2D" parent="."]
 position = Vector2(-9, -68)
 softness = 0.0
-bias = 0.2
+bias = 0.25
 disable_collision = true
 angular_limit_enabled = true
 angular_limit_lower = -1.2
@@ -122,7 +122,7 @@ angular_limit_upper = 1.2
 [node name="FrontShoulderJoint" type="PinJoint2D" parent="."]
 position = Vector2(8, -118)
 softness = 0.0
-bias = 0.2
+bias = 0.25
 disable_collision = true
 angular_limit_enabled = true
 angular_limit_lower = -2.35
@@ -131,7 +131,7 @@ angular_limit_upper = 2.35
 [node name="BackShoulderJoint" type="PinJoint2D" parent="."]
 position = Vector2(-8, -118)
 softness = 0.0
-bias = 0.2
+bias = 0.25
 disable_collision = true
 angular_limit_enabled = true
 angular_limit_lower = -2.35

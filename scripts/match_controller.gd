@@ -369,6 +369,7 @@ var _capture_pilar32: bool = false
 var _capture_pilar33: bool = false
 var _capture_pilar4: bool = false
 var _capture_pilar45: bool = false
+var _capture_pilar5: bool = false
 var _capture_release_check: bool = false
 var _capture_frame: int = 0
 var _capture_phase: int = 0
@@ -487,7 +488,19 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar4-5" in uargs:
+	if "--capture-pilar5" in uargs:
+		_capture_pilar5 = true
+		_capture_dir = "/tmp/gf_pilar5"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+		progression.persistence_enabled = false
+		start_match(false, 1, "judo", "gi")
+		_banner_remaining = 0.0
+		banner_label.visible = false
+		sub_banner_label.visible = false
+	elif "--capture-pilar4-5" in uargs:
 		_capture_pilar45 = true
 		_capture_dir = "/tmp/gf_pilar4_5"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -2372,7 +2385,7 @@ func return_to_title() -> void:
 		start_title_demo()
 	if dojo_music != null:
 		dojo_music.set_intensity_mode("menu")
-	if update_manager != null and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -2456,6 +2469,8 @@ func _spawn_judokas() -> void:
 		p2._belt_color = BELT_COLORS[clampi(ai_difficulty, 0, 3)]
 	p1.impact_reported.connect(_on_judoka_impact)
 	p2.impact_reported.connect(_on_judoka_impact)
+	p1.impact_consequence.connect(_on_impact_consequence)
+	p2.impact_consequence.connect(_on_impact_consequence)
 	p1.grip_changed.connect(_on_grip_changed)
 	p2.grip_changed.connect(_on_grip_changed)
 	p1.grip_broken.connect(_on_grip_broken)
@@ -2501,6 +2516,8 @@ func _destroy_judokas() -> void:
 			continue
 		if j.impact_reported.is_connected(_on_judoka_impact):
 			j.impact_reported.disconnect(_on_judoka_impact)
+		if j.impact_consequence.is_connected(_on_impact_consequence):
+			j.impact_consequence.disconnect(_on_impact_consequence)
 		if j.grip_changed.is_connected(_on_grip_changed):
 			j.grip_changed.disconnect(_on_grip_changed)
 		if j.grip_broken.is_connected(_on_grip_broken):
@@ -2774,7 +2791,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar45:
+	if _capture_pilar5:
+		_step_capture_pilar5(real_dt)
+	elif _capture_pilar45:
 		_step_capture_pilar45(real_dt)
 	elif _capture_pilar4:
 		_step_capture_pilar4(real_dt)
@@ -2912,6 +2931,10 @@ func _physics_process(delta: float) -> void:
 	if round_active and not practice_free_active and not tutorial.active:
 		_match_elapsed_sec += delta
 
+	if _capture_pilar5 and _capture_phase == 3:
+		_apply_capture_pilar5_inputs()
+		ground_judge.step(delta, p1, p2)
+		return
 	if round_active:
 		if _capture_pilar33:
 			_apply_capture_pilar33_inputs()
@@ -3242,6 +3265,34 @@ func _on_kaeshi_executed(defender_id: int, _attacker_id: int, technique: String)
 		_spawn_ring(def_j.torso.global_position, 82.0, Color("f5c556"), 0.42)
 		_spawn_dust(Vector2(def_j.torso.global_position.x, -2.0), 7, 0.85, 1.0)
 		_spawn_callout(def_j.torso.global_position + Vector2(0.0, -82.0), "KAESHI!", Color("f5c556"))
+
+
+func _on_impact_consequence(judoka_id: int, kind: String, intensity: float, world_pos: Vector2) -> void:
+	if title_demo_active:
+		if kind == "head_slam" or kind == "heavy_fall":
+			_spawn_dust(Vector2(world_pos.x, -2.0), 6, 0.75, 0.9)
+		return
+	if match_state != "playing":
+		return
+	if kind == "head_slam":
+		if round_active and not _ippon_focus_active and _hitstop_remaining <= 0.0 and _slowmo_remaining <= 0.0:
+			Engine.time_scale = HITSTOP_SCALE
+			_hitstop_remaining = 0.042
+			_pending_slowmo_sec = 0.0
+		sound_fx.play_head_slam(intensity)
+		_shake_power = maxf(_shake_power, lerpf(11.0, 19.5, intensity))
+		_spawn_dust(Vector2(world_pos.x, -2.0), int(round(lerpf(9.0, 16.0, intensity))), lerpf(0.95, 1.45, intensity), lerpf(1.05, 1.45, intensity))
+		_spawn_mat_mark(world_pos.x, 42.0, 1.35)
+		_spawn_ring(Vector2(world_pos.x, -10.0), 64.0, Color("e06a4a", 0.72), 0.34)
+	elif kind == "heavy_fall":
+		sound_fx.play_tatami_slam(lerpf(0.55, 0.90, intensity))
+		_shake_power = maxf(_shake_power, lerpf(6.0, 11.5, intensity))
+		_spawn_dust(Vector2(world_pos.x, -2.0), 8, 0.95, 1.1)
+	elif kind == "ukemi":
+		sound_fx.play_ukemi_slap()
+		_spawn_dust(Vector2(world_pos.x, -2.0), 8, 0.9, 0.92)
+		_spawn_ring(Vector2(world_pos.x, -6.0), 46.0, Color("8cd6ad", 0.78), 0.30)
+		_spawn_callout(Vector2(world_pos.x, -76.0), "UKEMI", Color("8cd6ad"))
 
 
 func _on_judoka_impact(judoka_id: int, impact_speed: float, back_dot: float, _body_part: String) -> void:
@@ -4176,6 +4227,8 @@ func _draw_overlay() -> void:
 	_draw_tsukuri_ring(p2)
 	_draw_shoot_ring(p1)
 	_draw_shoot_ring(p2)
+	_draw_daze_arc(p1)
+	_draw_daze_arc(p2)
 	if not ground_judge.active:
 		_draw_kuzushi_hint(p1, p2)
 		_draw_kuzushi_hint(p2, p1)
@@ -4269,6 +4322,16 @@ func _draw_diegetic_submission_arc(joint_pos: Vector2) -> void:
 	grip_overlay.draw_string(font, txt_pos, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, fill_col.lightened(0.22))
 
 
+func _draw_daze_arc(j: Judoka) -> void:
+	if j == null or j.dazed_timer <= 0.0 or j.round_ended:
+		return
+	var a: float = clampf(j.dazed_timer / 0.65, 0.25, 1.0)
+	var center: Vector2 = j.head.global_position + Vector2(0.0, -24.0)
+	var spin: float = _ambient_time * 5.2 + float(j.judoka_id)
+	grip_overlay.draw_arc(center, 15.0, spin, spin + 1.45, 10, Color("f0b454", 0.78 * a), 2.2)
+	grip_overlay.draw_arc(center, 15.0, spin + PI, spin + PI + 1.15, 10, Color("e06a4a", 0.72 * a), 2.0)
+
+
 func _draw_defend_badge(pos: Vector2) -> void:
 	var pulse: float = 0.72 + 0.28 * sin(_ambient_time * 18.0)
 	var shield := PackedVector2Array([
@@ -4334,6 +4397,110 @@ func _on_update_state_changed(st: String, msg: String, prog: float) -> void:
 		_:
 			btn_update.disabled = false
 			btn_update.text = "Actualizaciones"
+
+
+func _apply_capture_pilar5_inputs() -> void:
+	if p1 == null or p2 == null:
+		return
+	var dist: float = absf(p1.torso.global_position.x - p2.torso.global_position.x)
+	if _capture_frame == 0 and dist > 142.0:
+		p1.set_input(1.0, 0.0, false, false, false, false)
+	elif _capture_frame == 0:
+		_capture_frame = 1
+		p1.try_leg_takedown()
+		p1.set_input(0.0, 0.0, false, false, false, false)
+	else:
+		p1.set_input(0.0, 0.0, false, false, false, false)
+	p2.set_input(0.0, 0.0, false, false, false, false)
+
+
+func _step_capture_pilar5(real_dt: float) -> void:
+	if _capture_saving:
+		return
+	_capture_shot_timer += real_dt
+	if _capture_phase == 0 and _capture_shot_timer >= 0.70:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img0: Image = get_viewport().get_texture().get_image()
+		if img0 != null:
+			img0.save_png("%s/01_stance_weight.png" % _capture_dir)
+		print("CAP_P5 01_stance_weight.png p1_y=%.1f p2_y=%.1f" % [p1.torso.global_position.y, p2.torso.global_position.y])
+		start_match(false, 1, "grappling", "nogi")
+		_banner_remaining = 0.0
+		banner_label.visible = false
+		sub_banner_label.visible = false
+		p2.age_timer = 1.0
+		p2.stun_timer = 0.9
+		p2.thrown_timer = 1.2
+		p2.thrown_power = 0.9
+		p2.place_in_pose(Vector2(140.0, -148.0), -1.25)
+		for part: RigidBody2D in p2._get_all_parts():
+			part.linear_velocity = Vector2(0.0, 265.0)
+		_capture_phase = 1
+		_capture_shot_timer = 0.0
+		_capture_frame = 0
+		_capture_saving = false
+	elif _capture_phase == 1:
+		if p2.last_impact_kind == "head_slam" and _capture_frame == 0:
+			_capture_frame = 1
+			_capture_shot_timer = 0.0
+		if (_capture_frame == 1 and _capture_shot_timer >= 0.08) or _capture_shot_timer >= 1.2:
+			_capture_saving = true
+			await RenderingServer.frame_post_draw
+			var img1: Image = get_viewport().get_texture().get_image()
+			if img1 != null:
+				img1.save_png("%s/02_head_slam_impact.png" % _capture_dir)
+			print("CAP_P5 02_head_slam_impact.png kind=%s daze=%.2f stam=%.1f" % [p2.last_impact_kind, p2.dazed_timer, p2.stamina])
+			reset_round()
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p2.age_timer = 1.0
+			p2.stun_timer = 0.9
+			p2.thrown_timer = 1.2
+			p2.thrown_power = 0.9
+			p2.place_in_pose(Vector2(140.0, -148.0), -1.25)
+			for part: RigidBody2D in p2._get_all_parts():
+				part.linear_velocity = Vector2(0.0, 265.0)
+			_capture_phase = 2
+			_capture_shot_timer = 0.0
+			_capture_frame = 0
+			_capture_saving = false
+	elif _capture_phase == 2:
+		if p2.torso.global_position.y >= -78.0 and not Input.is_action_pressed("p2_down"):
+			Input.action_press("p2_down")
+		if p2.last_impact_kind == "ukemi" and _capture_frame == 0:
+			_capture_frame = 1
+			_capture_shot_timer = 0.0
+		if (_capture_frame == 1 and _capture_shot_timer >= 0.05) or _capture_shot_timer >= 1.2:
+			_capture_saving = true
+			await RenderingServer.frame_post_draw
+			var img2: Image = get_viewport().get_texture().get_image()
+			if img2 != null:
+				img2.save_png("%s/03_ukemi_breakfall.png" % _capture_dir)
+			Input.action_release("p2_down")
+			print("CAP_P5 03_ukemi_breakfall.png kind=%s daze=%.2f stam=%.1f uk=%.2f" % [p2.last_impact_kind, p2.dazed_timer, p2.stamina, p2.ukemi_timer])
+			start_match(false, 1, "grappling", "nogi")
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			_capture_phase = 3
+			_capture_shot_timer = 0.0
+			_capture_frame = 0
+			_capture_saving = false
+	elif _capture_phase == 3:
+		if _capture_frame == 1:
+			_capture_frame = 2
+			_capture_shot_timer = 0.0
+		if (_capture_frame == 2 and _capture_shot_timer >= 0.34) or _capture_shot_timer >= 2.2:
+			_capture_saving = true
+			await RenderingServer.frame_post_draw
+			var img3: Image = get_viewport().get_texture().get_image()
+			if img3 != null:
+				img3.save_png("%s/04_double_leg_weight.png" % _capture_dir)
+			print("CAP_P5 04_double_leg_weight.png p1=%s p2=%s jerr=%.3f" % [str(p1.torso.global_position), str(p2.torso.global_position), maxf(p1.get_max_joint_deviation(), p2.get_max_joint_deviation())])
+			_capture_saving = false
+			request_quit()
 
 
 func _step_capture_pilar45(real_dt: float) -> void:
