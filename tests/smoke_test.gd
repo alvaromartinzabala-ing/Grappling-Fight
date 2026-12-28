@@ -923,8 +923,73 @@ func _run_checks() -> void:
 	main.return_to_title()
 	_assert(is_equal_approx(Engine.time_scale, 1.0) and not main.slow_mo_active and not main._vignette_overlay.visible and not main._focus_bar_wrap.visible, "return_to_title did not clear slow-mo state/overlays")
 
+	# (13) Release 0.1.0-Beta: AppVersion, BootLoader guard, and UpdateManager offline unit tests
+	_assert(AppVersion.VERSION == "0.1.0-Beta" and AppVersion.BUILD_NUMBER == 1, "AppVersion mismatch")
+	_assert(main.version_label.text.contains("0.1.0-Beta") and main.btn_update.visible, "Title screen version/update UI missing")
+	_assert(not BootLoader.try_apply_saved_patch(), "BootLoader must skip patches in headless mode")
+	_assert(UpdateManager.is_newer_build(2, 1) and UpdateManager.is_newer_build(3, 2) and not UpdateManager.is_newer_build(1, 1) and not UpdateManager.is_newer_build(1, 2), "Build number comparison failed")
+	_assert(UpdateManager.is_allowed_download_url("https://github.com/alvaromartinzabala-ing/Grappling-Fight/releases/download/v0.1.0-Beta/patch.pck"), "Valid github.com URL rejected")
+	_assert(UpdateManager.is_allowed_download_url("https://objects.githubusercontent.com/some/path"), "Valid objects.githubusercontent.com URL rejected")
+	_assert(UpdateManager.is_allowed_download_url("https://release-assets.githubusercontent.com/some/path"), "Valid release-assets.githubusercontent.com URL rejected")
+	_assert(not UpdateManager.is_allowed_download_url("http://github.com/alvaromartinzabala-ing/Grappling-Fight/releases"), "Non-HTTPS URL allowed")
+	_assert(not UpdateManager.is_allowed_download_url("https://evil.example/patch.pck"), "Unauthorized host allowed")
+	_assert(not UpdateManager.is_allowed_download_url("https://github.com@evil.example/patch.pck"), "Userinfo spoofing URL allowed")
+
+	var test_patch_path: String = "user://test_patch_sha.tmp"
+	var tf := FileAccess.open(test_patch_path, FileAccess.WRITE)
+	tf.store_string("grappling-fight-patch-test")
+	tf.close()
+	var real_sha: String = FileAccess.get_sha256(test_patch_path)
+	var bad_sha: String = "0".repeat(64)
+	_assert(UpdateManager.is_valid_sha256_hex(real_sha) and UpdateManager.verify_file_sha256(test_patch_path, real_sha), "SHA-256 verification failed on valid file")
+	_assert(not UpdateManager.verify_file_sha256(test_patch_path, bad_sha), "SHA-256 accepted wrong digest")
+	_assert(not UpdateManager.is_valid_sha256_hex("xyz"), "Invalid SHA-256 hex accepted")
+	_assert(BootLoader.is_valid_saved_patch({"build": 2, "sha256": real_sha}, 1, real_sha, true), "BootLoader rejected valid newer patch")
+	_assert(not BootLoader.is_valid_saved_patch({"build": 1, "sha256": real_sha}, 1, real_sha, true), "BootLoader accepted same/older build patch")
+	_assert(not BootLoader.is_valid_saved_patch({"build": 2, "sha256": bad_sha}, 1, real_sha, true), "BootLoader accepted mismatched SHA-256")
+	_assert(not BootLoader.is_valid_saved_patch({"build": 2, "sha256": real_sha}, 1, real_sha, false), "BootLoader accepted missing patch file")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_patch_path))
+
+	var mock_releases: Array = [
+		{"draft": true, "prerelease": true, "tag_name": "v9.9.9", "html_url": "https://github.com/alvaromartinzabala-ing/Grappling-Fight/releases/tag/v9.9.9", "assets": [{"name": "update-manifest.json", "browser_download_url": "https://github.com/alvaromartinzabala-ing/Grappling-Fight/releases/download/v9.9.9/update-manifest.json"}]},
+		{"draft": false, "prerelease": true, "tag_name": "v0.1.1-Beta", "html_url": "https://github.com/alvaromartinzabala-ing/Grappling-Fight/releases/tag/v0.1.1-Beta", "assets": [{"name": "update-manifest.json", "browser_download_url": "https://github.com/alvaromartinzabala-ing/Grappling-Fight/releases/download/v0.1.1-Beta/update-manifest.json"}]},
+	]
+	var picked: Dictionary = UpdateManager.select_release_manifest_url(mock_releases)
+	_assert(str(picked.get("tag_name", "")) == "v0.1.1-Beta", "Updater must skip drafts and accept prerelease manifests")
+
+	var m_up: Dictionary = UpdateManager.evaluate_manifest({
+		"version": "0.1.1-Beta", "build": 2, "min_base_build": 1,
+		"pck_sha256": real_sha,
+		"pck_url": "https://github.com/alvaromartinzabala-ing/Grappling-Fight/releases/download/v0.1.1-Beta/patch.pck",
+		"release_url": "https://github.com/alvaromartinzabala-ing/Grappling-Fight/releases/tag/v0.1.1-Beta",
+	}, 1, 1)
+	_assert(str(m_up.get("status", "")) == "update_available", "Expected update_available for build 1 -> 2")
+	var m_major: Dictionary = UpdateManager.evaluate_manifest({
+		"version": "1.0.0", "build": 3, "min_base_build": 1,
+		"pck_sha256": real_sha,
+		"pck_url": "https://github.com/alvaromartinzabala-ing/Grappling-Fight/releases/download/v1.0.0/patch.pck",
+		"release_url": "https://github.com/alvaromartinzabala-ing/Grappling-Fight/releases/tag/v1.0.0",
+	}, 2, 1)
+	_assert(str(m_major.get("status", "")) == "update_available", "Expected update_available for build 2 -> 3 (0.1.1-Beta -> 1.0.0)")
+	var m_base: Dictionary = UpdateManager.evaluate_manifest({
+		"version": "1.0.0", "build": 3, "min_base_build": 2,
+		"pck_sha256": real_sha,
+		"pck_url": "https://github.com/alvaromartinzabala-ing/Grappling-Fight/releases/download/v1.0.0/patch.pck",
+		"release_url": "https://github.com/alvaromartinzabala-ing/Grappling-Fight/releases/tag/v1.0.0",
+	}, 1, 1)
+	_assert(str(m_base.get("status", "")) == "base_required", "Expected base_required when min_base_build > base_build")
+	var m_bad_host: Dictionary = UpdateManager.evaluate_manifest({
+		"version": "0.1.2-Beta", "build": 4, "min_base_build": 1,
+		"pck_sha256": real_sha,
+		"pck_url": "https://attacker.example/patch.pck",
+		"release_url": "https://github.com/alvaromartinzabala-ing/Grappling-Fight/releases/tag/v0.1.2-Beta",
+	}, 1, 1)
+	_assert(str(m_bad_host.get("status", "")) == "error", "Expected error on unauthorized pck_url host")
+	var m_same: Dictionary = UpdateManager.evaluate_manifest({"version": "0.1.0-Beta", "build": 1, "min_base_build": 1}, 1, 1)
+	_assert(str(m_same.get("status", "")) == "up_to_date", "Expected up_to_date when remote.build == current.build")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 

@@ -76,6 +76,9 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var btn_title_guide: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/TitleGuideBtn
 @onready var btn_title_options: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/TitleOptionsBtn
 @onready var btn_quit: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/QuitBtn
+@onready var version_label: Label = $HUD/TitleScreen/LeftRail/VBox/BetaRow/VersionLabel
+@onready var btn_update: Button = $HUD/TitleScreen/LeftRail/VBox/FooterRow/UpdateBtn
+@onready var update_status_label: Label = $HUD/TitleScreen/LeftRail/VBox/UpdateStatusLabel
 
 @onready var setup_screen: Control = $HUD/SetupScreen
 @onready var btn_rule_judo: Button = $HUD/SetupScreen/Panel/VBox/ModeGrid/RuleJudo
@@ -166,6 +169,7 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 
 var settings: SettingsManager = SettingsManager.new()
 var tutorial: TutorialController = TutorialController.new()
+var update_manager: UpdateManager
 var practice_free_active: bool = false
 var _free_ruleset: String = "grappling"
 var _free_attire: String = "nogi"
@@ -266,6 +270,7 @@ var _capture_pilar3: bool = false
 var _capture_pilar31: bool = false
 var _capture_pilar32: bool = false
 var _capture_pilar33: bool = false
+var _capture_release_check: bool = false
 var _capture_frame: int = 0
 var _capture_phase: int = 0
 var _capture_dir: String = "/tmp/gf_ground_2d"
@@ -326,10 +331,23 @@ func _ready() -> void:
 	tutorial.lesson_completed.connect(_on_tutorial_lesson_completed)
 	tutorial.tutorial_finished.connect(_on_tutorial_finished)
 	ai.set_difficulty(ai_difficulty)
+	update_manager = UpdateManager.new()
+	update_manager.name = "UpdateManager"
+	add_child(update_manager)
+	update_manager.state_changed.connect(_on_update_state_changed)
+	version_label.text = "%s · Desarrollo activo" % update_manager.get_effective_version_label()
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar3-3" in uargs:
+	if "--capture-release-check" in uargs:
+		_capture_release_check = true
+		_capture_dir = "/tmp/gf_release_check"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+		title_screen.modulate.a = 1.0
+	elif "--capture-pilar3-3" in uargs:
 		_capture_pilar33 = true
 		_capture_dir = "/tmp/gf_pilar3_3"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -393,6 +411,8 @@ func request_quit() -> void:
 	focus = FOCUS_MAX
 	if sound_fx != null and is_instance_valid(sound_fx):
 		sound_fx.shutdown()
+	if update_manager != null and is_instance_valid(update_manager):
+		update_manager.shutdown()
 
 
 func _build_focus_hud() -> void:
@@ -487,6 +507,8 @@ func _exit_tree() -> void:
 	focus = FOCUS_MAX
 	if sound_fx != null and is_instance_valid(sound_fx):
 		sound_fx.shutdown()
+	if update_manager != null and is_instance_valid(update_manager):
+		update_manager.shutdown()
 
 
 func _init_ambient_motes() -> void:
@@ -777,6 +799,10 @@ func _wire_ui() -> void:
 	btn_title_guide.pressed.connect(set_guide_open.bind(true))
 	btn_title_options.pressed.connect(open_options_screen.bind("title"))
 	btn_quit.pressed.connect(_on_quit_pressed)
+	btn_update.pressed.connect(_on_update_btn_pressed)
+	btn_update.add_theme_stylebox_override("normal", UiThemeBuilder.make_secondary_normal())
+	btn_update.add_theme_stylebox_override("hover", UiThemeBuilder.make_secondary_hover())
+	btn_update.add_theme_font_size_override("font_size", 14)
 
 	btn_rule_judo.pressed.connect(_on_select_ruleset.bind("judo"))
 	btn_rule_sub.pressed.connect(_on_select_ruleset.bind("sub_only"))
@@ -1354,6 +1380,9 @@ func return_to_title() -> void:
 	_refresh_setup_buttons()
 	_fade_in_screen(title_screen)
 	btn_play.grab_focus()
+	if update_manager != null and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+		if update_manager.status == "idle":
+			update_manager.start_auto_check_if_allowed()
 
 
 func set_paused(paused: bool) -> void:
@@ -1664,7 +1693,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar33:
+	if _capture_release_check:
+		_step_capture_release_check(real_dt)
+	elif _capture_pilar33:
 		_step_capture_pilar33(real_dt)
 	elif _capture_pilar32:
 		_step_capture_pilar32(real_dt)
@@ -3079,6 +3110,74 @@ func _draw_defend_badge(pos: Vector2) -> void:
 	var font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
 	var sz: Vector2 = font.get_string_size("S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
 	grip_overlay.draw_string(font, pos + Vector2(-sz.x * 0.5, 5.0), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("F2E8D0", pulse))
+
+
+func _on_update_btn_pressed() -> void:
+	if update_manager == null:
+		return
+	match update_manager.status:
+		"update_available":
+			update_manager.start_download()
+		"ready_to_restart":
+			if update_manager.restart_to_apply():
+				request_quit()
+			else:
+				update_status_label.text = "Cierra y abre el juego para aplicar la actualización."
+				update_status_label.visible = true
+		"base_required":
+			update_manager.open_release_page()
+		"checking", "downloading":
+			return
+		_:
+			update_manager.check_for_updates(false)
+
+
+func _on_update_state_changed(st: String, msg: String, prog: float) -> void:
+	if msg != "":
+		update_status_label.text = msg
+		update_status_label.visible = true
+	else:
+		update_status_label.visible = false
+	match st:
+		"checking":
+			btn_update.disabled = true
+			btn_update.text = "Buscando..."
+		"downloading":
+			btn_update.disabled = true
+			btn_update.text = "Actualizando %d%%" % int(round(prog * 100.0))
+		"update_available":
+			btn_update.disabled = false
+			btn_update.text = "Actualizar"
+		"ready_to_restart":
+			btn_update.disabled = false
+			btn_update.text = "Reiniciar para aplicar"
+		"base_required":
+			btn_update.disabled = false
+			btn_update.text = "Descargar base"
+		"up_to_date":
+			btn_update.disabled = false
+			btn_update.text = "Actualizado"
+		_:
+			btn_update.disabled = false
+			btn_update.text = "Buscar actualizaciones"
+
+
+func _step_capture_release_check(real_dt: float) -> void:
+	if _capture_saving:
+		return
+	_capture_shot_timer += real_dt
+	if _capture_phase == 0 and _capture_shot_timer >= 0.35:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/01_title_beta_updater.png" % _capture_dir)
+		print("CAP_REL 01_title_beta_updater.png ver=%s btn=%s" % [version_label.text, btn_update.text])
+		_capture_phase = 1
+		_capture_saving = false
+	elif _capture_phase >= 1:
+		_capture_release_check = false
+		request_quit()
 
 
 func _start_capture_pilar33() -> void:

@@ -3,9 +3,9 @@
 *.import
 *.translation
 
-# Export config and outputs
-export_presets.cfg
+# Export outputs
 builds/
+release/
 *.pck
 *.x86_64
 *.arm64
@@ -20,6 +20,7 @@ builds/
 *.dmg
 *.wasm
 *.zip
+*.tar.gz
 
 # Local editor and OS files
 *.tmp

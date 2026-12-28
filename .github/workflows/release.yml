@@ -1,0 +1,131 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0-Beta)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  GODOT_TAG: "4.8-stable"
+  GODOT_TEMPLATE_DIR: "4.8.stable"
+  REPO_SLUG: "alvaromartinzabala-ing/Grappling-Fight"
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION="$(sed -n 's/^const VERSION: String = "\(.*\)"/\1/p' scripts/app_version.gd)"
+          BUILD_NUM="$(sed -n 's/^const BUILD_NUMBER: int = \([0-9][0-9]*\)/\1/p' scripts/app_version.gd)"
+          if [ -z "$VERSION" ] || [ -z "$BUILD_NUM" ]; then
+            echo "Failed to read VERSION or BUILD_NUMBER from scripts/app_version.gd" >&2
+            exit 1
+          fi
+          IS_PRERELEASE="false"
+          case "$TAG" in
+            *-Beta*|*-beta*|*-alpha*|*-rc*) IS_PRERELEASE="true" ;;
+          esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Download Godot 4.8-stable and export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          GODOT_ZIP="Godot_v${GODOT_TAG}_linux.x86_64.zip"
+          TEMPLATES_TPZ="Godot_v${GODOT_TAG}_export_templates.tpz"
+          BASE_URL="https://github.com/godotengine/godot-builds/releases/download/${GODOT_TAG}"
+          curl -fsSL -o "/tmp/${GODOT_ZIP}" "${BASE_URL}/${GODOT_ZIP}"
+          curl -fsSL -o "/tmp/${TEMPLATES_TPZ}" "${BASE_URL}/${TEMPLATES_TPZ}"
+          unzip -q "/tmp/${GODOT_ZIP}" -d /tmp/godot_bin
+          mv "/tmp/godot_bin/Godot_v${GODOT_TAG}_linux.x86_64" /usr/local/bin/godot
+          chmod +x /usr/local/bin/godot
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
+          unzip -q "/tmp/${TEMPLATES_TPZ}" -d /tmp/godot_tpl
+          mv /tmp/godot_tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
+          rm -rf /tmp/godot_bin /tmp/godot_tpl "/tmp/${GODOT_ZIP}" "/tmp/${TEMPLATES_TPZ}"
+          godot --version
+
+      - name: Import resources and run smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --import --path .
+          for s in scripts/app_version.gd scripts/boot.gd scripts/update_manager.gd scripts/ground_judge.gd scripts/judoka.gd scripts/fighter_renderer_2d.gd scripts/ai_sparring.gd scripts/match_controller.gd tests/smoke_test.gd; do
+            godot --headless --path . --check-only -s "res://${s}"
+          done
+          godot --headless --path . -s res://tests/smoke_test.gd
+
+      - name: Export Linux, Windows, and patch.pck
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          BUILD_NUM="${{ steps.meta.outputs.build }}"
+          TAG="${{ steps.meta.outputs.tag }}"
+
+          mkdir -p builds/linux builds/windows release
+          godot --headless --path . --export-release "Linux" builds/linux/Grappling-Fight.x86_64
+          godot --headless --path . --export-release "Windows Desktop" builds/windows/Grappling-Fight.exe
+          godot --headless --path . --export-pack "Linux" release/patch.pck
+
+          chmod +x builds/linux/Grappling-Fight.x86_64
+          cp README.md builds/linux/README.md
+          cp README.md builds/windows/README.md
+
+          tar -C builds/linux -czf "release/Grappling-Fight-${VERSION}-linux-x86_64.tar.gz" .
+          (cd builds/windows && zip -q -r "../../release/Grappling-Fight-${VERSION}-win64.zip" .)
+
+          chmod +x scripts/tools/build_manifest.sh
+          ./scripts/tools/build_manifest.sh \
+            "release/patch.pck" \
+            "release/update-manifest.json" \
+            "${VERSION}" \
+            "${BUILD_NUM}" \
+            "1" \
+            "${TAG}" \
+            "${REPO_SLUG}" \
+            "Grappling Fight ${VERSION} (build ${BUILD_NUM})"
+
+          (
+            cd release
+            sha256sum \
+              "Grappling-Fight-${VERSION}-linux-x86_64.tar.gz" \
+              "Grappling-Fight-${VERSION}-win64.zip" \
+              "patch.pck" \
+              "update-manifest.json" > SHA256SUMS.txt
+          )
+          ls -lh release/
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Grappling Fight ${{ steps.meta.outputs.version }}"
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          files: |
+            release/Grappling-Fight-${{ steps.meta.outputs.version }}-linux-x86_64.tar.gz
+            release/Grappling-Fight-${{ steps.meta.outputs.version }}-win64.zip
+            release/patch.pck
+            release/update-manifest.json
+            release/SHA256SUMS.txt
