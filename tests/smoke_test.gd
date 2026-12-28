@@ -1203,6 +1203,41 @@ func _run_checks() -> void:
 	var uk_k: float = ai_chk.get_ukemi_chance()
 	_assert(uk_w < uk_b and uk_b < uk_p and uk_p < uk_k and uk_k >= 0.80, "AI Ukemi belt scaling invalid: %.2f %.2f %.2f %.2f" % [uk_w, uk_b, uk_p, uk_k])
 
+	# Corner Wrestling loss regression: wall material frictionless, loser settles on mat, no floating
+	var left_wall := main.get_node("LeftWall") as StaticBody2D
+	var right_wall := main.get_node("RightWall") as StaticBody2D
+	_assert(left_wall.physics_material_override.friction == 0.0 and left_wall.physics_material_override.bounce == 0.0 and right_wall.physics_material_override.friction == 0.0 and right_wall.physics_material_override.bounce == 0.0, "Arena walls must have friction=0.0 and bounce=0.0")
+	main.start_match(false, 1, "wrestling", "nogi")
+	await physics_frame
+	main.p1.in_ground_exchange = true
+	main.p1.ground_role = "bottom"
+	main.p1.standup_input = true
+	main.p1.framing_active = true
+	main.p2.in_ground_exchange = true
+	main.p2.ground_role = "top"
+	main.p2.sprawling_active = true
+	main.p1.place_in_pose(Vector2(615.0, -78.0), -1.45)
+	main.p2.place_in_pose(Vector2(560.0, -72.0), 0.72)
+	main._finish_match(2, "PIN — TOQUE DE ESPALDA")
+	_assert(not main.p1.in_ground_exchange and not main.p2.in_ground_exchange and not main.p1.standup_input and not main.p1.framing_active and not main.p2.sprawling_active, "set_round_ended() did not clear ground state flags on both fighters")
+	for _i in range(90):
+		await physics_frame
+	_assert(main.p1.torso.global_position.y > -45.0 and absf(main.p1.torso.linear_velocity.y) < 35.0, "Wrestling corner loser floated or failed to settle (y=%.1f vy=%.1f)" % [main.p1.torso.global_position.y, main.p1.torso.linear_velocity.y])
+
+	# Rematch focus check on match over overlay
+	main.flush_match_over_overlay()
+	_assert(main.over_overlay.visible and main.btn_rematch.has_focus(), "flush_match_over_overlay() must show overlay and focus btn_rematch")
+
+	# round_active == false guard on ground scoring and pin completion
+	main.start_match(false, 1, "wrestling", "nogi")
+	await physics_frame
+	main.round_active = false
+	var pts1_guard: int = main.p1_points
+	var pts2_guard: int = main.p2_points
+	main.award_grappling_points(1, 2, "InactiveTest", true)
+	main._on_pin_completed(2, 1)
+	_assert(main.p1_points == pts1_guard and main.p2_points == pts2_guard and main.match_state == "playing", "Ground scoring / pin triggered while round_active == false")
+
 	print(
 		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]

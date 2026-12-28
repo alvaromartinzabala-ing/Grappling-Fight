@@ -493,12 +493,27 @@ func set_round_ended(winner_id: int) -> void:
 	action_timer = 0.0
 	active_technique = ""
 	getup_timer = 0.0
+	_double_leg_follow_timer = 0.0
 	tech_phase = 0
 	tech_elapsed = 0.0
 	tech_duration = 0.0
+	in_ground_exchange = false
+	ground_role = ""
+	ground_pos_label = ""
+	top_pressure_on_me = 0.0
+	standup_input = false
+	framing_active = false
+	sprawling_active = false
+	sub_locked_as_attacker = false
+	sub_locked_as_defender = false
+	sub_squeeze_active = false
+	active_sub_id = ""
+	sub_progress_vis = 0.0
+	ground_sub_target_pos = Vector2.ZERO
 	reset_combat_states()
 	_clear_tech_tethers()
 	release_grip(false)
+	_update_limb_z_indices()
 	if not is_winner:
 		is_downed = true
 
@@ -538,6 +553,9 @@ func set_controls_enabled(enabled: bool) -> void:
 	if not enabled:
 		move_input = 0.0
 		posture_input = 0.0
+		standup_input = false
+		framing_active = false
+		sprawling_active = false
 		_grab_queued = false
 		_seoi_queued = false
 		_osoto_queued = false
@@ -1570,6 +1588,11 @@ func _execute_ground_burst() -> void:
 
 
 func _apply_ground_pd(delta: float) -> void:
+	if round_ended:
+		framing_active = false
+		sprawling_active = false
+		_apply_passive_repose_damping()
+		return
 	framing_active = ground_role == "bottom" and posture_input > LOW_POSTURE_THRESHOLD and not sub_locked_as_defender
 	sprawling_active = ground_role == "top" and posture_input > LOW_POSTURE_THRESHOLD and not sub_locked_as_attacker
 
@@ -1652,17 +1675,23 @@ func _apply_ground_pd(delta: float) -> void:
 
 
 func _apply_balance_pd(delta: float) -> void:
-	if round_ended and not is_winner:
+	if round_ended:
 		framing_active = false
 		sprawling_active = false
-		_apply_passive_repose_damping()
-		return
+		in_ground_exchange = false
+		ground_role = ""
+		ground_pos_label = ""
+		top_pressure_on_me = 0.0
+		standup_input = false
+		if not is_winner:
+			_apply_passive_repose_damping()
+			return
 	if stun_timer > 0.0:
 		framing_active = false
 		sprawling_active = false
 		_apply_passive_repose_damping()
 		return
-	if in_ground_exchange:
+	if in_ground_exchange and not round_ended:
 		_apply_ground_pd(delta)
 		return
 	framing_active = false
@@ -1682,7 +1711,7 @@ func _apply_balance_pd(delta: float) -> void:
 	var posture_factor: float = tilt_mult * kuzushi_mult
 
 	var foot_bottom: float = maxf(front_leg.global_position.y, back_leg.global_position.y) + 36.0
-	var grounded: bool = foot_bottom >= -18.0 or is_getting_up
+	var grounded: bool = (foot_bottom >= -18.0 and not (round_ended and not is_winner)) or is_getting_up
 
 	var crouch_offset: float = posture_input * 20.0
 	if active_technique == "seoi":

@@ -11,6 +11,10 @@
 friction = 0.95
 bounce = 0.04
 
+[sub_resource type="PhysicsMaterial" id="PM_wall"]
+friction = 0.0
+bounce = 0.0
+
 [sub_resource type="RectangleShape2D" id="Shape_floor"]
 size = Vector2(2000, 80)
 
@@ -90,7 +94,7 @@ process_mode = 1
 position = Vector2(-695, -400)
 collision_layer = 1
 collision_mask = 0
-physics_material_override = SubResource("PM_tatami")
+physics_material_override = SubResource("PM_wall")
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="LeftWall"]
 shape = SubResource("Shape_wall")
@@ -100,7 +104,7 @@ process_mode = 1
 position = Vector2(695, -400)
 collision_layer = 1
 collision_mask = 0
-physics_material_override = SubResource("PM_tatami")
+physics_material_override = SubResource("PM_wall")
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="RightWall"]
 shape = SubResource("Shape_wall")

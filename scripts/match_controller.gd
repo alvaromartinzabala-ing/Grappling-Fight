@@ -2933,7 +2933,8 @@ func _physics_process(delta: float) -> void:
 
 	if _capture_pilar5 and _capture_phase == 3:
 		_apply_capture_pilar5_inputs()
-		ground_judge.step(delta, p1, p2)
+		if round_active:
+			ground_judge.step(delta, p1, p2)
 		return
 	if round_active:
 		if _capture_pilar33:
@@ -3380,7 +3381,7 @@ func _on_ground_step_executed(judoka_id: int) -> void:
 
 
 func _on_ground_position_changed(new_pos: String, top_id: int, _bottom_id: int, pts: int, reason: String) -> void:
-	if match_state != "playing":
+	if match_state != "playing" or not round_active:
 		return
 	_spawn_ring(Vector2(ground_judge.origin_x, -18.0), 58.0, Color("f5c556", 0.72), 0.28)
 	_spawn_dust(Vector2(ground_judge.origin_x, -2.0), 7, 0.85, 0.95)
@@ -3485,7 +3486,7 @@ func _on_submission_escaped(_defender_id: int, _attacker_id: int, _sub_id: Strin
 
 
 func _on_pin_count_tick(count: int) -> void:
-	if match_state != "playing":
+	if match_state != "playing" or not round_active:
 		return
 	sound_fx.play_block()
 	_shake_power = maxf(_shake_power, 6.0)
@@ -3497,7 +3498,7 @@ func _on_pin_completed(top_id: int, _bottom_id: int) -> void:
 		_demo_reset_delay = 1.0
 		_clear_all_grips()
 		return
-	if match_state != "playing":
+	if match_state != "playing" or not round_active:
 		return
 	var key: String = "p1_pin" if top_id == 1 else "p2_pin"
 	stats[key] = int(stats[key]) + 1
@@ -3521,7 +3522,7 @@ func _on_ground_stalling_mate() -> void:
 
 
 func award_grappling_points(winner_id: int, pts: int, reason: String, keep_ground: bool = false) -> void:
-	if match_state != "playing":
+	if match_state != "playing" or not round_active:
 		return
 	if winner_id == 1:
 		p1_points += pts
@@ -3688,11 +3689,6 @@ func _finish_match(win_id: int, reason: String) -> void:
 	if p1 != null and p2 != null:
 		p1.set_round_ended(win_id)
 		p2.set_round_ended(win_id)
-		for j: Judoka in [p1, p2]:
-			j.sub_locked_as_attacker = false
-			j.sub_locked_as_defender = false
-			j.active_sub_id = ""
-			j._update_limb_z_indices()
 	_clear_all_grips()
 
 	var win_name: String = "BLANCO" if win_id == 1 else "AZUL"
@@ -3742,6 +3738,8 @@ func flush_match_over_overlay() -> void:
 	banner_label.visible = false
 	sub_banner_label.visible = false
 	over_overlay.visible = true
+	if btn_rematch != null:
+		btn_rematch.grab_focus()
 
 
 func _write_stats_text() -> void:
