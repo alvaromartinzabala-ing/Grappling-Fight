@@ -200,7 +200,16 @@ func get_key_code(slot: String) -> int:
 
 
 func get_key_label(slot: String) -> String:
-	return format_key_label(get_key_code(slot))
+	if slot in p1_keybinds or slot in DEFAULT_KEYBINDS:
+		return format_key_label(get_key_code(slot))
+	if InputMap.has_action(slot):
+		for ev: InputEvent in InputMap.action_get_events(slot):
+			if ev is InputEventKey:
+				var kev := ev as InputEventKey
+				var code: int = kev.physical_keycode if kev.physical_keycode > 0 else kev.keycode
+				if code > 0:
+					return format_key_label(code)
+	return "?"
 
 
 func get_particle_mult() -> float:

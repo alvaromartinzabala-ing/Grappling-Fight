@@ -71,7 +71,8 @@ jobs:
         run: |
           set -euo pipefail
           godot --headless --import --path .
-          for s in scripts/app_version.gd scripts/boot.gd scripts/update_manager.gd scripts/settings_manager.gd scripts/dojo_music.gd scripts/progression_manager.gd scripts/ground_judge.gd scripts/judoka.gd scripts/fighter_renderer_2d.gd scripts/ai_sparring.gd scripts/match_controller.gd tests/smoke_test.gd; do
+          for s in scripts/*.gd tests/*.gd; do
+            echo "Checking res://${s}"
             godot --headless --path . --check-only -s "res://${s}"
           done
           godot --headless --path . -s res://tests/smoke_test.gd

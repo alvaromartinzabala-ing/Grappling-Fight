@@ -2285,6 +2285,7 @@ func set_practice_dummy(mode: String) -> void:
 
 func set_practice_attire(attire: String) -> void:
 	attire_mode = "nogi" if (ruleset_mode == "wrestling" or attire == "nogi") else "gi"
+	_free_attire = attire_mode
 	if p1 != null and p2 != null:
 		ground_judge.cancel_submission(p1, p2)
 		_clear_all_grips()
@@ -2354,7 +2355,13 @@ func _refresh_tutorial_banner() -> void:
 		tut_prog_fill.color = Color("72C79A")
 		tut_prog_fill.size.x = 580.0
 	else:
-		tut_instr_label.text = tutorial.get_current_instruction(p1_mouse_enabled)
+		tut_instr_label.text = tutorial.get_current_instruction(
+			p1_mouse_enabled,
+			settings.get_key_label("grip"),
+			settings.get_key_label("throw"),
+			settings.get_key_label("leg_attack"),
+			settings.get_key_label("defend")
+		)
 		tut_prog_fill.color = UiThemeBuilder.GOLD
 		tut_prog_fill.size.x = 580.0 * clampf(tutorial.progress, 0.0, 1.0)
 
@@ -3087,8 +3094,6 @@ func _process(_delta: float) -> void:
 			if _reset_remaining <= 0.0:
 				reset_round()
 
-		_update_vfx(real_dt)
-
 	if match_state == "playing" or (match_state == "title" and title_demo_active):
 		_update_vfx(real_dt)
 	_update_camera(real_dt)
@@ -3170,9 +3175,9 @@ func _on_clock_expired() -> void:
 	elif p2_points > p1_points:
 		_finish_match(2, "")
 	elif ruleset_mode == "judo" and p1_waza_ari > p2_waza_ari:
-		_finish_match(1, "")
+		_finish_match(1, "WAZA-ARI — DECISIÓN")
 	elif ruleset_mode == "judo" and p2_waza_ari > p1_waza_ari:
-		_finish_match(2, "")
+		_finish_match(2, "WAZA-ARI — DECISIÓN")
 	else:
 		golden_score = true
 		clock_sec = 0.0
@@ -3900,7 +3905,7 @@ func _award_waza_ari(winner_id: int, impact_speed: float = 180.0) -> void:
 		p1_waza_ari += 1
 		if golden_score:
 			p1_points += 1
-			_finish_match(1, "")
+			_finish_match(1, "WAZA-ARI — GOLDEN SCORE")
 			return
 		if p1_waza_ari >= 2:
 			_award_ippon(1, "IPPON")
@@ -3911,7 +3916,7 @@ func _award_waza_ari(winner_id: int, impact_speed: float = 180.0) -> void:
 		p2_waza_ari += 1
 		if golden_score:
 			p2_points += 1
-			_finish_match(2, "")
+			_finish_match(2, "WAZA-ARI — GOLDEN SCORE")
 			return
 		if p2_waza_ari >= 2:
 			_award_ippon(2, "IPPON")
@@ -3979,8 +3984,8 @@ func _finish_draw() -> void:
 	_slowmo_remaining = 0.0
 	_reset_remaining = 0.0
 	if p1 != null and p2 != null:
-		p1.set_controls_enabled(false)
-		p2.set_controls_enabled(false)
+		p1.set_round_ended(0)
+		p2.set_round_ended(0)
 	_clear_all_grips()
 	banner_label.visible = false
 	sub_banner_label.visible = false
@@ -4026,7 +4031,9 @@ func _finish_match(win_id: int, reason: String) -> void:
 	else:
 		winner_label.text = "VICTORIA — %s" % win_name
 		var score_line: String = "%d — %d" % [p1_points, p2_points]
-		if golden_score:
+		if reason.begins_with("WAZA-ARI"):
+			score_line += "  ·  %s" % reason
+		elif golden_score:
 			score_line += "  ·  GOLDEN SCORE"
 		final_score_label.text = score_line
 	_write_stats_text()
@@ -4301,7 +4308,7 @@ func _get_action_dock_items() -> Array[Dictionary]:
 		else:
 			items.append({"k": k_def, "lbl": "Framing", "ready": true, "hi": ground_judge.pin_active})
 			items.append({"k": k_throw, "lbl": "Puente Upa", "ready": s1 >= Judoka.UPA_COST and p1.upa_cooldown <= 0.0, "hi": p1.top_pressure_on_me > 0.35})
-			items.append({"k": "W", "lbl": "Levantarse", "ready": s1 > 8.0, "hi": p1.top_pressure_on_me < 0.35})
+			items.append({"k": settings.get_key_label("p1_up"), "lbl": "Levantarse", "ready": s1 > 8.0, "hi": p1.top_pressure_on_me < 0.35})
 			if not ground_judge.pin_enabled and ground_judge.can_attempt_submission(1, p1, p2):
 				items.append({"k": k_spec, "lbl": "Sumisión", "ready": true, "hi": true})
 	elif p1 != null:

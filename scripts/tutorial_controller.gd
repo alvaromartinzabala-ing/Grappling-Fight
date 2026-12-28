@@ -28,16 +28,23 @@ static func get_lesson_title(idx: int) -> String:
 		_: return "ENTRENAMIENTO"
 
 
-static func get_lesson_instruction(idx: int, mouse_enabled: bool) -> String:
-	var k_grab: String = "Clic Izq / J" if mouse_enabled else "J"
-	var k_throw: String = "Clic Der / K" if mouse_enabled else "K"
-	var k_spec: String = "Espacio / H" if mouse_enabled else "H"
+static func get_lesson_instruction(
+	idx: int,
+	mouse_enabled: bool,
+	key_grab: String = "J",
+	key_throw: String = "K",
+	key_spec: String = "H",
+	key_def: String = "S"
+) -> String:
+	var k_grab: String = ("Clic Izq / " + key_grab) if mouse_enabled else key_grab
+	var k_throw: String = ("Clic Der / " + key_throw) if mouse_enabled else key_throw
+	var k_spec: String = ("Espacio / " + key_spec) if mouse_enabled else key_spec
 	match idx:
-		0: return "Acércate (A/D) y mantén S para bloquear el ataque (BOGYO o SPRAWL)."
+		0: return "Acércate (A/D) y mantén %s para bloquear el ataque (BOGYO o SPRAWL)." % key_def
 		1: return "Agarra con %s y tira o empuja (A/D) hasta desequilibrar al rival." % k_grab
 		2: return "Con agarre y desequilibrio, proyecta al rival con %s." % k_throw
 		3: return "Conecta un derribo a pierna con %s para ir al suelo." % k_spec
-		4: return "Mantén S (sprawl/framing), empuja con A/D y pulsa %s (paso pesado o puente Upa)." % k_throw
+		4: return "Mantén %s (sprawl/framing), empuja con A/D y pulsa %s (paso pesado o puente Upa)." % [key_def, k_throw]
 		5: return "Pulsa %s / L cerca del rival en la lona, alinea con A/D en oro y mantén %s hasta TAP!" % [k_spec, k_grab]
 		_: return ""
 
@@ -67,8 +74,14 @@ func get_current_title() -> String:
 	return get_lesson_title(lesson_index)
 
 
-func get_current_instruction(mouse_enabled: bool = _mouse_enabled) -> String:
-	return get_lesson_instruction(lesson_index, mouse_enabled)
+func get_current_instruction(
+	mouse_enabled: bool = _mouse_enabled,
+	key_grab: String = "J",
+	key_throw: String = "K",
+	key_spec: String = "H",
+	key_def: String = "S"
+) -> String:
+	return get_lesson_instruction(lesson_index, mouse_enabled, key_grab, key_throw, key_spec, key_def)
 
 
 func skip_lesson() -> void:

@@ -273,11 +273,15 @@ func record_match(
 				finishes["tech_fall"] = int(finishes["tech_fall"]) + 1
 				method_tag = "Tech Fall"
 			elif ruleset == "judo":
-				ippons += 1
-				finishes["ippon"] = int(finishes["ippon"]) + 1
-				method_tag = "Ippon"
-				if _unlock("clean_ippon"):
-					newly_unlocked.append("clean_ippon")
+				if upper_reason.begins_with("WAZA-ARI"):
+					finishes["points"] = int(finishes["points"]) + 1
+					method_tag = "Waza-ari"
+				else:
+					ippons += 1
+					finishes["ippon"] = int(finishes["ippon"]) + 1
+					method_tag = "Ippon"
+					if _unlock("clean_ippon"):
+						newly_unlocked.append("clean_ippon")
 			else:
 				finishes["points"] = int(finishes["points"]) + 1
 				method_tag = "Puntos"
@@ -303,7 +307,7 @@ func record_match(
 			elif upper_reason.begins_with("TECH FALL"):
 				method_tag = "Tech Fall"
 			elif ruleset == "judo":
-				method_tag = "Ippon"
+				method_tag = "Waza-ari" if upper_reason.begins_with("WAZA-ARI") else "Ippon"
 			else:
 				method_tag = "Puntos"
 

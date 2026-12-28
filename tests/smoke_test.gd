@@ -1283,6 +1283,32 @@ func _run_checks() -> void:
 	_assert(main._demo_index != idx_before_stall, "Title demo anti-stall watchdog did not rotate to next preset")
 	main.stop_title_demo()
 
+	# (16d) Audit fixes regression: Judo Waza-ari vs Ippon tracking, _free_attire sync, _finish_draw cleanup, rebind labels
+	var pm_audit := ProgressionManager.new()
+	var uw: Array[String] = pm_audit.record_match(true, false, "judo", "WAZA-ARI — DECISIÓN", true, 0, false)
+	_assert(pm_audit.ippons == 0 and not ("clean_ippon" in uw) and not pm_audit.unlocked_achievements.has("clean_ippon") and int(pm_audit.finishes["points"]) == 1 and str(pm_audit.recent_matches[0]["method"]) == "Waza-ari", "Judo Waza-ari decision must not count as Ippon or unlock clean_ippon")
+	var uw_loss: Array[String] = pm_audit.record_match(false, false, "judo", "WAZA-ARI — GOLDEN SCORE", true, 0, false)
+	_assert(uw_loss.is_empty() and str(pm_audit.recent_matches[0]["method"]) == "Waza-ari", "Judo Waza-ari golden score loss must record method Waza-ari")
+	var ui: Array[String] = pm_audit.record_match(true, false, "judo", "", true, 0, false)
+	_assert(pm_audit.ippons == 1 and "clean_ippon" in ui and pm_audit.unlocked_achievements.has("clean_ippon") and str(pm_audit.recent_matches[0]["method"]) == "Ippon", "Real Judo Ippon must increment ippons and unlock clean_ippon")
+
+	main.start_practice_free("grappling", "gi", "idle")
+	await physics_frame
+	main.set_practice_attire("nogi")
+	_assert(main.attire_mode == "nogi" and main._free_attire == "nogi", "set_practice_attire(nogi) must sync _free_attire")
+
+	main.start_match(false, 1, "sub_only", "nogi")
+	await physics_frame
+	main.p1.in_ground_exchange = true
+	main.p2.in_ground_exchange = true
+	main._finish_draw()
+	_assert(main.p1.round_ended and main.p2.round_ended and not main.p1.in_ground_exchange and not main.p2.in_ground_exchange, "_finish_draw() must call set_round_ended(0) and clear ground flags on both fighters")
+
+	var up_lbl: String = main.settings.get_key_label("p1_up")
+	_assert(up_lbl != "?" and up_lbl == "W", "settings.get_key_label(p1_up) must resolve InputMap key W, got %s" % up_lbl)
+	var tut_rebind: String = TutorialController.get_lesson_instruction(4, false, "U", "E", "N", "C")
+	_assert(tut_rebind.contains("C") and tut_rebind.contains("E"), "TutorialController.get_lesson_instruction must reflect rebound keys: %s" % tut_rebind)
+
 	print(
 		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
