@@ -1,0 +1,26 @@
+name: Propuesta de mejora
+description: Sugiere una nueva mecánica, mejora de UX o ajuste de balance.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: area
+    attributes:
+      label: Área o modo relacionado
+      placeholder: "Judo / Suelo / Vestuario / Modo Carrera / UI"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Propuesta
+      placeholder: Describe claramente la idea y cómo se integraría con la física o interfaz actual.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Contexto y motivación
+      placeholder: ¿Qué problema resuelve o qué aporta a la experiencia táctica del juego?
+    validations:
+      required: false

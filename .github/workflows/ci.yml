@@ -1,0 +1,54 @@
+name: CI Quality
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_TAG: "4.8-stable"
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate manifest shell script syntax
+        shell: bash
+        run: sh -n scripts/tools/build_manifest.sh
+
+      - name: Download Godot 4.8-stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          GODOT_ZIP="Godot_v${GODOT_TAG}_linux.x86_64.zip"
+          BASE_URL="https://github.com/godotengine/godot-builds/releases/download/${GODOT_TAG}"
+          curl -fsSL -o "/tmp/${GODOT_ZIP}" "${BASE_URL}/${GODOT_ZIP}"
+          unzip -q "/tmp/${GODOT_ZIP}" -d /tmp/godot_bin
+          mv "/tmp/godot_bin/Godot_v${GODOT_TAG}_linux.x86_64" /usr/local/bin/godot
+          chmod +x /usr/local/bin/godot
+          rm -rf /tmp/godot_bin "/tmp/${GODOT_ZIP}"
+          godot --version
+
+      - name: Import resources, check GDScript, and run smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --import --path .
+          for s in scripts/*.gd tests/*.gd; do
+            echo "Checking res://${s}"
+            godot --headless --path . --check-only -s "res://${s}"
+          done
+          godot --headless --verbose --path . -s res://tests/smoke_test.gd
