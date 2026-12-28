@@ -67,6 +67,18 @@ static func make_secondary_hover() -> StyleBoxFlat:
 	return _make_box(BG_ELEV.lightened(0.10), GOLD_BRIGHT, 2, 3, 5, 18.0, 10.0)
 
 
+static func make_mini_normal() -> StyleBoxFlat:
+	return _make_box(Color(BG_ELEV.r, BG_ELEV.g, BG_ELEV.b, 0.72), Color(GOLD.r, GOLD.g, GOLD.b, 0.36), 1, 1, 4, 8.0, 3.0)
+
+
+static func make_mini_hover() -> StyleBoxFlat:
+	return _make_box(BG_ELEV.lightened(0.10), GOLD_BRIGHT, 1, 2, 4, 8.0, 3.0)
+
+
+static func make_locked_button() -> StyleBoxFlat:
+	return _make_box(Color(0.085, 0.068, 0.056, 0.85), Color(0.42, 0.35, 0.25, 0.45), 1, 1, 5, 16.0, 10.0)
+
+
 static func make_selected_style() -> StyleBoxFlat:
 	return _make_box(GOLD.darkened(0.35), GOLD_BRIGHT, 2, 3, 5, 18.0, 10.0)
 

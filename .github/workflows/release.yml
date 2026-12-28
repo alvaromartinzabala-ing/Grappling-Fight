@@ -92,6 +92,7 @@ jobs:
 
           chmod +x builds/linux/Grappling-Fight.x86_64
           cp README.md builds/linux/README.md
+          cp assets/icon.png builds/linux/icon.png
           cp README.md builds/windows/README.md
 
           tar -C builds/linux -czf "release/Grappling-Fight-${VERSION}-linux-x86_64.tar.gz" .

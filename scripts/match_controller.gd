@@ -75,15 +75,16 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 
 @onready var title_screen: Control = $HUD/TitleScreen
 @onready var btn_play: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/PlayBtn
+@onready var btn_career: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/CareerBtn
 @onready var btn_practice: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/PracticeBtn
 @onready var btn_title_ach: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/TitleAchBtn
-@onready var btn_title_guide: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/TitleGuideBtn
+@onready var btn_title_guide: Button = $HUD/TitleScreen/TitleGuideBtn
 @onready var btn_title_options: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/TitleOptionsBtn
 @onready var btn_quit: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/QuitBtn
 @onready var version_label: Label = $HUD/TitleScreen/LeftRail/VBox/BetaRow/VersionLabel
 @onready var btn_update: Button = $HUD/TitleScreen/LeftRail/VBox/FooterRow/UpdateBtn
-@onready var btn_github: Button = $HUD/TitleScreen/LeftRail/VBox/CommunityRow/GithubBtn
-@onready var btn_report_issue: Button = $HUD/TitleScreen/LeftRail/VBox/CommunityRow/ReportIssueBtn
+@onready var btn_github: Button = $HUD/TitleScreen/LeftRail/VBox/FooterRow/GithubBtn
+@onready var btn_report_issue: Button = $HUD/TitleScreen/LeftRail/VBox/FooterRow/ReportIssueBtn
 @onready var update_status_label: Label = $HUD/TitleScreen/LeftRail/VBox/UpdateStatusLabel
 @onready var records_stats_label: Label = $HUD/TitleScreen/RecordsCard/VBox/RecordsStatsLabel
 
@@ -383,6 +384,7 @@ func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	_rng.randomize()
 	_last_usec = Time.get_ticks_usec()
+	_apply_window_icon()
 	settings.load_settings()
 	progression.load_records()
 	p1_mouse_enabled = settings.p1_mouse_enabled
@@ -810,11 +812,26 @@ func _wire_button_fx(btn: Button, kind: String = "confirm") -> void:
 	)
 
 
+func _apply_window_icon() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if not ResourceLoader.exists("res://assets/icon.png"):
+		return
+	var tex: Texture2D = load("res://assets/icon.png") as Texture2D
+	if tex == null:
+		return
+	var icon_img: Image = tex.get_image()
+	if icon_img != null and not icon_img.is_empty():
+		DisplayServer.set_icon(icon_img)
+
+
 func _wire_focus_neighbors() -> void:
-	var title_btns: Array[Button] = [btn_play, btn_practice, btn_title_ach, btn_title_guide, btn_title_options, btn_quit]
+	var title_btns: Array[Button] = [btn_play, btn_practice, btn_title_ach, btn_title_options, btn_quit]
 	for i in range(title_btns.size()):
 		title_btns[i].focus_neighbor_top = title_btns[(i - 1 + title_btns.size()) % title_btns.size()].get_path()
 		title_btns[i].focus_neighbor_bottom = title_btns[(i + 1) % title_btns.size()].get_path()
+		title_btns[i].focus_neighbor_right = btn_title_guide.get_path()
+	btn_title_guide.focus_neighbor_left = btn_play.get_path()
 
 	btn_rule_judo.focus_neighbor_right = btn_rule_sub.get_path()
 	btn_rule_sub.focus_neighbor_left = btn_rule_judo.get_path()
@@ -906,10 +923,15 @@ func _wire_ui() -> void:
 	btn_update.pressed.connect(_on_update_btn_pressed)
 	btn_github.pressed.connect(func() -> void: OS.shell_open("https://github.com/" + AppVersion.REPO_SLUG))
 	btn_report_issue.pressed.connect(_on_report_issue_pressed)
+	btn_career.add_theme_stylebox_override("disabled", UiThemeBuilder.make_locked_button())
+	btn_career.add_theme_color_override("font_disabled_color", Color(0.722, 0.678, 0.588, 0.62))
+	btn_title_guide.add_theme_stylebox_override("normal", UiThemeBuilder.make_mini_normal())
+	btn_title_guide.add_theme_stylebox_override("hover", UiThemeBuilder.make_mini_hover())
+	btn_title_guide.add_theme_font_size_override("font_size", 14)
 	for small_btn: Button in [btn_update, btn_github, btn_report_issue]:
-		small_btn.add_theme_stylebox_override("normal", UiThemeBuilder.make_secondary_normal())
-		small_btn.add_theme_stylebox_override("hover", UiThemeBuilder.make_secondary_hover())
-		small_btn.add_theme_font_size_override("font_size", 13)
+		small_btn.add_theme_stylebox_override("normal", UiThemeBuilder.make_mini_normal())
+		small_btn.add_theme_stylebox_override("hover", UiThemeBuilder.make_mini_hover())
+		small_btn.add_theme_font_size_override("font_size", 11)
 	btn_ach_close.pressed.connect(set_achievements_open.bind(false))
 
 	btn_rule_judo.pressed.connect(_on_select_ruleset.bind("judo"))
@@ -3683,7 +3705,7 @@ func _on_update_state_changed(st: String, msg: String, prog: float) -> void:
 			btn_update.text = "Actualizado"
 		_:
 			btn_update.disabled = false
-			btn_update.text = "Buscar actualizaciones"
+			btn_update.text = "Actualizaciones"
 
 
 func _step_capture_pilar4(real_dt: float) -> void:
@@ -3697,45 +3719,19 @@ func _step_capture_pilar4(real_dt: float) -> void:
 		if img0 != null:
 			img0.save_png("%s/01_title_pilar4.png" % _capture_dir)
 		print("CAP_P4 01_title_pilar4.png")
-		open_options_screen("title")
-		set_options_tab("controls")
-		options_screen.modulate.a = 1.0
+		set_guide_open(true)
+		guide_overlay.modulate.a = 1.0
 		_capture_phase = 1
 		_capture_shot_timer = 0.0
 		_capture_saving = false
 	elif _capture_phase == 1 and _capture_shot_timer >= 0.35:
 		_capture_saving = true
 		await RenderingServer.frame_post_draw
-		var img1: Image = get_viewport().get_texture().get_image()
-		if img1 != null:
-			img1.save_png("%s/02_options_pilar4.png" % _capture_dir)
-		print("CAP_P4 02_options_pilar4.png")
-		close_options_screen()
-		open_setup_screen()
-		setup_screen.modulate.a = 1.0
-		_capture_phase = 2
-		_capture_shot_timer = 0.0
-		_capture_saving = false
-	elif _capture_phase == 2 and _capture_shot_timer >= 0.85:
-		_capture_saving = true
-		await RenderingServer.frame_post_draw
-		var img2: Image = get_viewport().get_texture().get_image()
-		if img2 != null:
-			img2.save_png("%s/03_setup_cosmetics.png" % _capture_dir)
-		print("CAP_P4 03_setup_cosmetics.png")
-		return_to_title()
-		set_achievements_open(true)
-		achievements_overlay.modulate.a = 1.0
-		_capture_phase = 3
-		_capture_shot_timer = 0.0
-		_capture_saving = false
-	elif _capture_phase == 3 and _capture_shot_timer >= 0.35:
-		_capture_saving = true
-		await RenderingServer.frame_post_draw
-		var img3: Image = get_viewport().get_texture().get_image()
-		if img3 != null:
-			img3.save_png("%s/03_achievements_cosmetics.png" % _capture_dir)
-		print("CAP_P4 03_achievements_cosmetics.png")
+		var img_g: Image = get_viewport().get_texture().get_image()
+		if img_g != null:
+			img_g.save_png("%s/04_guide_popup.png" % _capture_dir)
+		print("CAP_P4 04_guide_popup.png")
+		set_guide_open(false)
 		_capture_pilar4 = false
 		request_quit()
 

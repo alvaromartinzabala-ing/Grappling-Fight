@@ -156,10 +156,18 @@ func _run_checks() -> void:
 	main.close_options_screen()
 	_assert(main.match_state == "title" and main.title_screen.visible, "Options close did not return to title")
 
-	main.set_guide_open(true)
-	_assert(main.guide_overlay.visible and main.guide_stand_rows.get_child_count() >= 5 and main.guide_ground_rows.get_child_count() >= 5, "Visual guide rows missing")
+	_assert(main.btn_career.visible and main.btn_career.disabled, "MODO CARRERA button must be visible and locked/disabled")
+	_assert(main.btn_title_guide.visible and main.btn_title_guide.get_parent() == main.title_screen, "Compact ? Guía button must live outside LeftRail main button stack")
+	main.btn_title_guide.emit_signal("pressed")
+	_assert(main.guide_overlay.visible and main.guide_stand_rows.get_child_count() >= 5 and main.guide_ground_rows.get_child_count() >= 5, "Compact ? Guía button must open guide popup")
 	main.set_guide_open(false)
 	_assert(not main.guide_overlay.visible, "Visual guide close failed")
+
+	_assert(ResourceLoader.exists("res://assets/icon.png"), "Official icon res://assets/icon.png missing")
+	var icon_tex: Texture2D = load("res://assets/icon.png") as Texture2D
+	_assert(icon_tex != null, "Failed to load res://assets/icon.png as Texture2D")
+	var icon_img: Image = icon_tex.get_image() if icon_tex != null else null
+	_assert(icon_img != null and not icon_img.is_empty() and icon_img.get_width() >= 256 and icon_img.get_height() >= 256, "Official icon Image invalid or too small")
 
 	main.open_vs_screen()
 	_assert(main.match_state == "vs" and main.vs_screen.visible, "VS screen open failed")
