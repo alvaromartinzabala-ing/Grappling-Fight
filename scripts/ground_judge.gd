@@ -88,6 +88,7 @@ var weight_magnitude: float = 0.0
 var weight_origin: Vector2 = Vector2.ZERO
 var _sub_sweet_phase: float = 0.0
 var _sub_escape_cd: float = 0.0
+var _sub_invalid_timer: float = 0.0
 var _sub_inputs: Dictionary = {}
 
 
@@ -186,6 +187,7 @@ func reset() -> void:
 	weight_origin = Vector2.ZERO
 	_sub_sweet_phase = 0.0
 	_sub_escape_cd = 0.0
+	_sub_invalid_timer = 0.0
 	_clear_sub_inputs()
 
 
@@ -220,6 +222,7 @@ func cancel_submission(p1: Judoka, p2: Judoka) -> void:
 	sub_active = false
 	sub_id = ""
 	sub_progress = 0.0
+	_sub_invalid_timer = 0.0
 	_clear_sub_inputs()
 
 
@@ -255,6 +258,19 @@ func set_submission_input(pid: int, move_x: float, posture_y: float, squeeze_hel
 	entry["esc"] = bool(entry["esc"]) or escape_just
 
 
+func _preview_variant_for_attacker(attacker: Judoka) -> int:
+	var variant: int = 0
+	if current_pos == POS_MOUNT:
+		if attire_mode == "gi" and attacker.posture_input > 0.55:
+			variant = 2
+		elif attacker.move_input * float(attacker.facing) > 0.2:
+			variant = 1
+	elif current_pos == POS_GUARD or current_pos == POS_SCRAMBLE:
+		if attacker.move_input * float(attacker.facing) < -0.2:
+			variant = 1
+	return variant
+
+
 func can_attempt_submission(pid: int, p1: Judoka, p2: Judoka) -> bool:
 	if not submissions_allowed or sub_active or not active:
 		return false
@@ -266,11 +282,42 @@ func can_attempt_submission(pid: int, p1: Judoka, p2: Judoka) -> bool:
 		return false
 	if attacker.torso.global_position.distance_to(defender.torso.global_position) > 108.0:
 		return false
+	var role_ok: bool = false
 	if pid == top_id:
-		return current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or current_pos == POS_GUARD or current_pos == POS_SCRAMBLE
-	if pid == bottom_id and (current_pos == POS_GUARD or current_pos == POS_SCRAMBLE):
-		return true
-	return current_pos == POS_SCRAMBLE
+		role_ok = current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or current_pos == POS_GUARD or current_pos == POS_SCRAMBLE
+	elif pid == bottom_id and (current_pos == POS_GUARD or current_pos == POS_SCRAMBLE):
+		role_ok = true
+	else:
+		role_ok = current_pos == POS_SCRAMBLE
+	if not role_ok:
+		return false
+
+	var candidate: String = select_submission(current_pos, attire_mode, pid == bottom_id, _preview_variant_for_attacker(attacker))
+	var att_h: float = attacker.get_torso_height_above_mat()
+	var att_back: float = attacker.get_back_mat_alignment()
+	var att_chest: Vector2 = attacker.get_anatomical_anchor("chest")
+	match candidate:
+		SUB_ARMBAR:
+			if pid == top_id and att_back >= 0.55 and defender.get_torso_height_above_mat() > att_h + 12.0:
+				return false
+		SUB_ARM_TRIANGLE, SUB_COLLAR:
+			if att_back >= 0.45 or att_h > 78.0:
+				return false
+			if att_chest.distance_to(defender.get_anatomical_anchor("neck")) > 96.0 and att_chest.distance_to(defender.get_anatomical_anchor("chest")) > 96.0:
+				return false
+		SUB_GUILLOTINE:
+			if att_h > 74.0:
+				return false
+			if pid != top_id and defender.get_back_mat_alignment() >= 0.55:
+				return false
+			if defender.head.global_position.distance_to(att_chest) > 84.0:
+				return false
+		SUB_RNC:
+			if att_back >= 0.55:
+				return false
+			if att_chest.distance_to(defender.torso.global_position) > 88.0:
+				return false
+	return true
 
 
 func try_start_submission(attacker_id: int, p1: Judoka, p2: Judoka) -> bool:
@@ -281,15 +328,7 @@ func try_start_submission(attacker_id: int, p1: Judoka, p2: Judoka) -> bool:
 	var defender: Judoka = p2 if attacker_id == 1 else p1
 	attacker.stamina = maxf(0.0, attacker.stamina - SUB_ENTRY_COST)
 	sub_active = true
-	var variant: int = 0
-	if current_pos == POS_MOUNT:
-		if attire_mode == "gi" and attacker.posture_input > 0.55:
-			variant = 2
-		elif attacker.move_input * float(attacker.facing) > 0.2:
-			variant = 1
-	elif current_pos == POS_GUARD or current_pos == POS_SCRAMBLE:
-		if attacker.move_input * float(attacker.facing) < -0.2:
-			variant = 1
+	var variant: int = _preview_variant_for_attacker(attacker)
 	sub_id = select_submission(current_pos, attire_mode, attacker_id == bottom_id, variant)
 	sub_attacker_id = attacker_id
 	sub_defender_id = defender_id
@@ -299,12 +338,15 @@ func try_start_submission(attacker_id: int, p1: Judoka, p2: Judoka) -> bool:
 	sub_attacker_cursor = 0.0
 	sub_defender_cursor = 0.45
 	_sub_escape_cd = 0.0
+	_sub_invalid_timer = 0.0
 	stalling_timer = 0.0
 	_clear_sub_inputs()
 	if not attacker.is_gripping:
 		attacker.try_grab()
 	attacker.sub_locked_as_attacker = true
 	defender.sub_locked_as_defender = true
+	attacker._sync_sub_collision_mask()
+	defender._sync_sub_collision_mask()
 	submission_started.emit(attacker_id, defender_id, sub_id)
 	return true
 
@@ -331,12 +373,15 @@ func force_start_submission(attacker_id: int, p1: Judoka, p2: Judoka, pos_overri
 	sub_attacker_cursor = 0.0
 	sub_defender_cursor = 0.45
 	_sub_escape_cd = 0.0
+	_sub_invalid_timer = 0.0
 	stalling_timer = 0.0
 	_clear_sub_inputs()
 	var att: Judoka = p1 if attacker_id == 1 else p2
 	var def_j: Judoka = p2 if attacker_id == 1 else p1
 	att.sub_locked_as_attacker = true
 	def_j.sub_locked_as_defender = true
+	att._sync_sub_collision_mask()
+	def_j._sync_sub_collision_mask()
 	submission_started.emit(attacker_id, defender_id, sub_id)
 
 
@@ -555,6 +600,27 @@ func _step_physical_pin(delta: float, p1: Judoka, p2: Judoka, dist_x: float) -> 
 		pin_completed.emit(t_id, b_id)
 
 
+func _drive_limb_angle(limb: RigidBody2D, target_rot: float, kp: float, kd: float, max_trq: float) -> void:
+	var err: float = wrapf(target_rot - limb.rotation, -PI, PI)
+	limb.apply_torque(clampf(err * kp - limb.angular_velocity * kd, -max_trq, max_trq))
+
+
+func _force_sub_escape(att_j: Judoka, def_j: Judoka) -> void:
+	var esc_id: int = sub_defender_id
+	var a_id: int = sub_attacker_id
+	var sid_esc: String = sub_id
+	sub_active = false
+	sub_id = ""
+	sub_progress = 0.0
+	_sub_invalid_timer = 0.0
+	att_j.sub_locked_as_attacker = false
+	def_j.sub_locked_as_defender = false
+	att_j._update_limb_z_indices()
+	def_j._update_limb_z_indices()
+	_clear_sub_inputs()
+	submission_escaped.emit(esc_id, a_id, sid_esc)
+
+
 func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 	_sub_escape_cd = maxf(0.0, _sub_escape_cd - delta)
 	var att_j: Judoka = p1 if sub_attacker_id == 1 else p2
@@ -573,24 +639,29 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 	var to_att: Vector2 = att_j.torso.global_position - def_j.torso.global_position
 	var d: float = to_att.length()
 	if d > 125.0:
-		sub_active = false
-		att_j.sub_locked_as_attacker = false
-		def_j.sub_locked_as_defender = false
-		var esc_id: int = sub_defender_id
-		var a_id: int = sub_attacker_id
-		var sid_esc: String = sub_id
-		sub_id = ""
-		sub_progress = 0.0
-		_clear_sub_inputs()
-		submission_escaped.emit(esc_id, a_id, sid_esc)
+		_force_sub_escape(att_j, def_j)
 		return
-	if d > 36.0:
+	var pose_invalid: bool = false
+	if sub_id == SUB_ARM_TRIANGLE or sub_id == SUB_COLLAR:
+		pose_invalid = att_j.get_back_mat_alignment() > 0.65 and def_j.get_torso_height_above_mat() > att_j.get_torso_height_above_mat() + 14.0
+	elif sub_id == SUB_GUILLOTINE:
+		pose_invalid = def_j.head.global_position.distance_to(att_j.get_anatomical_anchor("chest")) > 92.0
+	if pose_invalid:
+		_sub_invalid_timer += delta
+		if _sub_invalid_timer > 0.45:
+			_force_sub_escape(att_j, def_j)
+			return
+	else:
+		_sub_invalid_timer = 0.0
+
+	if d > 36.0 and sub_id != SUB_GUILLOTINE and sub_id != SUB_ANKLE_LOCK and sub_id != SUB_ARMBAR:
 		var dir: Vector2 = to_att / maxf(d, 0.001)
-		def_j.torso.apply_central_force(dir * 1850.0)
-		att_j.torso.apply_central_force(-dir * 900.0)
+		def_j.torso.apply_central_force(dir * 1650.0)
+		att_j.torso.apply_central_force(-dir * 820.0)
+
+	var def_f: float = float(def_j.facing)
+	var att_f: float = float(att_j.facing)
 	if sub_id == SUB_ARMBAR:
-		var def_f: float = float(def_j.facing)
-		var att_f: float = float(att_j.facing)
 		var def_flat_rot: float = PI * 0.5 if def_f < 0.0 else -PI * 0.5
 		var d_err: float = wrapf(def_flat_rot - def_j.torso.rotation, -PI, PI)
 		def_j.torso.apply_torque(clampf(d_err * 320000.0 - def_j.torso.angular_velocity * 64000.0, -440000.0, 440000.0))
@@ -605,51 +676,115 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		var att_lean: float = -att_f * 0.62
 		var a_err: float = wrapf(att_lean - att_j.torso.rotation, -PI, PI)
 		att_j.torso.apply_torque(clampf(a_err * 215000.0 - att_j.torso.angular_velocity * 43000.0, -320000.0, 320000.0))
-		var leg_horiz: float = -att_f * 1.45
 		for al: RigidBody2D in [att_j.front_leg, att_j.back_leg]:
-			var l_err: float = wrapf(leg_horiz - al.rotation, -PI, PI)
-			al.apply_torque(clampf(l_err * 75000.0 - al.angular_velocity * 15500.0, -98000.0, 98000.0))
+			_drive_limb_angle(al, -att_f * 1.45, 75000.0, 15500.0, 98000.0)
 		var arm_dir: Vector2 = (att_j.get_anatomical_anchor("hip") - def_j.get_joint_target_pos(sub_id)).normalized()
 		def_j._get_lead_arm().apply_central_force(arm_dir * (560.0 + sub_progress * 510.0))
 	elif sub_id == SUB_ARM_TRIANGLE:
-		var def_f_at: float = float(def_j.facing)
-		var att_f_at: float = float(att_j.facing)
-		var def_flat_at: float = PI * 0.5 if def_f_at < 0.0 else -PI * 0.5
+		# Defender flat on back on mat; attacker low chest-down/diagonal alongside with legs sprawled horizontally back
+		var def_flat_at: float = PI * 0.5 if def_f < 0.0 else -PI * 0.5
 		var d_err_at: float = wrapf(def_flat_at - def_j.torso.rotation, -PI, PI)
 		def_j.torso.apply_torque(clampf(d_err_at * 320000.0 - def_j.torso.angular_velocity * 62000.0, -400000.0, 400000.0))
 		var def_fy_at: float = clampf((-18.0 - def_j.torso.global_position.y) * 350.0 - def_j.torso.linear_velocity.y * 115.0, -1900.0, 11800.0)
 		def_j.torso.apply_central_force(Vector2(-def_j.torso.linear_velocity.x * 220.0, def_fy_at))
-		def_j.front_leg.apply_central_force(Vector2(0.0, 3400.0))
-		def_j.back_leg.apply_central_force(Vector2(0.0, 3400.0))
-		var top_x_at: float = def_j.torso.global_position.x - att_f_at * 4.0
-		var att_fx_at: float = clampf((top_x_at - att_j.torso.global_position.x) * 350.0 - att_j.torso.linear_velocity.x * 120.0, -9200.0, 9200.0)
-		var att_fy_at: float = clampf((-42.0 - att_j.torso.global_position.y) * 430.0 - att_j.torso.linear_velocity.y * 115.0, -1600.0, 13000.0)
+		def_j.front_leg.apply_central_force(Vector2(0.0, 3600.0))
+		def_j.back_leg.apply_central_force(Vector2(0.0, 3600.0))
+		_drive_limb_angle(def_j.front_leg, -def_f * 1.32, 65000.0, 14000.0, 88000.0)
+		_drive_limb_angle(def_j.back_leg, -def_f * 1.18, 65000.0, 14000.0, 88000.0)
+		var def_head_dir: float = signf(def_j.head.global_position.x - def_j.torso.global_position.x)
+		if absf(def_head_dir) < 0.1:
+			def_head_dir = -def_f
+		var top_x_at: float = def_j.torso.global_position.x + def_head_dir * 16.0
+		var att_fx_at: float = clampf((top_x_at - att_j.torso.global_position.x) * 300.0 - att_j.torso.linear_velocity.x * 130.0, -7800.0, 7800.0)
+		var att_fy_at: float = clampf((-36.0 - att_j.torso.global_position.y) * 380.0 - att_j.torso.linear_velocity.y * 120.0, -1400.0, 12000.0)
 		att_j.torso.apply_central_force(Vector2(att_fx_at, att_fy_at))
-		var att_lean_at: float = att_f_at * 1.05
+		var att_lean_at: float = att_f * 1.24
 		var a_err_at: float = wrapf(att_lean_at - att_j.torso.rotation, -PI, PI)
-		att_j.torso.apply_torque(clampf(a_err_at * 215000.0 - att_j.torso.angular_velocity * 43000.0, -320000.0, 320000.0))
+		att_j.torso.apply_torque(clampf(a_err_at * 210000.0 - att_j.torso.angular_velocity * 44000.0, -310000.0, 310000.0))
+		for al_at: RigidBody2D in [att_j.front_leg, att_j.back_leg]:
+			_drive_limb_angle(al_at, att_f * 1.50, 52000.0, 12000.0, 72000.0)
+			al_at.apply_central_force(Vector2(-att_f * 320.0, 1100.0))
+		var trap_dir: Vector2 = def_j.get_anatomical_anchor("neck") - def_j._get_lead_arm().global_position
+		if trap_dir.length_squared() > 1.0:
+			def_j._get_lead_arm().apply_central_force(trap_dir.normalized() * 260.0)
+	elif sub_id == SUB_GUILLOTINE:
+		# Closed-guard front guillotine: attacker hips low & reclined ~46°, defender belly-down with head tucked under attacker's chest/armpit
+		var att_fy_g: float = clampf((-26.0 - att_j.torso.global_position.y) * 400.0 - att_j.torso.linear_velocity.y * 120.0, -1200.0, 14500.0)
+		att_j.torso.apply_central_force(Vector2(-att_j.torso.linear_velocity.x * 200.0, att_fy_g))
+		var att_lean_g: float = -att_f * 0.80
+		var a_err_g: float = wrapf(att_lean_g - att_j.torso.rotation, -PI, PI)
+		att_j.torso.apply_torque(clampf(a_err_g * 220000.0 - att_j.torso.angular_velocity * 46000.0, -320000.0, 320000.0))
+		for al_g: RigidBody2D in [att_j.front_leg, att_j.back_leg]:
+			_drive_limb_angle(al_g, -att_f * 1.15, 52000.0, 12000.0, 72000.0)
+		var def_target_x_g: float = att_j.torso.global_position.x + att_f * 48.0
+		var head_pocket: Vector2 = att_j.get_anatomical_anchor("chest") + Vector2(att_f * 6.0, -4.0)
+		var head_err: Vector2 = head_pocket - def_j.head.global_position
+		var def_fx_g: float = clampf((def_target_x_g - def_j.torso.global_position.x) * 280.0 + head_err.x * 95.0 - def_j.torso.linear_velocity.x * 125.0, -7200.0, 7200.0)
+		var def_fy_g: float = clampf((-26.0 - def_j.torso.global_position.y) * 380.0 + head_err.y * 65.0 - def_j.torso.linear_velocity.y * 120.0, -1400.0, 13000.0)
+		def_j.torso.apply_central_force(Vector2(def_fx_g, def_fy_g))
+		var def_lean_g: float = def_f * 1.24
+		var d_err_g: float = wrapf(def_lean_g - def_j.torso.rotation, -PI, PI)
+		def_j.torso.apply_torque(clampf(d_err_g * 220000.0 - def_j.torso.angular_velocity * 46000.0, -320000.0, 320000.0))
+		for dl_g: RigidBody2D in [def_j.front_leg, def_j.back_leg]:
+			_drive_limb_angle(dl_g, -def_f * 0.65, 48000.0, 11500.0, 68000.0)
+			dl_g.apply_central_force(Vector2(-def_f * 260.0, 950.0))
+	elif sub_id == SUB_COLLAR:
+		# GI cross-collar choke: defender flat on back, attacker low leaning forward over chest/collar
+		var def_flat_c: float = PI * 0.5 if def_f < 0.0 else -PI * 0.5
+		var d_err_c: float = wrapf(def_flat_c - def_j.torso.rotation, -PI, PI)
+		def_j.torso.apply_torque(clampf(d_err_c * 310000.0 - def_j.torso.angular_velocity * 60000.0, -390000.0, 390000.0))
+		var def_fy_c: float = clampf((-18.0 - def_j.torso.global_position.y) * 350.0 - def_j.torso.linear_velocity.y * 115.0, -1800.0, 11800.0)
+		def_j.torso.apply_central_force(Vector2(-def_j.torso.linear_velocity.x * 220.0, def_fy_c))
+		def_j.front_leg.apply_central_force(Vector2(0.0, 3200.0))
+		def_j.back_leg.apply_central_force(Vector2(0.0, 3200.0))
+		var head_dir_c: float = signf(def_j.head.global_position.x - def_j.torso.global_position.x)
+		if absf(head_dir_c) < 0.1:
+			head_dir_c = -def_f
+		var top_x_c: float = def_j.torso.global_position.x - head_dir_c * 6.0
+		var att_fx_c: float = clampf((top_x_c - att_j.torso.global_position.x) * 320.0 - att_j.torso.linear_velocity.x * 125.0, -7600.0, 7600.0)
+		var att_fy_c: float = clampf((-46.0 - att_j.torso.global_position.y) * 440.0 - att_j.torso.linear_velocity.y * 120.0, -1500.0, 14500.0)
+		att_j.torso.apply_central_force(Vector2(att_fx_c, att_fy_c))
+		var att_lean_c: float = att_f * 0.92
+		var a_err_c: float = wrapf(att_lean_c - att_j.torso.rotation, -PI, PI)
+		att_j.torso.apply_torque(clampf(a_err_c * 230000.0 - att_j.torso.angular_velocity * 46000.0, -330000.0, 330000.0))
+		for al_c: RigidBody2D in [att_j.front_leg, att_j.back_leg]:
+			_drive_limb_angle(al_c, att_f * 1.18, 72000.0, 15000.0, 94000.0)
+			al_c.apply_central_force(Vector2(0.0, 3200.0))
+	elif sub_id == SUB_RNC:
+		# Back-control rear naked choke: chest-to-back seated low on mat facing same direction with hooks wrapped forward
+		var att_fy_r: float = clampf((-22.0 - att_j.torso.global_position.y) * 480.0 - att_j.torso.linear_velocity.y * 120.0, -1200.0, 18500.0)
+		att_j.torso.apply_central_force(Vector2(-att_j.torso.linear_velocity.x * 200.0, att_fy_r))
+		var att_lean_r: float = att_f * 0.24
+		var a_err_r: float = wrapf(att_lean_r - att_j.torso.rotation, -PI, PI)
+		att_j.torso.apply_torque(clampf(a_err_r * 235000.0 - att_j.torso.angular_velocity * 47000.0, -335000.0, 335000.0))
+		for al_r: RigidBody2D in [att_j.front_leg, att_j.back_leg]:
+			_drive_limb_angle(al_r, -att_f * 1.48, 62000.0, 13000.0, 82000.0)
+		var def_target_x_r: float = att_j.torso.global_position.x + att_f * 26.0
+		var def_fx_r: float = clampf((def_target_x_r - def_j.torso.global_position.x) * 320.0 - def_j.torso.linear_velocity.x * 125.0, -7600.0, 7600.0)
+		var def_fy_r: float = clampf((-22.0 - def_j.torso.global_position.y) * 480.0 - def_j.torso.linear_velocity.y * 120.0, -1200.0, 18500.0)
+		def_j.torso.apply_central_force(Vector2(def_fx_r, def_fy_r))
+		var def_lean_r: float = att_f * 0.38
+		var d_err_r: float = wrapf(def_lean_r - def_j.torso.rotation, -PI, PI)
+		def_j.torso.apply_torque(clampf(d_err_r * 235000.0 - def_j.torso.angular_velocity * 47000.0, -335000.0, 335000.0))
+		for dl_r: RigidBody2D in [def_j.front_leg, def_j.back_leg]:
+			_drive_limb_angle(dl_r, -att_f * 1.42, 62000.0, 13000.0, 82000.0)
 	elif sub_id == SUB_ANKLE_LOCK:
-		var def_f_ak: float = float(def_j.facing)
-		var att_f_ak: float = float(att_j.facing)
-		var def_flat_ak: float = PI * 0.5 if def_f_ak < 0.0 else -PI * 0.5
+		var def_flat_ak: float = PI * 0.5 if def_f < 0.0 else -PI * 0.5
 		var d_err_ak: float = wrapf(def_flat_ak - def_j.torso.rotation, -PI, PI)
 		def_j.torso.apply_torque(clampf(d_err_ak * 295000.0 - def_j.torso.angular_velocity * 59000.0, -380000.0, 380000.0))
 		var def_fy_ak: float = clampf((-22.0 - def_j.torso.global_position.y) * 350.0 - def_j.torso.linear_velocity.y * 115.0, -1600.0, 11800.0)
 		def_j.torso.apply_central_force(Vector2(0.0, def_fy_ak))
-		var seat_x_ak: float = def_j.torso.global_position.x - att_f_ak * 80.0
+		var seat_x_ak: float = def_j.torso.global_position.x - att_f * 80.0
 		var att_fx_ak: float = clampf((seat_x_ak - att_j.torso.global_position.x) * 250.0, -5400.0, 5400.0)
 		var att_fy_ak: float = clampf((-34.0 - att_j.torso.global_position.y) * 460.0 - att_j.torso.linear_velocity.y * 115.0, -1100.0, 16800.0)
 		att_j.torso.apply_central_force(Vector2(att_fx_ak, att_fy_ak))
-		var att_lean_ak: float = -att_f_ak * 0.72
+		var att_lean_ak: float = -att_f * 0.72
 		var a_err_ak: float = wrapf(att_lean_ak - att_j.torso.rotation, -PI, PI)
 		att_j.torso.apply_torque(clampf(a_err_ak * 215000.0 - att_j.torso.angular_velocity * 43000.0, -320000.0, 320000.0))
-		var leg_straight_def: float = -def_f_ak * 1.48
-		var dl_err: float = wrapf(leg_straight_def - def_j._get_lead_leg().rotation, -PI, PI)
-		def_j._get_lead_leg().apply_torque(clampf(dl_err * 80000.0 - def_j._get_lead_leg().angular_velocity * 15500.0, -104000.0, 104000.0))
-		var leg_brace_att: float = -att_f_ak * 1.38
+		_drive_limb_angle(def_j._get_lead_leg(), -def_f * 1.48, 80000.0, 15500.0, 104000.0)
+		def_j._get_trail_leg().apply_central_force(Vector2(0.0, 2600.0))
 		for al_ak: RigidBody2D in [att_j.front_leg, att_j.back_leg]:
-			var l_err_ak: float = wrapf(leg_brace_att - al_ak.rotation, -PI, PI)
-			al_ak.apply_torque(clampf(l_err_ak * 72000.0 - al_ak.angular_velocity * 14500.0, -94000.0, 94000.0))
+			_drive_limb_angle(al_ak, -att_f * 1.38, 72000.0, 14500.0, 94000.0)
 		var ank_dir: Vector2 = (att_j.torso.global_position - def_j.get_anatomical_anchor("ankle_front")).normalized()
 		def_j._get_lead_leg().apply_central_force(ank_dir * (495.0 + sub_progress * 495.0))
 
@@ -693,6 +828,8 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		sub_active = false
 		att_j.sub_locked_as_attacker = false
 		def_j.sub_locked_as_defender = false
+		att_j._update_limb_z_indices()
+		def_j._update_limb_z_indices()
 		_clear_sub_inputs()
 		submission_completed.emit(a_win, d_lose, sid_win)
 	elif sub_progress <= 0.0 or att_j.stamina <= 2.0:
@@ -704,6 +841,8 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		sub_progress = 0.0
 		att_j.sub_locked_as_attacker = false
 		def_j.sub_locked_as_defender = false
+		att_j._update_limb_z_indices()
+		def_j._update_limb_z_indices()
 		_clear_sub_inputs()
 		submission_escaped.emit(d_esc, a_fail, sid_esc)
 

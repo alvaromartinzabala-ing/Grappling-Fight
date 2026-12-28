@@ -1309,9 +1309,66 @@ func _run_checks() -> void:
 	var tut_rebind: String = TutorialController.get_lesson_instruction(4, false, "U", "E", "N", "C")
 	_assert(tut_rebind.contains("C") and tut_rebind.contains("E"), "TutorialController.get_lesson_instruction must reflect rebound keys: %s" % tut_rebind)
 
+	# (17) Pilar 6: Full-body submission poses, preconditions, diegetic anchor, clean finish HUD
+	main.start_match(false, 0, "sub_only", "nogi", true)
+	await physics_frame
+	main.p1.facing = 1
+	main.p2.facing = -1
+	main.p2.place_in_pose(Vector2(20.0, -18.0), PI * 0.5)
+	main.p1.place_in_pose(Vector2(18.0, -34.0), 1.22)
+	main.ground_judge.force_start_submission(1, main.p1, main.p2, GroundJudge.POS_MOUNT, GroundJudge.SUB_ARM_TRIANGLE)
+	var at_jerr: float = 0.0
+	for _i in range(28):
+		main.ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+		await physics_frame
+		at_jerr = maxf(at_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+	_assert(main.ground_judge.sub_active and main.ground_judge.sub_id == GroundJudge.SUB_ARM_TRIANGLE, "Arm triangle dropped unexpectedly")
+	_assert(absf(main.p1.torso.rotation) > 0.75 and main.p1.torso.global_position.y > -58.0, "Arm triangle attacker must stay low and angled prone (rot=%.2f y=%.1f)" % [main.p1.torso.rotation, main.p1.torso.global_position.y])
+	_assert(at_jerr < MAX_JOINT_ERR_PX, "Arm triangle joint drift exceeded limit: %.3f px" % at_jerr)
+
+	main.start_match(false, 0, "sub_only", "nogi", true)
+	await physics_frame
+	main.p1.facing = 1
+	main.p2.facing = -1
+	main.p1.place_in_pose(Vector2(-24.0, -26.0), -0.80)
+	main.p2.place_in_pose(Vector2(24.0, -26.0), -1.24)
+	main.ground_judge.force_start_submission(1, main.p1, main.p2, GroundJudge.POS_GUARD, GroundJudge.SUB_GUILLOTINE)
+	var guil_jerr: float = 0.0
+	for _i in range(28):
+		main.ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+		await physics_frame
+		guil_jerr = maxf(guil_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+	var guil_hd: float = main.p2.head.global_position.distance_to(main.p1.torso.global_position)
+	_assert(main.ground_judge.sub_active and main.ground_judge.sub_id == GroundJudge.SUB_GUILLOTINE, "Guillotine dropped unexpectedly")
+	_assert(guil_hd < 62.0 and main.p1.torso.global_position.y > -52.0, "Guillotine bodies misaligned (hd=%.1f att_y=%.1f)" % [guil_hd, main.p1.torso.global_position.y])
+	_assert(guil_jerr < MAX_JOINT_ERR_PX, "Guillotine joint drift exceeded limit: %.3f px" % guil_jerr)
+
+	# Precondition check: arm_triangle rejected if attacker is flat on back
+	main.start_match(false, 0, "sub_only", "nogi", true)
+	await physics_frame
+	main.ground_judge.active = true
+	main.ground_judge.current_pos = GroundJudge.POS_MOUNT
+	main.ground_judge.top_id = 1
+	main.ground_judge.bottom_id = 2
+	main.p1.facing = 1
+	main.p2.facing = -1
+	main.p1.stamina = 100.0
+	main.p1.place_in_pose(Vector2(0.0, -20.0), -PI * 0.5)
+	main.p2.place_in_pose(Vector2(10.0, -56.0), 0.72)
+	await physics_frame
+	main.p1.move_input = 1.0
+	_assert(not main.ground_judge.can_attempt_submission(1, main.p1, main.p2), "can_attempt_submission() must reject arm_triangle when attacker is flat on back")
+
+	# Clean finish HUD check: submission finish must not display DE PIE
+	main.start_match(false, 0, "sub_only", "nogi", true)
+	await physics_frame
+	main._on_submission_completed(1, 2, GroundJudge.SUB_GUILLOTINE)
+	_assert(main.match_state == "match_over" and not main.round_label.text.contains("DE PIE") and main.round_label.text.contains("SUMISIÓN"), "Top HUD must show FINAL · SUMISIÓN instead of DE PIE: %s" % main.round_label.text)
+	main.flush_match_over_overlay()
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()

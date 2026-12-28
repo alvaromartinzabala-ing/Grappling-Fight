@@ -361,23 +361,36 @@ func _update_limb_z_indices() -> void:
 	var lead_leg_vis: Node2D = _get_lead_leg().get_node_or_null("Visual") as Node2D
 	var trail_leg_vis: Node2D = _get_trail_leg().get_node_or_null("Visual") as Node2D
 	if lead_arm_vis != null:
-		lead_arm_vis.z_index = 3
+		var choke_front: bool = sub_locked_as_attacker and (active_sub_id == "guillotine" or active_sub_id == "arm_triangle" or active_sub_id == "rear_naked_choke" or active_sub_id == "collar_choke")
+		lead_arm_vis.z_index = 4 if choke_front else 3
 	if lead_leg_vis != null:
-		lead_leg_vis.z_index = 4 if (sub_locked_as_attacker and active_sub_id == "armbar") else 2
+		var leg_front: bool = sub_locked_as_attacker and (active_sub_id == "armbar" or active_sub_id == "guillotine" or active_sub_id == "ankle_lock")
+		lead_leg_vis.z_index = 4 if leg_front else 2
 	if trail_leg_vis != null:
 		trail_leg_vis.z_index = -1
 	if trail_arm_vis != null:
 		trail_arm_vis.z_index = -2
+	z_index = 1 if (sub_locked_as_attacker and (active_sub_id == "arm_triangle" or active_sub_id == "collar_choke")) else 0
+	_sync_sub_collision_mask()
 
 
 func _configure_collision_layers() -> void:
 	var own_layer: int = 2 if judoka_id == 1 else 4
-	var mask: int = 1 if _throw_pass_timer > 0.0 else (1 | (4 if judoka_id == 1 else 2))
+	var mask: int = 1 if (_throw_pass_timer > 0.0 or sub_locked_as_attacker or sub_locked_as_defender) else (1 | (4 if judoka_id == 1 else 2))
 	for body: RigidBody2D in _get_all_parts():
 		body.collision_layer = own_layer
 		body.collision_mask = mask
 		body.gravity_scale = 1.0
 		body.can_sleep = false
+
+
+func _sync_sub_collision_mask() -> void:
+	if torso == null or torso.collision_layer == 0:
+		return
+	var opp_layer: int = 4 if judoka_id == 1 else 2
+	var desired_mask: int = 1 if (_throw_pass_timer > 0.0 or sub_locked_as_attacker or sub_locked_as_defender) else (1 | opp_layer)
+	if torso.collision_mask != desired_mask:
+		_configure_collision_layers()
 
 
 func _set_throw_passthrough(duration: float) -> void:

@@ -384,6 +384,7 @@ var _capture_pilar4: bool = false
 var _capture_pilar45: bool = false
 var _capture_pilar5: bool = false
 var _capture_pilar5_modes: bool = false
+var _capture_pilar6_subs: bool = false
 var _capture_release_check: bool = false
 var _capture_frame: int = 0
 var _capture_phase: int = 0
@@ -518,7 +519,21 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar5-modes" in uargs:
+	if "--capture-pilar6-subs" in uargs:
+		_capture_pilar6_subs = true
+		_capture_dir = "/tmp/gf_pilar6_subs"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_frame = 0
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+		progression.persistence_enabled = false
+		start_match(false, 0, "sub_only", "nogi", true)
+		_banner_remaining = 0.0
+		banner_label.visible = false
+		sub_banner_label.visible = false
+	elif "--capture-pilar5-modes" in uargs:
 		_capture_pilar5_modes = true
 		_capture_dir = "/tmp/gf_pilar5_modes"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -2694,7 +2709,7 @@ func return_to_title() -> void:
 		start_title_demo()
 	if dojo_music != null:
 		dojo_music.set_intensity_mode("menu")
-	if update_manager != null and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -3100,7 +3115,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar5_modes:
+	if _capture_pilar6_subs:
+		_step_capture_pilar6_subs(real_dt)
+	elif _capture_pilar5_modes:
 		_step_capture_pilar5_modes(real_dt)
 	elif _capture_pilar5_menu:
 		_step_capture_pilar5_menu(real_dt)
@@ -3987,6 +4004,7 @@ func _finish_draw() -> void:
 		p1.set_round_ended(0)
 		p2.set_round_ended(0)
 	_clear_all_grips()
+	_vfx_callouts.clear()
 	banner_label.visible = false
 	sub_banner_label.visible = false
 	winner_label.text = "EMPATE — SIN SUMISIÓN"
@@ -4017,6 +4035,7 @@ func _finish_match(win_id: int, reason: String) -> void:
 		p1.set_round_ended(win_id)
 		p2.set_round_ended(win_id)
 	_clear_all_grips()
+	_vfx_callouts.clear()
 
 	var win_name: String = "BLANCO" if win_id == 1 else "AZUL"
 	if reason.begins_with("SUMISIÓN"):
@@ -4213,7 +4232,11 @@ func _update_hud() -> void:
 	var att_tag: String = "NO-GI" if attire_mode == "nogi" else "GI"
 	mode_label.text = "%s · %s" % [rule_tag, att_tag]
 	round_label.visible = not ground_judge.active
-	round_label.text = "R%d · DE PIE" % round_number
+	if match_state == "match_over" and (win_reason.begins_with("SUMISIÓN") or win_reason.begins_with("PIN") or win_reason.begins_with("TECH FALL")):
+		var fin_tag: String = "SUMISIÓN" if win_reason.begins_with("SUMISIÓN") else ("PIN" if win_reason.begins_with("PIN") else "TECH FALL")
+		round_label.text = "FINAL · %s" % fin_tag
+	else:
+		round_label.text = "R%d · DE PIE" % round_number
 
 	if practice_free_active or tutorial.active:
 		clock_label.text = "LIBRE"
@@ -4507,8 +4530,15 @@ func _draw_dojo() -> void:
 	for plank_y: float in [110.0, 210.0, 340.0, 500.0]:
 		backdrop.draw_line(Vector2(BG_X0, plank_y), Vector2(BG_X0 + BG_W, plank_y), Color(0.06, 0.045, 0.035, 0.25), 2.0)
 
-	backdrop.draw_rect(Rect2(-SPAWN_OFFSET_X - 24.0, 1.0, 48.0, 6.0), Color("f5f2ea"))
-	backdrop.draw_rect(Rect2(SPAWN_OFFSET_X - 24.0, 1.0, 48.0, 6.0), Color("2859ad"))
+	if ground_judge.active:
+		var marker_alpha: float = 0.25 if ground_judge.sub_active else 0.72
+		if p1 != null:
+			backdrop.draw_rect(Rect2(p1.torso.global_position.x - 20.0, 2.0, 40.0, 5.0), Color(0.96, 0.95, 0.92, marker_alpha))
+		if p2 != null:
+			backdrop.draw_rect(Rect2(p2.torso.global_position.x - 20.0, 2.0, 40.0, 5.0), Color(0.16, 0.35, 0.68, marker_alpha))
+	elif match_state != "match_over":
+		backdrop.draw_rect(Rect2(-SPAWN_OFFSET_X - 24.0, 1.0, 48.0, 6.0), Color("f5f2ea"))
+		backdrop.draw_rect(Rect2(SPAWN_OFFSET_X - 24.0, 1.0, 48.0, 6.0), Color("2859ad"))
 	backdrop.draw_line(Vector2(BG_X0, 44.0), Vector2(BG_X0 + BG_W, 44.0), Color("2e2016"), 3.0)
 
 	var mote_col: Color = Color("F7E9C4", 0.34) if theme_id == "traditional" else (Color("BFD5FF", 0.28) if theme_id == "tournament" else Color("F5CA6E", 0.44))
@@ -4547,6 +4577,8 @@ func _draw_shadow(j: Judoka) -> void:
 func _draw_overlay() -> void:
 	_draw_vfx()
 	if p1 == null or p2 == null:
+		return
+	if match_state != "playing" or p1.round_ended or p2.round_ended:
 		return
 	_draw_grip_link(p1, p2)
 	_draw_grip_link(p2, p1)
@@ -4592,7 +4624,7 @@ func _draw_ground_telemetry() -> void:
 
 
 func _draw_weight_vector() -> void:
-	if not ground_judge.active or ground_judge.weight_magnitude <= 0.05:
+	if match_state != "playing" or not ground_judge.active or ground_judge.sub_active or ground_judge.weight_magnitude <= 0.05:
 		return
 	var ox: float = ground_judge.weight_origin.x
 	var shift_x: float = ground_judge.weight_vector_x * 26.0
@@ -4619,7 +4651,20 @@ func _draw_weight_vector() -> void:
 
 func _draw_diegetic_submission_arc(joint_pos: Vector2) -> void:
 	var attacker: Judoka = p1 if ground_judge.sub_attacker_id == 1 else p2
-	var arc_center: Vector2 = joint_pos + Vector2(-float(attacker.facing) * 42.0, -28.0)
+	var is_limb_sub: bool = ground_judge.sub_id == GroundJudge.SUB_ARMBAR or ground_judge.sub_id == GroundJudge.SUB_ANKLE_LOCK
+	var arc_offset: Vector2 = Vector2(0.0, -34.0)
+	if ground_judge.sub_id == GroundJudge.SUB_GUILLOTINE:
+		arc_offset = Vector2(float(attacker.facing) * 14.0, -48.0)
+	elif ground_judge.sub_id == GroundJudge.SUB_ANKLE_LOCK:
+		arc_offset = Vector2(-float(attacker.facing) * 4.0, -40.0)
+	elif is_limb_sub:
+		arc_offset = Vector2(-float(attacker.facing) * 12.0, -28.0)
+	var arc_center: Vector2 = joint_pos + arc_offset
+	if camera != null:
+		var vp_half: Vector2 = get_viewport_rect().size * 0.5 / camera.zoom
+		var cam_pos: Vector2 = camera.global_position
+		arc_center.x = clampf(arc_center.x, cam_pos.x - vp_half.x + 48.0, cam_pos.x + vp_half.x - 48.0)
+		arc_center.y = clampf(arc_center.y, cam_pos.y - vp_half.y + 108.0, cam_pos.y + vp_half.y - 68.0)
 	var r: float = 12.5
 	var prog: float = clampf(ground_judge.sub_progress, 0.0, 1.0)
 	var fill_col: Color = Color("F5C556").lerp(Color("E04636"), prog)
@@ -4643,8 +4688,10 @@ func _draw_diegetic_submission_arc(joint_pos: Vector2) -> void:
 	var lbl: String = GroundJudge.get_submission_label(ground_judge.sub_id)
 	var font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
 	var sz: Vector2 = font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
-	var clear_y: float = minf(arc_center.y - r - 7.0, minf(p1.head.global_position.y, p2.head.global_position.y) - 18.0)
-	var txt_pos := Vector2(arc_center.x - sz.x * 0.5, clear_y)
+	var txt_pos := Vector2(arc_center.x - sz.x * 0.5, arc_center.y - r - 11.0)
+	if camera != null:
+		var top_limit: float = camera.global_position.y - get_viewport_rect().size.y * 0.5 / camera.zoom.y + 92.0
+		txt_pos.y = maxf(txt_pos.y, top_limit)
 	grip_overlay.draw_string_outline(font, txt_pos, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 2, Color(0.08, 0.06, 0.04, 0.92))
 	grip_overlay.draw_string(font, txt_pos, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, fill_col.lightened(0.22))
 
@@ -5791,6 +5838,109 @@ func _apply_capture_inputs() -> void:
 		p1.set_input(0.0, 0.0, false, false, false, false, false, false)
 		var do_upa: bool = _capture_shot_timer < 0.05
 		p2.set_input(-0.85, 0.0, false, false, false, false, do_upa, true)
+
+
+func _setup_pilar6_sub_case(phase: int) -> void:
+	match phase:
+		0:
+			start_match(false, 0, "sub_only", "nogi", true)
+			p1.facing = 1
+			p2.facing = -1
+			p2.place_in_pose(Vector2(20.0, -18.0), PI * 0.5)
+			p1.place_in_pose(Vector2(18.0, -34.0), 1.22)
+			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_MOUNT, GroundJudge.SUB_ARM_TRIANGLE)
+		1:
+			start_match(false, 0, "sub_only", "nogi", true)
+			p1.facing = 1
+			p2.facing = -1
+			p1.place_in_pose(Vector2(-24.0, -26.0), -0.80)
+			p2.place_in_pose(Vector2(24.0, -26.0), -1.24)
+			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_GUARD, GroundJudge.SUB_GUILLOTINE)
+		2:
+			start_match(false, 0, "sub_only", "nogi", true)
+			p1.facing = 1
+			p2.facing = 1
+			p1.place_in_pose(Vector2(-16.0, -28.0), 0.28)
+			p2.place_in_pose(Vector2(10.0, -28.0), 0.42)
+			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_BACK_CONTROL, GroundJudge.SUB_RNC)
+		3:
+			start_match(false, 0, "sub_only", "nogi", true)
+			p1.facing = 1
+			p2.facing = -1
+			p2.place_in_pose(Vector2(28.0, -20.0), PI * 0.5)
+			p1.place_in_pose(Vector2(-26.0, -28.0), -0.62)
+			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_MOUNT, GroundJudge.SUB_ARMBAR)
+		4:
+			start_match(false, 0, "sub_only", "nogi", true)
+			p1.facing = 1
+			p2.facing = -1
+			p2.place_in_pose(Vector2(44.0, -22.0), PI * 0.5)
+			p1.place_in_pose(Vector2(-36.0, -34.0), -0.72)
+			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_GUARD, GroundJudge.SUB_ANKLE_LOCK)
+		5:
+			start_match(false, 0, "sub_only", "gi", true)
+			p1.facing = 1
+			p2.facing = -1
+			p2.place_in_pose(Vector2(20.0, -18.0), PI * 0.5)
+			p1.place_in_pose(Vector2(10.0, -46.0), 0.92)
+			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_MOUNT, GroundJudge.SUB_COLLAR)
+		6:
+			_on_submission_completed(1, 2, GroundJudge.SUB_GUILLOTINE)
+	if phase < 6:
+		_banner_remaining = 0.0
+		banner_label.visible = false
+		sub_banner_label.visible = false
+		p1.stamina = 100.0
+		p2.stamina = 100.0
+		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+
+
+func _step_capture_pilar6_subs(real_dt: float) -> void:
+	if _capture_saving or p1 == null or p2 == null:
+		return
+	var names: Array[String] = [
+		"01_sub_arm_triangle.png",
+		"02_sub_guillotine.png",
+		"03_sub_rnc.png",
+		"04_sub_armbar.png",
+		"05_sub_ankle_lock.png",
+		"06_sub_collar_choke.png",
+		"07_sub_finish_banner.png",
+	]
+	if _capture_phase >= names.size():
+		_capture_pilar6_subs = false
+		request_quit()
+		return
+	if not _capture_placed_pin:
+		_capture_placed_pin = true
+		_setup_pilar6_sub_case(_capture_phase)
+		_capture_shot_timer = 0.0
+		_capture_frame = 0
+	_capture_shot_timer += real_dt
+	_capture_frame += 1
+	if _capture_phase < 6 and ground_judge.sub_active:
+		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+	var ready_wait: float = 0.25 if _capture_phase == 6 else 0.50
+	if _capture_shot_timer >= ready_wait:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, names[_capture_phase]])
+		print("CAP_P6 %s sub=%s p1=(%.1f,%.1f r=%.2f) p2=(%.1f,%.1f r=%.2f) hd=%.1f jerr=%.3f hud=%s" % [
+			names[_capture_phase],
+			ground_judge.sub_id if ground_judge.sub_active else "none",
+			p1.torso.global_position.x, p1.torso.global_position.y, p1.torso.rotation,
+			p2.torso.global_position.x, p2.torso.global_position.y, p2.torso.rotation,
+			p2.head.global_position.distance_to(p1.torso.global_position),
+			maxf(p1.get_max_joint_deviation(), p2.get_max_joint_deviation()),
+			round_label.text,
+		])
+		_capture_phase += 1
+		_capture_placed_pin = false
+		_capture_shot_timer = 0.0
+		_capture_frame = 0
+		_capture_saving = false
 
 
 func _step_capture_ground_2d(real_dt: float) -> void:

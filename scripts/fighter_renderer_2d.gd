@@ -457,16 +457,22 @@ func _get_world_leg_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 			"rear_naked_choke":
 				return opp.get_anatomical_anchor("thigh_front" if is_lead else "thigh_back")
 			"guillotine":
-				return opp.get_anatomical_anchor("hip" if is_lead else "thigh_back")
+				return opp.get_anatomical_anchor("hip" if is_lead else "back_waist")
 			"arm_triangle":
 				var th_at: Vector2 = body.to_global(Vector2(0.0, -32.0))
-				return Vector2(th_at.x - f * (46.0 if is_lead else 30.0), -5.5)
+				return Vector2(th_at.x - f * (58.0 if is_lead else 46.0), -5.0)
+			"collar_choke":
+				var th_cc: Vector2 = body.to_global(Vector2(0.0, -32.0))
+				return Vector2(th_cc.x - f * (34.0 if is_lead else 20.0), -14.0)
 			"ankle_lock":
 				return opp.get_anatomical_anchor("hip" if is_lead else "thigh_back")
-	if opp != null and j.sub_locked_as_defender and (j.active_sub_id == "armbar" or j.active_sub_id == "arm_triangle"):
+	if opp != null and j.sub_locked_as_defender and (j.active_sub_id == "armbar" or j.active_sub_id == "arm_triangle" or j.active_sub_id == "collar_choke"):
 		# The non-trapped leg stays folded low, clearly separated from the top-side attacker.
 		var d_hip: Vector2 = j.torso.global_position
 		return Vector2(d_hip.x + float(-j.facing) * (48.0 if is_lead else 32.0), -5.5)
+	if opp != null and j.sub_locked_as_defender and j.active_sub_id == "guillotine":
+		var d_hip_g: Vector2 = j.torso.global_position
+		return Vector2(d_hip_g.x - f * (40.0 if is_lead else 28.0), -5.5)
 	if opp != null and j.sub_locked_as_defender and j.active_sub_id == "ankle_lock":
 		if is_lead:
 			return opp.get_anatomical_anchor("chest")
@@ -517,23 +523,29 @@ func _get_world_arm_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 				var w_pt: Vector2 = opp.get_anatomical_anchor("wrist_front")
 				return w_pt if is_lead else (w_pt + Vector2(-f * 4.0, -4.0))
 			"rear_naked_choke":
-				return opp.get_anatomical_anchor("neck" if is_lead else "head")
+				return (opp.get_anatomical_anchor("neck") + Vector2(f * 5.0, -2.0)) if is_lead else (opp.get_anatomical_anchor("head") + Vector2(-f * 10.0, -6.0))
 			"guillotine":
-				return opp.get_anatomical_anchor("neck" if is_lead else "collar")
+				var g_neck: Vector2 = opp.get_anatomical_anchor("neck")
+				return g_neck if is_lead else (g_neck + Vector2(f * 2.0, -5.0))
 			"arm_triangle":
-				return opp.get_anatomical_anchor("neck" if is_lead else "shoulder_front")
+				var at_neck: Vector2 = opp.get_anatomical_anchor("neck")
+				return at_neck if is_lead else (opp.get_anatomical_anchor("head") + Vector2(f * 6.0, -6.0))
 			"ankle_lock":
 				var ank_pt: Vector2 = opp.get_anatomical_anchor("ankle_front")
 				return ank_pt if is_lead else (ank_pt + Vector2(-f * 6.0, -4.0))
 			"collar_choke":
-				return opp.get_anatomical_anchor("collar" if is_lead else "neck")
+				return (opp.get_anatomical_anchor("collar") + Vector2(0.0, -4.0)) if is_lead else (opp.get_anatomical_anchor("neck") + Vector2(-f * 8.0, 2.0))
 	if opp != null and j.sub_locked_as_defender:
 		if j.active_sub_id == "armbar" and is_lead:
 			return opp.get_anatomical_anchor("hip")
 		elif j.active_sub_id == "arm_triangle":
 			if is_lead:
-				return j.head.global_position + Vector2(float(-j.facing) * 30.0, -34.0)
+				return j.get_anatomical_anchor("neck") + Vector2(-f * 6.0, 2.0)
 			return j.get_anatomical_anchor("shoulder_front")
+		elif j.active_sub_id == "rear_naked_choke":
+			return j.get_anatomical_anchor("neck") + Vector2(float(opp.facing) * 4.0, 2.0 if is_lead else 7.0)
+		elif j.active_sub_id == "guillotine":
+			return opp.get_anatomical_anchor("chest" if is_lead else "shoulder_front")
 		return opp.get_anatomical_anchor("chest" if is_lead else "collar")
 	if opp != null and j.active_technique == "double_leg" and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("knee_front" if is_lead else "knee_back")
