@@ -77,6 +77,7 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var btn_play: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/PlayBtn
 @onready var btn_career: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/CareerBtn
 @onready var btn_practice: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/PracticeBtn
+@onready var btn_title_wardrobe: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/TitleWardrobeBtn
 @onready var btn_title_ach: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/TitleAchBtn
 @onready var btn_title_guide: Button = $HUD/TitleScreen/TitleGuideBtn
 @onready var btn_title_options: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/TitleOptionsBtn
@@ -86,7 +87,9 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var btn_github: Button = $HUD/TitleScreen/LeftRail/VBox/FooterRow/GithubBtn
 @onready var btn_report_issue: Button = $HUD/TitleScreen/LeftRail/VBox/FooterRow/ReportIssueBtn
 @onready var update_status_label: Label = $HUD/TitleScreen/LeftRail/VBox/UpdateStatusLabel
+@onready var records_belt_label: Label = $HUD/TitleScreen/RecordsCard/VBox/HeaderRow/RecordsBeltLabel
 @onready var records_stats_label: Label = $HUD/TitleScreen/RecordsCard/VBox/RecordsStatsLabel
+@onready var btn_records_open: Button = $HUD/TitleScreen/RecordsCard/RecordsOpenBtn
 
 @onready var setup_screen: Control = $HUD/SetupScreen
 @onready var btn_rule_judo: Button = $HUD/SetupScreen/Panel/VBox/ModeGrid/RuleJudo
@@ -136,7 +139,8 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var btn_part_3: Button = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow/Part3
 @onready var show_fps_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/TogglesRow/ShowFpsToggle
 @onready var skip_intro_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/TogglesRow/SkipIntroToggle
-@onready var dock_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/DockToggle
+@onready var dock_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/MiscTogglesRow/DockToggle
+@onready var title_demo_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/MiscTogglesRow/TitleDemoToggle
 @onready var master_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/MasterRow/MasterSlider
 @onready var master_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/MasterRow/MasterVal
 @onready var music_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/MusicRow/MusicSlider
@@ -204,9 +208,52 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var btn_tut_go_free: Button = $HUD/TutorialDoneOverlay/Center/Card/VBox/GoFreeBtn
 
 @onready var guide_overlay: Control = $HUD/GuideOverlay
-@onready var guide_stand_rows: VBoxContainer = $HUD/GuideOverlay/Center/GuideCard/VBox/Cols/StandCol/StandRows
-@onready var guide_ground_rows: VBoxContainer = $HUD/GuideOverlay/Center/GuideCard/VBox/Cols/GroundCol/GroundRows
+@onready var guide_tab_controls: Button = $HUD/GuideOverlay/Center/GuideCard/VBox/GuideTabRow/GTabControls
+@onready var guide_tab_throws: Button = $HUD/GuideOverlay/Center/GuideCard/VBox/GuideTabRow/GTabThrows
+@onready var guide_tab_ground: Button = $HUD/GuideOverlay/Center/GuideCard/VBox/GuideTabRow/GTabGround
+@onready var guide_tab_subs: Button = $HUD/GuideOverlay/Center/GuideCard/VBox/GuideTabRow/GTabSubs
+@onready var guide_controls_pane: Control = $HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane
+@onready var guide_tech_pane: Control = $HUD/GuideOverlay/Center/GuideCard/VBox/TechPane
+@onready var guide_tech_list: VBoxContainer = $HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/TechList
+@onready var guide_tech_preview: TechniquePreview2D = $HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol/TechPreview
+@onready var guide_tech_name_label: Label = $HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol/TechInfoCard/VBox/HeaderRow/TechNameLabel
+@onready var guide_tech_badges_row: HBoxContainer = $HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol/TechInfoCard/VBox/HeaderRow/TechBadgesRow
+@onready var guide_tech_key_label: Label = $HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol/TechInfoCard/VBox/TechKeyLabel
+@onready var guide_tech_exec_label: Label = $HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol/TechInfoCard/VBox/TechExecLabel
+@onready var guide_tech_defend_label: Label = $HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol/TechInfoCard/VBox/TechDefendLabel
+@onready var guide_stand_rows: VBoxContainer = $HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane/Cols/StandCol/StandRows
+@onready var guide_ground_rows: VBoxContainer = $HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane/Cols/GroundCol/GroundRows
 @onready var btn_close_guide: Button = $HUD/GuideOverlay/Center/GuideCard/VBox/CloseGuideBtn
+
+@onready var wardrobe_screen: Control = $HUD/WardrobeScreen
+@onready var btn_prev_gi: Button = $HUD/WardrobeScreen/Panel/VBox/PreviewRow/PrevGiBtn
+@onready var btn_prev_nogi: Button = $HUD/WardrobeScreen/Panel/VBox/PreviewRow/PrevNoGiBtn
+@onready var btn_prev_singlet: Button = $HUD/WardrobeScreen/Panel/VBox/PreviewRow/PrevSingletBtn
+@onready var ward_belt_summary: Label = $HUD/WardrobeScreen/Panel/VBox/WardBeltSummary
+@onready var ward_belt_fill: ColorRect = $HUD/WardrobeScreen/Panel/VBox/WardBeltTrack/Fill
+@onready var btn_belt_auto: Button = $HUD/WardrobeScreen/Panel/VBox/BeltRow/BeltAuto
+@onready var btn_belt_white: Button = $HUD/WardrobeScreen/Panel/VBox/BeltRow/BeltWhite
+@onready var btn_belt_blue: Button = $HUD/WardrobeScreen/Panel/VBox/BeltRow/BeltBlue
+@onready var btn_belt_purple: Button = $HUD/WardrobeScreen/Panel/VBox/BeltRow/BeltPurple
+@onready var btn_belt_black: Button = $HUD/WardrobeScreen/Panel/VBox/BeltRow/BeltBlack
+@onready var btn_ward_cos_ivory: Button = $HUD/WardrobeScreen/Panel/VBox/WardCosRow/WardCosIvory
+@onready var btn_ward_cos_charcoal: Button = $HUD/WardrobeScreen/Panel/VBox/WardCosRow/WardCosCharcoal
+@onready var btn_ward_cos_crimson: Button = $HUD/WardrobeScreen/Panel/VBox/WardCosRow/WardCosCrimson
+@onready var btn_ward_cos_gold: Button = $HUD/WardrobeScreen/Panel/VBox/WardCosRow/WardCosGold
+@onready var ward_cos_req_label: Label = $HUD/WardrobeScreen/Panel/VBox/WardCosReqLabel
+@onready var btn_ward_theme_trad: Button = $HUD/WardrobeScreen/Panel/VBox/WardThemeRow/WardThemeTrad
+@onready var btn_ward_theme_tourn: Button = $HUD/WardrobeScreen/Panel/VBox/WardThemeRow/WardThemeTourn
+@onready var btn_ward_theme_night: Button = $HUD/WardrobeScreen/Panel/VBox/WardThemeRow/WardThemeNight
+@onready var ward_theme_req_label: Label = $HUD/WardrobeScreen/Panel/VBox/WardThemeReqLabel
+@onready var btn_ward_back: Button = $HUD/WardrobeScreen/Panel/VBox/WardBackBtn
+
+@onready var records_overlay: Control = $HUD/RecordsOverlay
+@onready var rec_summary_label: Label = $HUD/RecordsOverlay/Center/Card/VBox/RecSummaryLabel
+@onready var disc_stats_list: VBoxContainer = $HUD/RecordsOverlay/Center/Card/VBox/Cols/LeftCol/DiscStatsList
+@onready var finish_stats_label: Label = $HUD/RecordsOverlay/Center/Card/VBox/Cols/LeftCol/FinishStatsLabel
+@onready var recent_matches_list: VBoxContainer = $HUD/RecordsOverlay/Center/Card/VBox/Cols/RightCol/RecentMatchesList
+@onready var btn_rec_reset: Button = $HUD/RecordsOverlay/Center/Card/VBox/Footer/RecResetBtn
+@onready var btn_rec_close: Button = $HUD/RecordsOverlay/Center/Card/VBox/Footer/RecCloseBtn
 
 @onready var over_overlay: Control = $HUD/MatchOverOverlay
 @onready var winner_label: Label = $HUD/MatchOverOverlay/Center/OverCard/VBox/WinnerLabel
@@ -293,6 +340,7 @@ var _guide_return_focus: Control
 var _vs_remaining: float = 0.0
 var _vs_grace: float = 0.0
 var _screen_tween: Tween
+var _screen_tween_target: Control
 var _syncing_options: bool = false
 var _ambient_time: float = 0.0
 var _last_dock_sig: String = ""
@@ -320,6 +368,7 @@ var _capture_pilar31: bool = false
 var _capture_pilar32: bool = false
 var _capture_pilar33: bool = false
 var _capture_pilar4: bool = false
+var _capture_pilar45: bool = false
 var _capture_release_check: bool = false
 var _capture_frame: int = 0
 var _capture_phase: int = 0
@@ -327,6 +376,24 @@ var _capture_dir: String = "/tmp/gf_ground_2d"
 var _capture_shot_timer: float = 0.0
 var _capture_saving: bool = false
 var _capture_placed_pin: bool = false
+
+var title_demo_active: bool = false
+var _demo_ai_p1: AiSparring = AiSparring.new()
+var _demo_ai_p2: AiSparring = AiSparring.new()
+var _demo_elapsed: float = 0.0
+var _demo_reset_delay: float = 0.0
+var _demo_attire_toggle: bool = false
+var _demo_saved_ruleset: String = "judo"
+var _demo_saved_attire: String = "gi"
+var _match_elapsed_sec: float = 0.0
+var _last_sub_id_completed: String = ""
+var _wardrobe_attire: String = "gi"
+var _wardrobe_singlet: bool = false
+var _guide_tab: String = "controls"
+var _guide_selected_tech: String = "seoi"
+var _guide_tech_buttons: Dictionary = {}
+var _records_return_focus: Control
+var _reset_confirm_armed: bool = false
 
 var _options_tab: String = "video"
 var _rebinding_slot: String = ""
@@ -420,7 +487,16 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar4" in uargs:
+	if "--capture-pilar4-5" in uargs:
+		_capture_pilar45 = true
+		_capture_dir = "/tmp/gf_pilar4_5"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+		progression.persistence_enabled = false
+		title_screen.modulate.a = 1.0
+	elif "--capture-pilar4" in uargs:
 		_capture_pilar4 = true
 		_capture_dir = "/tmp/gf_pilar4"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -706,20 +782,28 @@ func _build_visual_guide() -> void:
 	for c: Node in guide_ground_rows.get_children():
 		c.queue_free()
 
-	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("A"), UiGlyphs.make_keycap("D")], "Avanzar / retroceder"))
-	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("S", Color("72C79A"))], "Defender: Bogyo y Sprawl"))
-	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("left"), UiGlyphs.make_keycap("J")], "Agarrar (atrás+J rompe agarre)"))
-	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("right"), UiGlyphs.make_keycap("K")], "Proyectar (Seoi/Osoto) · Kaeshi"))
-	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Espacio"), UiGlyphs.make_keycap("H")], "Derribo a pierna (no Judo)"))
+	var kl: String = settings.get_key_label("move_left")
+	var kr: String = settings.get_key_label("move_right")
+	var kd: String = settings.get_key_label("defend")
+	var kg: String = settings.get_key_label("grip")
+	var kt: String = settings.get_key_label("throw")
+	var ks: String = settings.get_key_label("leg_attack")
+	var kq: String = settings.get_key_label("slow_mo")
+
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(kl), UiGlyphs.make_keycap(kr)], "Avanzar / retroceder"))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(kd, Color("72C79A"))], "Defender: Bogyo y Sprawl"))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("left"), UiGlyphs.make_keycap(kg)], "Agarrar (atrás+%s rompe agarre)" % kg))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("right"), UiGlyphs.make_keycap(kt)], "Proyectar (Seoi/Osoto) · Kaeshi"))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Espacio"), UiGlyphs.make_keycap(ks)], "Derribo a pierna (no Judo)"))
 	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("L", UiThemeBuilder.MUTED)], "Atajo directo Osoto-gari"))
 
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("A"), UiGlyphs.make_keycap("D")], "Peso / palanca en sumisión"))
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("S", Color("72C79A"))], "Framing y defensa de manos"))
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("left"), UiGlyphs.make_keycap("J")], "Presión · apretar llave / Pin"))
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("right"), UiGlyphs.make_keycap("K")], "Pasar / barrer / escapar"))
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Espacio"), UiGlyphs.make_keycap("H")], "Sumisión (arriba) · Pararse (abajo)"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(kl), UiGlyphs.make_keycap(kr)], "Peso / palanca en sumisión"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(kd, Color("72C79A"))], "Framing y defensa de manos"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("left"), UiGlyphs.make_keycap(kg)], "Presión · apretar llave / Pin"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("right"), UiGlyphs.make_keycap(kt)], "Pasar / barrer / escapar"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Espacio"), UiGlyphs.make_keycap(ks)], "Sumisión (arriba) · Pararse (abajo)"))
 	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("L", UiThemeBuilder.MUTED)], "Sumisión (Tri. Brazo / Tobillo / Armbar)"))
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Shift"), UiGlyphs.make_keycap("Q")], "Foco: cámara lenta (Tab en Práctica)"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Shift"), UiGlyphs.make_keycap(kq)], "Foco: cámara lenta (Tab en Práctica)"))
 
 
 func _rebuild_pause_tech_list() -> void:
@@ -765,6 +849,9 @@ func _rebuild_pause_tech_list() -> void:
 func _fade_in_screen(ctrl: Control) -> void:
 	if _screen_tween != null and _screen_tween.is_valid():
 		_screen_tween.kill()
+		if _screen_tween_target != null and is_instance_valid(_screen_tween_target):
+			_screen_tween_target.modulate.a = 1.0
+	_screen_tween_target = ctrl
 	ctrl.modulate.a = 0.0
 	ctrl.visible = true
 	_screen_tween = create_tween()
@@ -826,12 +913,15 @@ func _apply_window_icon() -> void:
 
 
 func _wire_focus_neighbors() -> void:
-	var title_btns: Array[Button] = [btn_play, btn_practice, btn_title_ach, btn_title_options, btn_quit]
+	var title_btns: Array[Button] = [btn_play, btn_practice, btn_title_wardrobe, btn_title_ach, btn_title_options, btn_quit]
 	for i in range(title_btns.size()):
 		title_btns[i].focus_neighbor_top = title_btns[(i - 1 + title_btns.size()) % title_btns.size()].get_path()
 		title_btns[i].focus_neighbor_bottom = title_btns[(i + 1) % title_btns.size()].get_path()
 		title_btns[i].focus_neighbor_right = btn_title_guide.get_path()
 	btn_title_guide.focus_neighbor_left = btn_play.get_path()
+	btn_title_guide.focus_neighbor_top = btn_records_open.get_path()
+	btn_records_open.focus_neighbor_bottom = btn_title_guide.get_path()
+	btn_records_open.focus_neighbor_left = btn_play.get_path()
 
 	btn_rule_judo.focus_neighbor_right = btn_rule_sub.get_path()
 	btn_rule_sub.focus_neighbor_left = btn_rule_judo.get_path()
@@ -879,9 +969,9 @@ func _wire_ui() -> void:
 	UiThemeBuilder.apply_primary_button(btn_start_free)
 	UiThemeBuilder.apply_primary_button(btn_tut_go_combat)
 
-	for b: Button in [btn_play, btn_practice, btn_title_ach, btn_title_guide, btn_title_options, btn_rule_judo, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_cos_ivory, btn_cos_charcoal, btn_cos_crimson, btn_cos_gold, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3, btn_start, tab_video_btn, tab_audio_btn, tab_controls_btn, btn_res_1280, btn_res_1600, btn_res_1920, btn_fps_30, btn_fps_60, btn_fps_120, btn_fps_0, btn_part_0, btn_part_1, btn_part_2, btn_part_3, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
+	for b: Button in [btn_play, btn_practice, btn_title_wardrobe, btn_title_ach, btn_title_options, btn_records_open, btn_prev_gi, btn_prev_nogi, btn_prev_singlet, btn_belt_auto, btn_belt_white, btn_belt_blue, btn_belt_purple, btn_belt_black, btn_ward_cos_ivory, btn_ward_cos_charcoal, btn_ward_cos_crimson, btn_ward_cos_gold, btn_ward_theme_trad, btn_ward_theme_tourn, btn_ward_theme_night, guide_tab_controls, guide_tab_throws, guide_tab_ground, guide_tab_subs, btn_rule_judo, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_cos_ivory, btn_cos_charcoal, btn_cos_crimson, btn_cos_gold, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3, btn_start, tab_video_btn, tab_audio_btn, tab_controls_btn, btn_res_1280, btn_res_1600, btn_res_1920, btn_fps_30, btn_fps_60, btn_fps_120, btn_fps_0, btn_part_0, btn_part_1, btn_part_2, btn_part_3, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
 		_wire_button_fx(b, "confirm")
-	for b: Button in [btn_quit, btn_setup_back, btn_opt_reset, btn_opt_back, btn_reset_binds, btn_ach_close, btn_menu, btn_over_menu, btn_close_guide, btn_practice_back, btn_tut_exit]:
+	for b: Button in [btn_quit, btn_setup_back, btn_ward_back, btn_rec_close, btn_rec_reset, btn_opt_reset, btn_opt_back, btn_reset_binds, btn_ach_close, btn_menu, btn_over_menu, btn_close_guide, btn_practice_back, btn_tut_exit]:
 		_wire_button_fx(b, "back")
 
 	btn_start_tutorial.pressed.connect(start_tutorial)
@@ -917,7 +1007,32 @@ func _wire_ui() -> void:
 	btn_play.pressed.connect(open_setup_screen)
 	btn_practice.pressed.connect(_on_practice_pressed)
 	btn_title_ach.pressed.connect(set_achievements_open.bind(true))
+	btn_title_wardrobe.pressed.connect(open_wardrobe_screen)
 	btn_title_guide.pressed.connect(set_guide_open.bind(true))
+	btn_records_open.pressed.connect(set_records_open.bind(true))
+	btn_rec_close.pressed.connect(set_records_open.bind(false))
+	btn_rec_reset.pressed.connect(_on_records_reset_pressed)
+	btn_prev_gi.pressed.connect(_on_wardrobe_preview.bind("gi", false))
+	btn_prev_nogi.pressed.connect(_on_wardrobe_preview.bind("nogi", false))
+	btn_prev_singlet.pressed.connect(_on_wardrobe_preview.bind("nogi", true))
+	btn_belt_auto.pressed.connect(_on_select_belt.bind("auto"))
+	btn_belt_white.pressed.connect(_on_select_belt.bind("white"))
+	btn_belt_blue.pressed.connect(_on_select_belt.bind("blue"))
+	btn_belt_purple.pressed.connect(_on_select_belt.bind("purple"))
+	btn_belt_black.pressed.connect(_on_select_belt.bind("black"))
+	btn_ward_cos_ivory.pressed.connect(_on_select_cosmetic.bind("ivory"))
+	btn_ward_cos_charcoal.pressed.connect(_on_select_cosmetic.bind("charcoal"))
+	btn_ward_cos_crimson.pressed.connect(_on_select_cosmetic.bind("crimson"))
+	btn_ward_cos_gold.pressed.connect(_on_select_cosmetic.bind("gold_master"))
+	btn_ward_theme_trad.pressed.connect(_on_select_dojo_theme.bind("traditional"))
+	btn_ward_theme_tourn.pressed.connect(_on_select_dojo_theme.bind("tournament"))
+	btn_ward_theme_night.pressed.connect(_on_select_dojo_theme.bind("night"))
+	btn_ward_back.pressed.connect(return_to_title)
+	guide_tab_controls.pressed.connect(set_guide_tab.bind("controls"))
+	guide_tab_throws.pressed.connect(set_guide_tab.bind("throws"))
+	guide_tab_ground.pressed.connect(set_guide_tab.bind("ground"))
+	guide_tab_subs.pressed.connect(set_guide_tab.bind("subs"))
+	title_demo_toggle.toggled.connect(_on_title_demo_toggled)
 	btn_title_options.pressed.connect(open_options_screen.bind("title"))
 	btn_quit.pressed.connect(_on_quit_pressed)
 	btn_update.pressed.connect(_on_update_btn_pressed)
@@ -995,8 +1110,11 @@ func _wire_ui() -> void:
 
 
 func open_setup_screen() -> void:
+	stop_title_demo()
 	match_state = "setup"
 	title_screen.visible = false
+	wardrobe_screen.visible = false
+	records_overlay.visible = false
 	options_screen.visible = false
 	vs_screen.visible = false
 	guide_overlay.visible = false
@@ -1006,15 +1124,38 @@ func open_setup_screen() -> void:
 	btn_start.grab_focus()
 
 
+func open_wardrobe_screen() -> void:
+	stop_title_demo()
+	match_state = "wardrobe"
+	title_screen.visible = false
+	setup_screen.visible = false
+	options_screen.visible = false
+	guide_overlay.visible = false
+	achievements_overlay.visible = false
+	records_overlay.visible = false
+	_wardrobe_attire = attire_mode
+	_wardrobe_singlet = (ruleset_mode == "wrestling" and attire_mode == "nogi")
+	_refresh_wardrobe_ui()
+	_refresh_preview_fighters()
+	if p2 != null and is_instance_valid(p2):
+		p2.visible = false
+	_fade_in_screen(wardrobe_screen)
+	btn_ward_back.grab_focus()
+
+
 func open_options_screen(from_state: String = "title") -> void:
+	if from_state == "title":
+		stop_title_demo()
 	_options_return_state = from_state
 	_rebinding_slot = ""
 	match_state = "options"
 	title_screen.visible = false
+	wardrobe_screen.visible = false
 	setup_screen.visible = false
 	pause_overlay.visible = false
 	guide_overlay.visible = false
 	achievements_overlay.visible = false
+	records_overlay.visible = false
 	set_options_tab(_options_tab)
 	_sync_options_ui()
 	_fade_in_screen(options_screen)
@@ -1031,9 +1172,7 @@ func close_options_screen() -> void:
 		_fade_in_screen(pause_overlay)
 		btn_resume.grab_focus()
 	else:
-		match_state = "title"
-		_fade_in_screen(title_screen)
-		btn_play.grab_focus()
+		return_to_title()
 
 
 func set_options_tab(tab_id: String) -> void:
@@ -1097,6 +1236,8 @@ func skip_vs_screen() -> void:
 func set_guide_open(open: bool) -> void:
 	if open:
 		_guide_return_focus = get_viewport().gui_get_focus_owner()
+		_build_visual_guide()
+		set_guide_tab(_guide_tab)
 		_fade_in_screen(guide_overlay)
 		btn_close_guide.grab_focus()
 	else:
@@ -1104,6 +1245,183 @@ func set_guide_open(open: bool) -> void:
 		if _guide_return_focus != null and is_instance_valid(_guide_return_focus) and _guide_return_focus.is_visible_in_tree():
 			_guide_return_focus.grab_focus()
 		_guide_return_focus = null
+
+
+func set_guide_tab(tab_id: String) -> void:
+	_guide_tab = tab_id
+	guide_controls_pane.visible = tab_id == "controls"
+	guide_tech_pane.visible = tab_id != "controls"
+	UiThemeBuilder.apply_toggle_button(guide_tab_controls, tab_id == "controls")
+	UiThemeBuilder.apply_toggle_button(guide_tab_throws, tab_id == "throws")
+	UiThemeBuilder.apply_toggle_button(guide_tab_ground, tab_id == "ground")
+	UiThemeBuilder.apply_toggle_button(guide_tab_subs, tab_id == "subs")
+	if tab_id != "controls":
+		_rebuild_guide_tech_list(tab_id)
+
+
+func _rebuild_guide_tech_list(cat: String) -> void:
+	for c: Node in guide_tech_list.get_children():
+		c.queue_free()
+	_guide_tech_buttons.clear()
+	var list: Array[Dictionary] = TechniquePreview2D.get_techniques_by_category(cat)
+	if list.is_empty():
+		return
+	var keep_id: String = ""
+	for info: Dictionary in list:
+		var tid: String = str(info["id"])
+		if tid == _guide_selected_tech:
+			keep_id = tid
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(0, 38)
+		btn.text = str(info["name"])
+		btn.add_theme_font_size_override("font_size", 14)
+		btn.pressed.connect(_select_guide_tech.bind(tid))
+		_wire_button_fx(btn, "confirm")
+		guide_tech_list.add_child(btn)
+		_guide_tech_buttons[tid] = btn
+	_select_guide_tech(keep_id if keep_id != "" else str(list[0]["id"]))
+
+
+func _select_guide_tech(tid: String) -> void:
+	_guide_selected_tech = tid
+	guide_tech_preview.set_technique(tid)
+	for k: String in _guide_tech_buttons.keys():
+		var b: Button = _guide_tech_buttons[k] as Button
+		if b != null and is_instance_valid(b):
+			UiThemeBuilder.apply_toggle_button(b, k == tid)
+	_refresh_guide_tech_detail(tid)
+
+
+func _get_guide_key_text(slot: String) -> String:
+	match slot:
+		"move":
+			return "%s / %s" % [settings.get_key_label("move_left"), settings.get_key_label("move_right")]
+		"osoto":
+			return "L (directo) / %s" % settings.get_key_label("throw")
+		"grip":
+			return ("Clic Izq / " + settings.get_key_label("grip")) if p1_mouse_enabled else settings.get_key_label("grip")
+		"throw":
+			return ("Clic Der / " + settings.get_key_label("throw")) if p1_mouse_enabled else settings.get_key_label("throw")
+		"leg_attack":
+			return ("Espacio / " + settings.get_key_label("leg_attack")) if p1_mouse_enabled else settings.get_key_label("leg_attack")
+		_:
+			return settings.get_key_label(slot)
+
+
+func _refresh_guide_tech_detail(tid: String) -> void:
+	var info: Dictionary = TechniquePreview2D.get_technique(tid)
+	guide_tech_name_label.text = str(info["name"])
+	for c: Node in guide_tech_badges_row.get_children():
+		c.queue_free()
+	for m: Variant in info["modes"]:
+		guide_tech_badges_row.add_child(UiGlyphs.make_keycap(str(m), UiThemeBuilder.GOLD))
+	for a: Variant in info["attires"]:
+		guide_tech_badges_row.add_child(UiGlyphs.make_keycap(str(a), Color("6ea8ff") if str(a) == "NO-GI" else Color("72C79A")))
+	guide_tech_key_label.text = "Tecla actual: %s  ·  %s" % [_get_guide_key_text(str(info["key_slot"])), str(info["key_note"])]
+	guide_tech_exec_label.text = "Ejecutar: %s" % str(info["exec"])
+	guide_tech_defend_label.text = "Defender: %s" % str(info["defend"])
+
+
+func set_records_open(open: bool) -> void:
+	_reset_confirm_armed = false
+	btn_rec_reset.text = "Reiniciar récords"
+	if open:
+		_records_return_focus = get_viewport().gui_get_focus_owner()
+		_rebuild_records_modal()
+		_fade_in_screen(records_overlay)
+		btn_rec_close.grab_focus()
+	else:
+		records_overlay.visible = false
+		if _records_return_focus != null and is_instance_valid(_records_return_focus) and _records_return_focus.is_visible_in_tree():
+			_records_return_focus.grab_focus()
+		_records_return_focus = null
+
+
+func _on_records_reset_pressed() -> void:
+	if not _reset_confirm_armed:
+		_reset_confirm_armed = true
+		btn_rec_reset.text = "¿Confirmar borrado?"
+		return
+	_reset_confirm_armed = false
+	btn_rec_reset.text = "Reiniciar récords"
+	progression.reset_records(true)
+	_refresh_records_card()
+	_rebuild_records_modal()
+	_rebuild_achievements_grid()
+	_refresh_setup_buttons()
+	_refresh_wardrobe_ui()
+	_apply_p1_cosmetic()
+	backdrop.queue_redraw()
+
+
+func _rebuild_records_modal() -> void:
+	var belt_name: String = ProgressionManager.BELT_NAMES[progression.get_highest_unlocked_belt_idx()]
+	var avg_s: int = int(round(progression.get_avg_duration_sec()))
+	rec_summary_label.text = "Rango: %s   ·   Victorias: %d  |  Derrotas: %d  |  Racha máx.: %d   ·   Duración prom.: %s" % [
+		belt_name,
+		progression.total_wins,
+		progression.total_losses,
+		progression.best_streak,
+		_format_clock(float(avg_s)) if avg_s > 0 else "—",
+	]
+	for c: Node in disc_stats_list.get_children():
+		c.queue_free()
+	var mode_names: Dictionary = {"judo": "Judo", "sub_only": "Sub Only", "grappling": "Grappling", "wrestling": "Wrestling"}
+	for mid: String in ProgressionManager.MODE_IDS:
+		var played: int = int(progression.matches_by_mode.get(mid, 0))
+		var won_m: int = int(progression.wins_by_mode.get(mid, 0))
+		var pct: float = progression.get_mode_win_rate(mid)
+		var row := HBoxContainer.new()
+		var nl := Label.new()
+		nl.text = str(mode_names[mid])
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nl.add_theme_font_size_override("font_size", 15)
+		row.add_child(nl)
+		var vl := Label.new()
+		vl.text = "%d/%d  (%.0f%%)" % [won_m, played, pct]
+		vl.add_theme_font_size_override("font_size", 15)
+		vl.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT if played > 0 else UiThemeBuilder.MUTED)
+		row.add_child(vl)
+		disc_stats_list.add_child(row)
+
+	finish_stats_label.text = "Ippon: %d   ·   Sumisión: %d   ·   Pin: %d\nPuntos: %d   ·   Tech Fall: %d\nFavorita: %s   ·   Sum. top: %s" % [
+		int(progression.finishes.get("ippon", 0)),
+		int(progression.finishes.get("submission", 0)),
+		int(progression.finishes.get("pin", 0)),
+		int(progression.finishes.get("points", 0)),
+		int(progression.finishes.get("tech_fall", 0)),
+		progression.get_favorite_finish_label(),
+		progression.get_top_submission_label(),
+	]
+
+	for c: Node in recent_matches_list.get_children():
+		c.queue_free()
+	if progression.recent_matches.is_empty():
+		var empty_l := Label.new()
+		empty_l.text = "Aún no hay combates oficiales registrados."
+		empty_l.add_theme_font_size_override("font_size", 14)
+		empty_l.add_theme_color_override("font_color", UiThemeBuilder.MUTED)
+		recent_matches_list.add_child(empty_l)
+		return
+	for entry: Dictionary in progression.recent_matches:
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", UiThemeBuilder.make_card_style(str(entry.get("result", "")) == "VICTORIA"))
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 2)
+		var l1 := Label.new()
+		var res_s: String = str(entry.get("result", "—"))
+		l1.text = "%s · %s (%s)" % [res_s, str(mode_names.get(str(entry.get("mode", "")), entry.get("mode", ""))), str(entry.get("attire", "gi")).to_upper()]
+		l1.add_theme_font_size_override("font_size", 14)
+		l1.add_theme_color_override("font_color", Color("72C79A") if res_s == "VICTORIA" else (Color("E07B63") if res_s == "DERROTA" else UiThemeBuilder.GOLD_BRIGHT))
+		vb.add_child(l1)
+		var l2 := Label.new()
+		var dur_i: int = int(entry.get("duration_sec", 0))
+		l2.text = "%s · %s · %s" % [str(entry.get("method", "—")), str(entry.get("opponent", "—")), _format_clock(float(dur_i)) if dur_i > 0 else "—"]
+		l2.add_theme_font_size_override("font_size", 13)
+		l2.add_theme_color_override("font_color", UiThemeBuilder.WASHI)
+		vb.add_child(l2)
+		card.add_child(vb)
+		recent_matches_list.add_child(card)
 
 
 func _sync_options_ui() -> void:
@@ -1121,6 +1439,7 @@ func _sync_options_ui() -> void:
 	show_fps_toggle.button_pressed = settings.show_fps
 	skip_intro_toggle.button_pressed = settings.skip_intro
 	dock_toggle.button_pressed = settings.show_action_dock
+	title_demo_toggle.button_pressed = settings.title_demo_enabled
 	brightness_slider.value = roundf(settings.brightness * 100.0)
 	brightness_val_label.text = "%d %%" % int(roundf(settings.brightness * 100.0))
 	UiThemeBuilder.apply_toggle_button(btn_res_1280, settings.window_size == Vector2i(1280, 720))
@@ -1229,6 +1548,13 @@ func _on_skip_intro_toggled(toggled_on: bool) -> void:
 	if _syncing_options:
 		return
 	settings.skip_intro = toggled_on
+	settings.save_settings()
+
+
+func _on_title_demo_toggled(toggled_on: bool) -> void:
+	if _syncing_options:
+		return
+	settings.title_demo_enabled = toggled_on
 	settings.save_settings()
 
 
@@ -1347,14 +1673,20 @@ func _refresh_controls_guide_label() -> void:
 func _refresh_records_card() -> void:
 	if records_stats_label == null:
 		return
-	var belt_str: String = ProgressionManager.get_highest_belt_label(progression.highest_ai_belt_beaten)
+	var belt_idx: int = progression.get_effective_p1_belt_idx()
+	var belt_name: String = ProgressionManager.BELT_NAMES[belt_idx]
+	var belt_col: Color = progression.get_effective_p1_belt_color()
+	if records_belt_label != null:
+		records_belt_label.text = "● " + belt_name
+		records_belt_label.add_theme_color_override("font_color", belt_col.lightened(0.28) if belt_idx == 3 else belt_col)
+	var highest_ai_str: String = ProgressionManager.get_highest_belt_label(progression.highest_ai_belt_beaten)
 	records_stats_label.text = "Victorias: %d  ·  Racha máx.: %d\nIppon: %d  ·  Sum.: %d  ·  Pin: %d\nIA máx.: %s  ·  Logros: %d/%d" % [
 		progression.total_wins,
 		progression.best_streak,
 		progression.ippons,
 		progression.submissions,
 		progression.pins,
-		belt_str,
+		highest_ai_str,
 		progression.unlocked_achievements.size(),
 		ProgressionManager.ACHIEVEMENTS.size(),
 	]
@@ -1425,7 +1757,105 @@ func _on_select_cosmetic(cos_id: String) -> void:
 	if progression.select_cosmetic(cos_id):
 		progression.save_records()
 		_refresh_setup_buttons()
+		_refresh_wardrobe_ui()
 		_apply_p1_cosmetic()
+
+
+func _on_select_belt(belt_id: String) -> void:
+	if progression.equip_belt(belt_id):
+		progression.save_records()
+		_refresh_wardrobe_ui()
+		_refresh_records_card()
+		_apply_p1_cosmetic()
+
+
+func _on_select_dojo_theme(theme_id: String) -> void:
+	if progression.select_dojo_theme(theme_id):
+		progression.save_records()
+		_refresh_wardrobe_ui()
+		backdrop.queue_redraw()
+
+
+func _on_wardrobe_preview(att: String, singlet: bool) -> void:
+	_wardrobe_attire = att
+	_wardrobe_singlet = singlet
+	_refresh_wardrobe_ui()
+	_refresh_preview_fighters()
+	if p2 != null and is_instance_valid(p2):
+		p2.visible = false
+
+
+func _refresh_wardrobe_ui() -> void:
+	if wardrobe_screen == null:
+		return
+	UiThemeBuilder.apply_toggle_button(btn_prev_gi, _wardrobe_attire == "gi" and not _wardrobe_singlet)
+	UiThemeBuilder.apply_toggle_button(btn_prev_nogi, _wardrobe_attire == "nogi" and not _wardrobe_singlet)
+	UiThemeBuilder.apply_toggle_button(btn_prev_singlet, _wardrobe_singlet)
+
+	var prog: Dictionary = progression.get_next_belt_progress()
+	var cur_i: int = int(prog["current_idx"])
+	var nxt_i: int = int(prog["next_idx"])
+	if cur_i >= 3:
+		ward_belt_summary.text = "Rango máximo alcanzado: Cinturón Negro (%d victorias)" % progression.total_wins
+	else:
+		ward_belt_summary.text = "Rango actual: %s · Próximo: %s (%d/%d victorias)" % [
+			ProgressionManager.BELT_NAMES[cur_i],
+			ProgressionManager.BELT_NAMES[nxt_i],
+			int(prog["current_wins"]),
+			int(prog["target_wins"]),
+		]
+	var track_w: float = maxf(240.0, ward_belt_fill.get_parent_control().size.x if ward_belt_fill.get_parent_control() != null else 480.0)
+	ward_belt_fill.size.x = track_w * float(prog["ratio"])
+
+	var belt_map: Dictionary = {
+		"auto": btn_belt_auto,
+		"white": btn_belt_white,
+		"blue": btn_belt_blue,
+		"purple": btn_belt_purple,
+		"black": btn_belt_black,
+	}
+	for bid: String in ["auto", "white", "blue", "purple", "black"]:
+		var bb: Button = belt_map[bid] as Button
+		var unlocked_b: bool = progression.is_belt_unlocked(bid)
+		bb.disabled = not unlocked_b
+		var base_lbl: String = "AUTO" if bid == "auto" else ProgressionManager.BELT_NAMES[ProgressionManager.BELT_IDS.find(bid)].to_upper()
+		bb.text = base_lbl if unlocked_b else ("🔒 " + base_lbl)
+		UiThemeBuilder.apply_toggle_button(bb, progression.equipped_p1_belt == bid and unlocked_b)
+
+	var cos_map: Dictionary = {
+		"ivory": btn_ward_cos_ivory,
+		"charcoal": btn_ward_cos_charcoal,
+		"crimson": btn_ward_cos_crimson,
+		"gold_master": btn_ward_cos_gold,
+	}
+	var locked_notes: Array[String] = []
+	for info: Dictionary in ProgressionManager.COSMETICS:
+		var cid: String = str(info["id"])
+		var cb: Button = cos_map[cid] as Button
+		var unlocked_c: bool = progression.is_cosmetic_unlocked(cid)
+		cb.disabled = not unlocked_c
+		cb.text = str(info["label"]).to_upper() if unlocked_c else ("🔒 " + str(info["label"]).to_upper())
+		UiThemeBuilder.apply_toggle_button(cb, progression.selected_p1_cosmetic == cid and unlocked_c)
+		if not unlocked_c:
+			locked_notes.append("%s: %s" % [str(info["label"]), str(info["req_text"])])
+	ward_cos_req_label.text = ("Bloqueados → " + " · ".join(locked_notes)) if not locked_notes.is_empty() else "Todos los estilos desbloqueados."
+
+	var th_map: Dictionary = {
+		"traditional": btn_ward_theme_trad,
+		"tournament": btn_ward_theme_tourn,
+		"night": btn_ward_theme_night,
+	}
+	var th_notes: Array[String] = []
+	for tinfo: Dictionary in ProgressionManager.DOJO_THEMES:
+		var tid: String = str(tinfo["id"])
+		var tb: Button = th_map[tid] as Button
+		var unlocked_t: bool = progression.is_dojo_theme_unlocked(tid)
+		tb.disabled = not unlocked_t
+		tb.text = str(tinfo["label"]).to_upper() if unlocked_t else ("🔒 " + str(tinfo["label"]).to_upper())
+		UiThemeBuilder.apply_toggle_button(tb, progression.selected_dojo_theme == tid and unlocked_t)
+		if not unlocked_t:
+			th_notes.append("%s: %s" % [str(tinfo["label"]), str(tinfo["req_text"])])
+	ward_theme_req_label.text = ("Bloqueados → " + " · ".join(th_notes)) if not th_notes.is_empty() else "Todos los temas de dojo desbloqueados."
 
 
 func _apply_p1_cosmetic() -> void:
@@ -1438,6 +1868,8 @@ func _apply_p1_cosmetic() -> void:
 	p1._gi_outline = pal["gi_outline"]
 	p1._accent_col = pal["accent_col"]
 	p1._shorts_col = pal["shorts_col"]
+	if not title_demo_active:
+		p1._belt_color = progression.get_effective_p1_belt_color()
 
 
 func _on_report_issue_pressed() -> void:
@@ -1448,13 +1880,21 @@ func _on_report_issue_pressed() -> void:
 
 
 func _refresh_preview_fighters() -> void:
-	if match_state in ["title", "setup", "options"]:
+	if match_state in ["title", "setup", "options", "wardrobe"]:
 		_destroy_judokas()
+		var prev_att: String = attire_mode
+		var prev_rule: String = ruleset_mode
+		if match_state == "wardrobe":
+			attire_mode = _wardrobe_attire
+			ruleset_mode = "wrestling" if _wardrobe_singlet else ("judo" if _wardrobe_attire == "gi" else "grappling")
 		_spawn_judokas()
+		attire_mode = prev_att
+		ruleset_mode = prev_rule
 		p1.set_controls_enabled(false)
 		p2.set_controls_enabled(false)
 		p1.ambient_idle = true
 		p2.ambient_idle = true
+		p2.visible = match_state != "wardrobe"
 
 
 func _on_select_ruleset(mode: String) -> void:
@@ -1732,6 +2172,11 @@ func _reset_stats() -> void:
 
 
 func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: String = "gi", keep_training: bool = false) -> void:
+	stop_title_demo()
+	wardrobe_screen.visible = false
+	records_overlay.visible = false
+	_match_elapsed_sec = 0.0
+	_last_sub_id_completed = ""
 	if not keep_training:
 		practice_free_active = false
 		tutorial.stop()
@@ -1783,7 +2228,79 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 	reset_round()
 
 
+func _is_static_capture_flag() -> bool:
+	var uargs: PackedStringArray = OS.get_cmdline_user_args()
+	for arg: String in uargs:
+		if arg.begins_with("--capture-") and arg != "--capture-pilar4-5":
+			return true
+	return false
+
+
+func start_title_demo() -> void:
+	if match_state != "title":
+		return
+	if not title_demo_active:
+		_demo_saved_ruleset = ruleset_mode
+		_demo_saved_attire = attire_mode
+	title_demo_active = true
+	_demo_elapsed = 0.0
+	_demo_reset_delay = 0.0
+	var demo_attire: String = "nogi" if _demo_attire_toggle else "gi"
+	_demo_attire_toggle = not _demo_attire_toggle
+	ruleset_mode = "grappling"
+	attire_mode = demo_attire
+	ground_judge.reset()
+	ground_judge.configure("grappling", demo_attire)
+	Engine.time_scale = 1.0
+	_hitstop_remaining = 0.0
+	_slowmo_remaining = 0.0
+	_pending_slowmo_sec = 0.0
+	_vfx_particles.clear()
+	_vfx_rings.clear()
+	_vfx_callouts.clear()
+	_mat_marks.clear()
+	_destroy_judokas()
+	_spawn_judokas()
+	p1.set_controls_enabled(true)
+	p2.set_controls_enabled(true)
+	p1.ambient_idle = false
+	p2.ambient_idle = false
+	p1.visible = true
+	p2.visible = true
+	_demo_ai_p1.set_difficulty(1)
+	_demo_ai_p2.set_difficulty(2)
+	_demo_ai_p1.reset()
+	_demo_ai_p2.reset()
+	round_active = false
+	top_bar.visible = false
+	ground_hud.visible = false
+	action_dock.visible = false
+	controls_bar.visible = false
+	banner_label.visible = false
+	sub_banner_label.visible = false
+
+
+func stop_title_demo() -> void:
+	if not title_demo_active:
+		return
+	title_demo_active = false
+	_demo_elapsed = 0.0
+	_demo_reset_delay = 0.0
+	ruleset_mode = _demo_saved_ruleset
+	attire_mode = _demo_saved_attire
+	ground_judge.reset()
+	_clear_all_grips()
+	Engine.time_scale = 1.0
+	if p1 != null and is_instance_valid(p1):
+		p1.set_controls_enabled(false)
+		p1.ambient_idle = true
+	if p2 != null and is_instance_valid(p2):
+		p2.set_controls_enabled(false)
+		p2.ambient_idle = true
+
+
 func return_to_title() -> void:
+	stop_title_demo()
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	_saved_time_scale = 1.0
@@ -1815,6 +2332,8 @@ func return_to_title() -> void:
 	ground_hud.visible = false
 	guide_overlay.visible = false
 	achievements_overlay.visible = false
+	records_overlay.visible = false
+	wardrobe_screen.visible = false
 	setup_screen.visible = false
 	vs_screen.visible = false
 	options_screen.visible = false
@@ -1835,6 +2354,8 @@ func return_to_title() -> void:
 	p2.set_controls_enabled(false)
 	p1.ambient_idle = true
 	p2.ambient_idle = true
+	p1.visible = true
+	p2.visible = true
 
 	pause_overlay.visible = false
 	over_overlay.visible = false
@@ -1847,9 +2368,11 @@ func return_to_title() -> void:
 	_refresh_setup_buttons()
 	_fade_in_screen(title_screen)
 	btn_play.grab_focus()
+	if settings.title_demo_enabled and DisplayServer.get_name() != "headless" and not _is_static_capture_flag():
+		start_title_demo()
 	if dojo_music != null:
 		dojo_music.set_intensity_mode("menu")
-	if update_manager != null and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -2064,6 +2587,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			skip_vs_screen()
 		return
 	if event.is_action_pressed("pause_game"):
+		if records_overlay.visible:
+			sound_fx.play_ui_back()
+			set_records_open(false)
+			return
 		if achievements_overlay.visible:
 			sound_fx.play_ui_back()
 			set_achievements_open(false)
@@ -2076,7 +2603,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			sound_fx.play_ui_back()
 			close_options_screen()
 			return
-		if match_state == "setup" or match_state == "practice_select" or match_state == "tutorial_done":
+		if match_state == "setup" or match_state == "wardrobe" or match_state == "practice_select" or match_state == "tutorial_done":
 			sound_fx.play_ui_back()
 			return_to_title()
 			return
@@ -2085,6 +2612,32 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif match_state == "paused":
 			set_paused(false)
 		return
+	if guide_overlay.visible and event is InputEventKey:
+		var gk := event as InputEventKey
+		if gk.pressed:
+			var tab_ids: Array[String] = ["controls", "throws", "ground", "subs"]
+			if gk.physical_keycode == KEY_TAB or gk.physical_keycode == KEY_RIGHT:
+				var cur_t: int = tab_ids.find(_guide_tab)
+				set_guide_tab(tab_ids[(cur_t + 1) % tab_ids.size()])
+				get_viewport().set_input_as_handled()
+				return
+			elif gk.physical_keycode == KEY_LEFT:
+				var cur_tl: int = tab_ids.find(_guide_tab)
+				set_guide_tab(tab_ids[(cur_tl - 1 + tab_ids.size()) % tab_ids.size()])
+				get_viewport().set_input_as_handled()
+				return
+			elif _guide_tab != "controls" and (gk.physical_keycode == KEY_DOWN or gk.physical_keycode == KEY_UP):
+				var tlist: Array[Dictionary] = TechniquePreview2D.get_techniques_by_category(_guide_tab)
+				if not tlist.is_empty():
+					var ci: int = 0
+					for idx_t in range(tlist.size()):
+						if str(tlist[idx_t]["id"]) == _guide_selected_tech:
+							ci = idx_t
+							break
+					var step_t: int = 1 if gk.physical_keycode == KEY_DOWN else -1
+					_select_guide_tech(str(tlist[(ci + step_t + tlist.size()) % tlist.size()]["id"]))
+					get_viewport().set_input_as_handled()
+					return
 	if match_state == "setup" and not guide_overlay.visible and event.is_action_pressed("ui_accept"):
 		open_vs_screen()
 		return
@@ -2215,11 +2768,15 @@ func _process(_delta: float) -> void:
 
 		_update_vfx(real_dt)
 
+	if match_state == "playing" or (match_state == "title" and title_demo_active):
+		_update_vfx(real_dt)
 	_update_camera(real_dt)
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar4:
+	if _capture_pilar45:
+		_step_capture_pilar45(real_dt)
+	elif _capture_pilar4:
 		_step_capture_pilar4(real_dt)
 	elif _capture_release_check:
 		_step_capture_release_check(real_dt)
@@ -2323,10 +2880,37 @@ func _p1_pressed(uni_action: String, kb_action: String) -> bool:
 
 
 func _physics_process(delta: float) -> void:
-	if get_tree().paused or match_state != "playing":
+	if get_tree().paused:
+		return
+	if match_state == "title" and title_demo_active:
+		if p1 == null or p2 == null:
+			return
+		if _demo_reset_delay > 0.0:
+			_demo_reset_delay -= delta
+			if _demo_reset_delay <= 0.0:
+				start_title_demo()
+			return
+		_demo_elapsed += delta
+		if _demo_elapsed >= 22.0 or absf(p1.torso.global_position.x) > SHIAI_JO_OUT_X or absf(p2.torso.global_position.x) > SHIAI_JO_OUT_X:
+			_demo_reset_delay = 0.85
+			p1.set_controls_enabled(false)
+			p2.set_controls_enabled(false)
+			_clear_all_grips()
+			return
+		if ground_judge.active:
+			_demo_ai_p1.update_ground_controls(p1, p2, ground_judge, delta)
+			_demo_ai_p2.update_ground_controls(p2, p1, ground_judge, delta)
+		else:
+			_demo_ai_p1.update_controls(p1, p2, delta, false)
+			_demo_ai_p2.update_controls(p2, p1, delta, false)
+		ground_judge.step(delta, p1, p2)
+		return
+	if match_state != "playing":
 		return
 	if p1 == null or p2 == null:
 		return
+	if round_active and not practice_free_active and not tutorial.active:
+		_match_elapsed_sec += delta
 
 	if round_active:
 		if _capture_pilar33:
@@ -2661,6 +3245,11 @@ func _on_kaeshi_executed(defender_id: int, _attacker_id: int, technique: String)
 
 
 func _on_judoka_impact(judoka_id: int, impact_speed: float, back_dot: float, _body_part: String) -> void:
+	if title_demo_active:
+		var fallen_d: Judoka = p1 if judoka_id == 1 else p2
+		if fallen_d != null and impact_speed >= 120.0:
+			_spawn_dust(Vector2(fallen_d.torso.global_position.x, -2.0), 5, 0.7, 0.9, fallen_d.last_torso_vel)
+		return
 	if match_state != "playing":
 		return
 	var intensity: float = clampf((impact_speed - 80.0) / 360.0, 0.2, 1.0)
@@ -2810,8 +3399,13 @@ func _on_submission_window(_attacker_id: int, _defender_id: int, _sub_id: String
 
 
 func _on_submission_completed(attacker_id: int, _defender_id: int, sub_id: String) -> void:
+	if title_demo_active:
+		_demo_reset_delay = 1.0
+		_clear_all_grips()
+		return
 	if match_state != "playing":
 		return
+	_last_sub_id_completed = sub_id
 	var key: String = "p1_sub" if attacker_id == 1 else "p2_sub"
 	stats[key] = int(stats[key]) + 1
 	sound_fx.play_tap()
@@ -2848,6 +3442,10 @@ func _on_pin_count_tick(count: int) -> void:
 
 
 func _on_pin_completed(top_id: int, _bottom_id: int) -> void:
+	if title_demo_active:
+		_demo_reset_delay = 1.0
+		_clear_all_grips()
+		return
 	if match_state != "playing":
 		return
 	var key: String = "p1_pin" if top_id == 1 else "p2_pin"
@@ -3017,7 +3615,7 @@ func _finish_draw() -> void:
 	_write_stats_text()
 	over_overlay.visible = true
 	if not practice_free_active and not tutorial.active:
-		var unlocked_draw: Array[String] = progression.record_match(false, true, ruleset_mode, "EMPATE", vs_ai, ai_difficulty)
+		var unlocked_draw: Array[String] = progression.record_match(false, true, ruleset_mode, "EMPATE", vs_ai, ai_difficulty, true, ProgressionManager.DEFAULT_PATH, attire_mode, _match_elapsed_sec, "")
 		_refresh_records_card()
 		if not unlocked_draw.is_empty():
 			_queue_achievement_toasts(unlocked_draw)
@@ -3064,7 +3662,7 @@ func _finish_match(win_id: int, reason: String) -> void:
 		final_score_label.text = score_line
 	_write_stats_text()
 	if not practice_free_active and not tutorial.active:
-		var unlocked_ids: Array[String] = progression.record_match(win_id == 1, false, ruleset_mode, reason, vs_ai, ai_difficulty)
+		var unlocked_ids: Array[String] = progression.record_match(win_id == 1, false, ruleset_mode, reason, vs_ai, ai_difficulty, true, ProgressionManager.DEFAULT_PATH, attire_mode, _match_elapsed_sec, _last_sub_id_completed)
 		_refresh_records_card()
 		if not unlocked_ids.is_empty():
 			_queue_achievement_toasts(unlocked_ids)
@@ -3171,8 +3769,17 @@ func _update_camera(real_dt: float) -> void:
 	var target_pos: Vector2
 	var desired_zoom: float
 	if match_state == "title":
-		target_pos = Vector2(-132.0, -102.0)
-		desired_zoom = 1.18
+		if title_demo_active:
+			var d_mid: Vector2 = (p1.get_center_world_pos() + p2.get_center_world_pos()) * 0.5
+			var d_dist: float = absf(p1.torso.global_position.x - p2.torso.global_position.x)
+			target_pos = Vector2(clampf(d_mid.x - 195.0, -410.0, 50.0), clampf(d_mid.y * 0.35 - 98.0, -180.0, -76.0))
+			desired_zoom = clampf(1.16 - maxf(0.0, d_dist - 200.0) / 860.0, 0.88, 1.16)
+		else:
+			target_pos = Vector2(-132.0, -102.0)
+			desired_zoom = 1.18
+	elif match_state == "wardrobe":
+		target_pos = Vector2(p1.torso.global_position.x - 210.0, -90.0)
+		desired_zoom = 1.62
 	elif match_state == "setup":
 		target_pos = Vector2(-345.0, -98.0)
 		desired_zoom = 0.96
@@ -3402,54 +4009,75 @@ func _draw_dojo() -> void:
 	const BG_TOP: float = -900.0
 	const BG_WALL_H: float = 900.0
 	const BG_FLOOR_H: float = 900.0
-	if ruleset_mode == "wrestling":
-		# Championship wrestling arena
-		backdrop.draw_rect(Rect2(BG_X0, BG_TOP, BG_W, BG_WALL_H), Color("161A24"))
-		backdrop.draw_rect(Rect2(BG_X0, -480.0, BG_W, 390.0), Color("1E2433"))
+	var theme_id: String = progression.selected_dojo_theme
+	if theme_id == "tournament":
+		# Official Championship Tournament Arena (slate blue wall, crisp spotlights, warm amber/royal blue mat)
+		backdrop.draw_rect(Rect2(BG_X0, BG_TOP, BG_W, BG_WALL_H), Color("161E2B"))
+		backdrop.draw_rect(Rect2(BG_X0, -480.0, BG_W, 390.0), Color("1F2A3B"))
 		for row_i in range(4):
 			var by: float = -360.0 + float(row_i) * 58.0
-			backdrop.draw_rect(Rect2(BG_X0, by, BG_W, 26.0), Color("252D40") if row_i % 2 == 0 else Color("1B202E"))
+			backdrop.draw_rect(Rect2(BG_X0, by, BG_W, 26.0), Color("28354A") if row_i % 2 == 0 else Color("1B2433"))
 		var spot_l := PackedVector2Array([Vector2(-380.0, -760.0), Vector2(-180.0, -760.0), Vector2(-20.0, 0.0), Vector2(-560.0, 0.0)])
 		var spot_r := PackedVector2Array([Vector2(180.0, -760.0), Vector2(380.0, -760.0), Vector2(560.0, 0.0), Vector2(20.0, 0.0)])
-		backdrop.draw_colored_polygon(spot_l, Color(0.85, 0.88, 1.0, 0.06))
-		backdrop.draw_colored_polygon(spot_r, Color(0.85, 0.88, 1.0, 0.06))
-		backdrop.draw_rect(Rect2(BG_X0, -90.0, BG_W, 90.0), Color("12151E"))
-		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, BG_FLOOR_H), Color("0E1118"))
-		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, 44.0), Color("183263"))
-		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 44.0), Color("1D3F7E"))
+		backdrop.draw_colored_polygon(spot_l, Color(0.86, 0.92, 1.0, 0.075))
+		backdrop.draw_colored_polygon(spot_r, Color(0.86, 0.92, 1.0, 0.075))
+		backdrop.draw_rect(Rect2(-76.0, -308.0, 152.0, 168.0), Color("121924"))
+		backdrop.draw_rect(Rect2(-76.0, -308.0, 152.0, 168.0), Color("D9A94E", 0.72), false, 3.0)
+		backdrop.draw_arc(Vector2(0.0, -224.0), 34.0, 0.15, TAU - 0.15, 32, Color("D9A94E"), 4.2)
+		backdrop.draw_rect(Rect2(BG_X0, -90.0, BG_W, 90.0), Color("111722"))
+		backdrop.draw_rect(Rect2(BG_X0, -92.0, BG_W, 5.0), Color("D9A94E", 0.65))
+		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, BG_FLOOR_H), Color("0D111A"))
+		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, 44.0), Color("17305C"))
+		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 44.0), Color("1F4582"))
 		backdrop.draw_rect(Rect2(-SHIAI_JO_OUT_X, 0.0, SHIAI_JO_OUT_X * 2.0, 44.0), Color("A83228"))
-		backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 44.0), Color("2453A1"))
-		backdrop.draw_rect(Rect2(-110.0, 2.0, 220.0, 40.0), Color("1D3F7E"))
-		backdrop.draw_rect(Rect2(-110.0, 2.0, 220.0, 40.0), Color("F2E8D0", 0.72), false, 3.0)
-		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, 3.0), Color("D9A94E", 0.52))
-	elif ruleset_mode == "grappling" or ruleset_mode == "sub_only":
-		# Modern competition grappling dojo
-		backdrop.draw_rect(Rect2(BG_X0, BG_TOP, BG_W, BG_WALL_H), Color("231E1B"))
-		backdrop.draw_rect(Rect2(BG_X0, BG_TOP, BG_W, 280.0), Color("181412"))
-		var slat_x: float = -1800.0
-		while slat_x <= 1800.0:
-			backdrop.draw_rect(Rect2(slat_x, -440.0, 18.0, 350.0), Color("322822"))
-			slat_x += 44.0
-		var beam_c := PackedVector2Array([Vector2(-240.0, -760.0), Vector2(240.0, -760.0), Vector2(540.0, 0.0), Vector2(-540.0, 0.0)])
-		backdrop.draw_colored_polygon(beam_c, Color(0.95, 0.85, 0.65, 0.065))
-		backdrop.draw_rect(Rect2(-56.0, -304.0, 112.0, 168.0), Color("1A1410"))
-		backdrop.draw_rect(Rect2(-56.0, -304.0, 112.0, 168.0), Color("D9A94E", 0.75), false, 3.0)
-		backdrop.draw_arc(Vector2(0.0, -220.0), 28.0, 0.15, TAU - 0.15, 28, Color("D9A94E"), 4.2)
-		backdrop.draw_rect(Rect2(BG_X0, -90.0, BG_W, 90.0), Color("161210"))
-		backdrop.draw_rect(Rect2(BG_X0, -92.0, BG_W, 5.0), Color("D9A94E", 0.55))
-		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, BG_FLOOR_H), Color("120E0B"))
-		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, 44.0), Color("3E3831"))
-		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 44.0), Color("4E473E"))
-		backdrop.draw_rect(Rect2(-SHIAI_JO_OUT_X, 0.0, SHIAI_JO_OUT_X * 2.0, 44.0), Color("A83228"))
-		backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 44.0), Color("8E8678"))
-		var mat_wg: float = 130.0
+		backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 44.0), Color("C9B56B"))
+		var mat_wt: float = 130.0
 		for i in range(-3, 3):
-			var mxg: float = float(i) * mat_wg
-			backdrop.draw_rect(Rect2(mxg, 0.0, mat_wg, 44.0), Color("968D7E") if (i % 2 == 0) else Color("857D6F"))
-			backdrop.draw_line(Vector2(mxg, 0.0), Vector2(mxg, 44.0), Color("3A332D"), 2.0)
+			var mxt: float = float(i) * mat_wt
+			backdrop.draw_rect(Rect2(mxt, 0.0, mat_wt, 44.0), Color("CFC078") if (i % 2 == 0) else Color("BEA95F"))
+			backdrop.draw_line(Vector2(mxt, 0.0), Vector2(mxt, 44.0), Color("4E4630"), 2.0)
+		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, 3.0), Color("D9A94E", 0.65))
+	elif theme_id == "night":
+		# Nocturnal Traditional Dojo (indigo-charcoal wood, lantern-lit amber shoji, high-contrast dark tatami)
+		backdrop.draw_rect(Rect2(BG_X0, BG_TOP, BG_W, BG_WALL_H), Color("1A171C"))
+		backdrop.draw_rect(Rect2(BG_X0, BG_TOP, BG_W, 260.0), Color("131116"))
+		var panel_xn: Array[float] = [-1420.0, -1200.0, -980.0, -760.0, -540.0, -320.0, 120.0, 340.0, 560.0, 780.0, 1000.0, 1220.0]
+		for px: float in panel_xn:
+			backdrop.draw_rect(Rect2(px, -360.0, 200.0, 270.0), Color("3A2C22"))
+			backdrop.draw_rect(Rect2(px, -360.0, 200.0, 270.0), Color("D9A94E", 0.42), false, 4.0)
+			for gx in range(1, 4):
+				var lx: float = px + float(gx) * 50.0
+				backdrop.draw_line(Vector2(lx, -360.0), Vector2(lx, -90.0), Color("6B513B"), 2.0)
+			for gy in range(1, 5):
+				var ly: float = -360.0 + float(gy) * 54.0
+				backdrop.draw_line(Vector2(px, ly), Vector2(px + 200.0, ly), Color("6B513B"), 2.0)
+		var moon_ray := PackedVector2Array([Vector2(140.0, -360.0), Vector2(460.0, -360.0), Vector2(360.0, 0.0), Vector2(-40.0, 0.0)])
+		backdrop.draw_colored_polygon(moon_ray, Color(0.95, 0.78, 0.46, 0.075))
+		var pillar_xn: Array[float] = [-1560.0, -1090.0, -670.0, -100.0, 80.0, 650.0, 1110.0, 1540.0]
+		for px: float in pillar_xn:
+			backdrop.draw_rect(Rect2(px, BG_TOP, 22.0, BG_WALL_H), Color("282022"))
+			backdrop.draw_rect(Rect2(px + 15.0, BG_TOP, 7.0, BG_WALL_H), Color("1B1517"))
+		backdrop.draw_rect(Rect2(BG_X0, -90.0, BG_W, 90.0), Color("141013"))
+		backdrop.draw_rect(Rect2(BG_X0, -92.0, BG_W, 5.0), Color("D9A94E", 0.50))
+		backdrop.draw_rect(Rect2(-56.0, -310.0, 112.0, 184.0), Color("2B231C"))
+		backdrop.draw_rect(Rect2(-44.0, -294.0, 88.0, 150.0), Color("3E3228"))
+		backdrop.draw_rect(Rect2(-64.0, -316.0, 128.0, 8.0), Color("D9A94E", 0.65))
+		backdrop.draw_rect(Rect2(-64.0, -128.0, 128.0, 9.0), Color("D9A94E", 0.65))
+		backdrop.draw_arc(Vector2(0.0, -242.0), 21.0, 0.25, TAU - 0.15, 28, Color("E8BE66"), 4.0)
+		backdrop.draw_rect(Rect2(16.0, -168.0, 10.0, 10.0), Color("C43E32"))
+		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, BG_FLOOR_H), Color("100D0E"))
+		backdrop.draw_rect(Rect2(BG_X0, 0.0, BG_W, 44.0), Color("2A2622"))
+		backdrop.draw_rect(Rect2(-TATAMI_OUTER_X, 0.0, TATAMI_OUTER_X * 2.0, 44.0), Color("36312C"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_OUT_X, 0.0, SHIAI_JO_OUT_X * 2.0, 44.0), Color("9E3026"))
+		backdrop.draw_rect(Rect2(-SHIAI_JO_INNER_X, 0.0, SHIAI_JO_INNER_X * 2.0, 44.0), Color("4A443C"))
+		var mat_wn: float = 130.0
+		for i in range(-3, 3):
+			var mxn: float = float(i) * mat_wn
+			backdrop.draw_rect(Rect2(mxn, 0.0, mat_wn, 44.0), Color("524B42") if (i % 2 == 0) else Color("453F37"))
+			backdrop.draw_line(Vector2(mxn, 0.0), Vector2(mxn, 44.0), Color("211D19"), 2.2)
 		backdrop.draw_line(Vector2(BG_X0, 0.0), Vector2(BG_X0 + BG_W, 0.0), Color("D9A94E", 0.72), 2.5)
 	else:
-		# Classic warm Judo dojo with lit shoji windows and sunlight beams
+		# Classic warm Traditional Dojo with lit shoji windows and sunlight beams
 		backdrop.draw_rect(Rect2(BG_X0, BG_TOP, BG_W, BG_WALL_H), Color("efe5d1"))
 		backdrop.draw_rect(Rect2(BG_X0, BG_TOP, BG_W, 260.0), Color("e2d4b8"))
 		var panel_xs: Array[float] = [-1420.0, -1200.0, -980.0, -760.0, -540.0, -320.0, 120.0, 340.0, 560.0, 780.0, 1000.0, 1220.0]
@@ -3505,7 +4133,7 @@ func _draw_dojo() -> void:
 	backdrop.draw_rect(Rect2(SPAWN_OFFSET_X - 24.0, 1.0, 48.0, 6.0), Color("2859ad"))
 	backdrop.draw_line(Vector2(BG_X0, 44.0), Vector2(BG_X0 + BG_W, 44.0), Color("2e2016"), 3.0)
 
-	var mote_col: Color = Color("F7E9C4", 0.34) if ruleset_mode == "judo" else (Color("D9C79E", 0.28) if ruleset_mode != "wrestling" else Color("BFD5FF", 0.24))
+	var mote_col: Color = Color("F7E9C4", 0.34) if theme_id == "traditional" else (Color("BFD5FF", 0.28) if theme_id == "tournament" else Color("F5CA6E", 0.44))
 	var mote_limit: int = int(round(float(_ambient_motes.size()) * settings.get_particle_mult()))
 	for mi in range(mini(mote_limit, _ambient_motes.size())):
 		var m: Dictionary = _ambient_motes[mi]
@@ -3706,6 +4334,79 @@ func _on_update_state_changed(st: String, msg: String, prog: float) -> void:
 		_:
 			btn_update.disabled = false
 			btn_update.text = "Actualizaciones"
+
+
+func _step_capture_pilar45(real_dt: float) -> void:
+	if _capture_saving:
+		return
+	_capture_shot_timer += real_dt
+	if _capture_phase == 0 and _capture_shot_timer >= 1.85:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img0: Image = get_viewport().get_texture().get_image()
+		if img0 != null:
+			img0.save_png("%s/01_title_live_sparring.png" % _capture_dir)
+		print("CAP_P45 01_title_live_sparring.png demo=%s" % str(title_demo_active))
+		open_wardrobe_screen()
+		wardrobe_screen.modulate.a = 1.0
+		_capture_phase = 1
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+	elif _capture_phase == 1 and _capture_shot_timer >= 0.90:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img1: Image = get_viewport().get_texture().get_image()
+		if img1 != null:
+			img1.save_png("%s/02_wardrobe_dojo.png" % _capture_dir)
+		print("CAP_P45 02_wardrobe_dojo.png")
+		return_to_title()
+		set_guide_open(true)
+		set_guide_tab("subs")
+		_select_guide_tech("armbar")
+		guide_overlay.modulate.a = 1.0
+		_capture_phase = 2
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+	elif _capture_phase == 2 and _capture_shot_timer >= 0.65:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img2: Image = get_viewport().get_texture().get_image()
+		if img2 != null:
+			img2.save_png("%s/03_technique_encyclopedia.png" % _capture_dir)
+		print("CAP_P45 03_technique_encyclopedia.png")
+		set_guide_open(false)
+		progression.persistence_enabled = false
+		progression.record_match(true, false, "judo", "", true, 1, false, ProgressionManager.DEFAULT_PATH, "gi", 42.0, "")
+		progression.record_match(true, false, "sub_only", "SUMISIÓN — MATALEÓN", true, 2, false, ProgressionManager.DEFAULT_PATH, "nogi", 68.0, "rear_naked_choke")
+		progression.record_match(true, false, "wrestling", "PIN — TOQUE DE ESPALDA", true, 1, false, ProgressionManager.DEFAULT_PATH, "nogi", 51.0, "")
+		_refresh_records_card()
+		set_records_open(true)
+		records_overlay.modulate.a = 1.0
+		_capture_phase = 3
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+	elif _capture_phase == 3 and _capture_shot_timer >= 0.45:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img3: Image = get_viewport().get_texture().get_image()
+		if img3 != null:
+			img3.save_png("%s/04_records_modal.png" % _capture_dir)
+		print("CAP_P45 04_records_modal.png")
+		set_records_open(false)
+		progression.selected_dojo_theme = "night"
+		backdrop.queue_redraw()
+		_capture_phase = 4
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+	elif _capture_phase == 4 and _capture_shot_timer >= 0.90:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img4: Image = get_viewport().get_texture().get_image()
+		if img4 != null:
+			img4.save_png("%s/05_dojo_night_theme.png" % _capture_dir)
+		print("CAP_P45 05_dojo_night_theme.png")
+		_capture_pilar45 = false
+		request_quit()
 
 
 func _step_capture_pilar4(real_dt: float) -> void:

@@ -1057,8 +1057,78 @@ func _run_checks() -> void:
 	_assert(issue_url.begins_with("https://github.com/alvaromartinzabala-ing/Grappling-Fight/issues/new?") and issue_url.contains("v0.1.0-Beta") and issue_url.contains("build%201") and issue_url.contains("Linux"), "Reportar problema URL builder failed")
 	_assert(main.dojo_music != null and main.btn_github.visible and main.btn_report_issue.visible and main.btn_title_ach.visible, "Pilar 4 Title/Music nodes missing")
 
+	# (15) Pilar 4.5: Live AI title demo, belt progression, wardrobe sync, animated technique guide, records migration
+	main.return_to_title()
+	main.progression.reset_records(false)
+	main.start_title_demo()
+	_assert(main.title_demo_active and main.match_state == "title" and not main.top_bar.visible and not main.ground_hud.visible and not main.action_dock.visible, "title_demo_active failed to start silently")
+	for _i in range(45):
+		await physics_frame
+	_assert(is_equal_approx(Engine.time_scale, 1.0) and main.progression.total_wins == 0 and main.progression.total_losses == 0 and not main.over_overlay.visible, "title_demo_active must not trigger match over, slow-mo, or touch progression")
+	main.open_wardrobe_screen()
+	_assert(not main.title_demo_active and main.match_state == "wardrobe" and main.wardrobe_screen.visible and main.p1.visible and not main.p2.visible, "open_wardrobe_screen failed to stop demo and frame P1")
+	main.return_to_title()
+	_assert(not main.title_demo_active and main.p1.ambient_idle and main.p2.visible, "return_to_title in headless must restore clean idle posture and P2 visibility")
+
+	var tmp_p45_rec: String = "user://test_pilar45_legacy.json"
+	var lf := FileAccess.open(tmp_p45_rec, FileAccess.WRITE)
+	lf.store_string(JSON.stringify({
+		"total_wins": 4,
+		"total_losses": 1,
+		"wins_by_mode": {"judo": 2, "sub_only": 1, "grappling": 1, "wrestling": 0},
+		"ippons": 2,
+		"submissions": 1,
+		"pins": 0,
+		"current_streak": 2,
+		"best_streak": 3,
+		"highest_ai_belt_beaten": 1,
+		"unlocked_achievements": ["first_match", "clean_ippon", "beat_blue", "streak_3"],
+		"selected_p1_cosmetic": "charcoal",
+	}))
+	lf.close()
+	var pm45 := ProgressionManager.new()
+	pm45.load_records(tmp_p45_rec)
+	_assert(pm45.total_wins == 4 and pm45.unlocked_achievements.size() == 4 and int(pm45.matches_by_mode["judo"]) == 2 and int(pm45.finishes["ippon"]) == 2, "Legacy Pilar 4 records migration lost data")
+	_assert(pm45.get_highest_unlocked_belt_idx() == 1 and pm45.is_belt_unlocked("blue") and not pm45.is_belt_unlocked("purple"), "Belt evolution mismatch for 4 wins")
+	_assert(pm45.is_dojo_theme_unlocked("traditional") and pm45.is_dojo_theme_unlocked("tournament") and pm45.is_dojo_theme_unlocked("night"), "Theme unlocks mismatch for streak_3/4 wins")
+	_assert(pm45.select_dojo_theme("night") and pm45.selected_dojo_theme == "night", "select_dojo_theme failed")
+	for mi in range(7):
+		pm45.record_match(true, false, "sub_only", "SUMISIÓN — MATALEÓN", true, 3, true, tmp_p45_rec, "nogi", 30.0 + float(mi), "rear_naked_choke")
+	_assert(pm45.recent_matches.size() == 5 and pm45.get_top_submission_label() == "Mataleón" and pm45.get_highest_unlocked_belt_idx() == 3, "Recent history cap / top submission / black belt progression failed")
+	_assert(is_equal_approx(pm45.get_mode_win_rate("sub_only"), 100.0), "Mode win rate % failed")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_p45_rec))
+
+	# Wardrobe <-> Setup cosmetic sync check
+	main.progression.record_match(true, false, "judo", "", true, 0, false)
+	main._on_select_cosmetic("charcoal")
+	main._refresh_setup_buttons()
+	_assert(main.progression.selected_p1_cosmetic == "charcoal" and main.btn_cos_charcoal.disabled == false, "Wardrobe/Setup cosmetic sync failed")
+
+	# Animated ? Guía tabs & dynamic keybinds check
+	main.settings.rebind_p1_action("throw", KEY_E)
+	main.set_guide_open(true)
+	_assert(main.guide_overlay.visible, "Guide popup open failed")
+	main.set_guide_tab("throws")
+	main._select_guide_tech("double_leg")
+	_assert(main.guide_tech_pane.visible and main.guide_tech_preview.technique_id == "double_leg", "Guide throws preview failed")
+	main.set_guide_tab("subs")
+	main._select_guide_tech("collar_choke")
+	_assert(main.guide_tech_preview.technique_id == "collar_choke", "Guide subs preview failed")
+	main.set_guide_tab("throws")
+	main._select_guide_tech("seoi")
+	_assert(main.guide_tech_key_label.text.contains("E"), "Guide key label did not reflect rebound key")
+	main.set_guide_open(false)
+	main.settings.reset_keybinds(false)
+
+	# Interactive Records modal check
+	main.set_records_open(true)
+	_assert(main.records_overlay.visible and main.disc_stats_list.get_child_count() == 4, "Records modal open or discipline rows missing")
+	main.set_records_open(false)
+	_assert(not main.records_overlay.visible, "Records modal close failed")
+	_assert(main.btn_title_wardrobe.visible and main.btn_records_open.visible and main.btn_title_guide.visible and main.btn_career.disabled, "Pilar 4.5 Title nodes missing")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 

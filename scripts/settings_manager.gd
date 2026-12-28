@@ -51,6 +51,7 @@ var show_fps: bool = false
 var brightness: float = 1.0
 var particle_level: int = 2
 var skip_intro: bool = false
+var title_demo_enabled: bool = true
 var p1_mouse_enabled: bool = true
 var show_action_dock: bool = true
 var p1_keybinds: Dictionary = DEFAULT_KEYBINDS.duplicate()
@@ -97,6 +98,7 @@ func load_settings(path: String = DEFAULT_PATH) -> void:
 	brightness = clampf(float(cfg.get_value("display", "brightness", 1.0)), 0.75, 1.30)
 	particle_level = clampi(int(cfg.get_value("display", "particle_level", 2)), 0, 3)
 	skip_intro = bool(cfg.get_value("display", "skip_intro", false))
+	title_demo_enabled = bool(cfg.get_value("display", "title_demo_enabled", true))
 	p1_mouse_enabled = bool(cfg.get_value("controls", "p1_mouse_enabled", true))
 	show_action_dock = bool(cfg.get_value("controls", "show_action_dock", true))
 
@@ -136,6 +138,7 @@ func save_settings(path: String = DEFAULT_PATH) -> Error:
 	cfg.set_value("display", "brightness", clampf(brightness, 0.75, 1.30))
 	cfg.set_value("display", "particle_level", clampi(particle_level, 0, 3))
 	cfg.set_value("display", "skip_intro", skip_intro)
+	cfg.set_value("display", "title_demo_enabled", title_demo_enabled)
 	cfg.set_value("controls", "p1_mouse_enabled", p1_mouse_enabled)
 	cfg.set_value("controls", "show_action_dock", show_action_dock)
 	for slot: String in KEYBIND_SLOTS:
@@ -162,6 +165,7 @@ func reset_defaults(save_now: bool = false, path: String = DEFAULT_PATH) -> void
 	brightness = 1.0
 	particle_level = 2
 	skip_intro = false
+	title_demo_enabled = true
 	p1_mouse_enabled = true
 	show_action_dock = true
 	p1_keybinds = DEFAULT_KEYBINDS.duplicate()

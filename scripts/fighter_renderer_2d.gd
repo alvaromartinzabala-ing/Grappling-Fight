@@ -313,7 +313,8 @@ func draw_torso(j: Judoka, vis: Node2D) -> void:
 		vis.draw_polyline(_close_poly(chest), j._gi_outline, 1.8)
 		# Belt band + Verlet tails resting naturally on tatami or whipping in air
 		vis.draw_rect(Rect2(-waist_w - 2.0, 5.5, (waist_w + 2.0) * 2.0, 8.2), j._belt_color)
-		vis.draw_line(Vector2(-waist_w - 2.0, 9.6), Vector2(waist_w + 2.0, 9.6), j._belt_color.lightened(0.16), 1.0)
+		vis.draw_rect(Rect2(-waist_w - 2.0, 5.5, (waist_w + 2.0) * 2.0, 8.2), Color("0e0c0a"), false, 1.2)
+		vis.draw_line(Vector2(-waist_w - 1.0, 9.6), Vector2(waist_w + 1.0, 9.6), j._belt_color.lightened(0.16), 1.0)
 		if _belt_init and _belt_a_pos.size() == BELT_NODES:
 			_draw_belt_chain(vis, _belt_a_pos, j._belt_color)
 			_draw_belt_chain(vis, _belt_b_pos, j._belt_color.lightened(0.05))

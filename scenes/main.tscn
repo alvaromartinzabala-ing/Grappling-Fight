@@ -1,10 +1,11 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://scripts/match_controller.gd" id="1_match"]
 [ext_resource type="Script" path="res://scripts/sound_fx.gd" id="2_sfx"]
 [ext_resource type="Theme" path="res://resources/dojo_theme.tres" id="3_theme"]
 [ext_resource type="FontFile" path="res://assets/fonts/DejaVuSansCondensed-Bold.ttf" id="4_bold"]
 [ext_resource type="Script" path="res://scripts/dojo_music.gd" id="5_music"]
+[ext_resource type="Script" path="res://scripts/technique_preview_2d.gd" id="6_techprev"]
 
 [sub_resource type="PhysicsMaterial" id="PM_tatami"]
 friction = 0.95
@@ -532,22 +533,22 @@ layout_mode = 2
 
 [node name="Buttons" type="VBoxContainer" parent="HUD/TitleScreen/LeftRail/VBox"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 6
 
 [node name="PlayBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 48)
+custom_minimum_size = Vector2(0, 46)
 text = "JUGAR"
 theme_override_font_sizes/font_size = 20
 
 [node name="CareerBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 42)
+custom_minimum_size = Vector2(0, 38)
 disabled = true
 focus_mode = 0
 tooltip_text = "Próximamente"
 text = "🔒 MODO CARRERA"
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 15
 
 [node name="SoonBadge" type="Label" parent="HUD/TitleScreen/LeftRail/VBox/Buttons/CareerBtn"]
 layout_mode = 1
@@ -571,27 +572,33 @@ theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 0.62)
 
 [node name="PracticeBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 42)
+custom_minimum_size = Vector2(0, 38)
 text = "PRÁCTICA"
-theme_override_font_sizes/font_size = 17
+theme_override_font_sizes/font_size = 16
+
+[node name="TitleWardrobeBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 38)
+text = "VESTUARIO"
+theme_override_font_sizes/font_size = 16
 
 [node name="TitleAchBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 42)
+custom_minimum_size = Vector2(0, 38)
 text = "LOGROS"
-theme_override_font_sizes/font_size = 17
+theme_override_font_sizes/font_size = 16
 
 [node name="TitleOptionsBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 42)
+custom_minimum_size = Vector2(0, 38)
 text = "OPCIONES"
-theme_override_font_sizes/font_size = 17
+theme_override_font_sizes/font_size = 16
 
 [node name="QuitBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 42)
+custom_minimum_size = Vector2(0, 38)
 text = "SALIR"
-theme_override_font_sizes/font_size = 17
+theme_override_font_sizes/font_size = 16
 
 [node name="SpacerBottom" type="Control" parent="HUD/TitleScreen/LeftRail/VBox"]
 layout_mode = 2
@@ -641,32 +648,64 @@ layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -336.0
-offset_top = 24.0
+offset_left = -352.0
+offset_top = 20.0
 offset_right = -24.0
-offset_bottom = 176.0
+offset_bottom = 174.0
 grow_horizontal = 0
 theme_override_styles/panel = SubResource("SB_hud_panel")
 
 [node name="VBox" type="VBoxContainer" parent="HUD/TitleScreen/RecordsCard"]
 layout_mode = 2
-theme_override_constants/separation = 6
+mouse_filter = 2
+theme_override_constants/separation = 4
 
-[node name="RecordsTitle" type="Label" parent="HUD/TitleScreen/RecordsCard/VBox"]
+[node name="HeaderRow" type="HBoxContainer" parent="HUD/TitleScreen/RecordsCard/VBox"]
 layout_mode = 2
+mouse_filter = 2
+
+[node name="RecordsTitle" type="Label" parent="HUD/TitleScreen/RecordsCard/VBox/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
 text = "RÉCORDS LOCALES"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 15
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="RecordsBeltLabel" type="Label" parent="HUD/TitleScreen/RecordsCard/VBox/HeaderRow"]
+layout_mode = 2
+mouse_filter = 2
+text = "● Blanco"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.95)
 
 [node name="RecordsStatsLabel" type="Label" parent="HUD/TitleScreen/RecordsCard/VBox"]
 layout_mode = 2
+mouse_filter = 2
 text = "Victorias: 0  ·  Racha máx.: 0
 Ippon: 0  ·  Sum.: 0  ·  Pin: 0
 IA máx.: —  ·  Logros: 0/8"
-theme_override_font_sizes/font_size = 15
-theme_override_constants/line_spacing = 4
+theme_override_font_sizes/font_size = 14
+theme_override_constants/line_spacing = 3
 theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.94)
+
+[node name="RecordsHint" type="Label" parent="HUD/TitleScreen/RecordsCard/VBox"]
+layout_mode = 2
+horizontal_alignment = 2
+mouse_filter = 2
+text = "Ver detalle ▸"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 0.88)
+
+[node name="RecordsOpenBtn" type="Button" parent="HUD/TitleScreen/RecordsCard"]
+layout_mode = 2
+flat = true
+mouse_default_cursor_shape = 2
+text = ""
+tooltip_text = "Abrir Récords del Dojo"
 
 [node name="TitleGuideBtn" type="Button" parent="HUD/TitleScreen"]
 layout_mode = 1
@@ -674,9 +713,9 @@ anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
 offset_left = -126.0
-offset_top = 186.0
+offset_top = 182.0
 offset_right = -24.0
-offset_bottom = 220.0
+offset_bottom = 216.0
 grow_horizontal = 0
 custom_minimum_size = Vector2(96, 32)
 text = "? Guía"
@@ -1227,10 +1266,21 @@ layout_mode = 2
 size_flags_horizontal = 3
 text = "Omitir intro Zstudio"
 
-[node name="DockToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane"]
+[node name="MiscTogglesRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane"]
 layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="DockToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/MiscTogglesRow"]
+layout_mode = 2
+size_flags_horizontal = 3
 button_pressed = true
-text = "Dock Contextual de Acciones (F1)"
+text = "Dock de Acciones (F1)"
+
+[node name="TitleDemoToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/MiscTogglesRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+button_pressed = true
+text = "Fondo animado en portada"
 
 [node name="AudioPane" type="VBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox"]
 visible = false
@@ -1637,74 +1687,180 @@ grow_vertical = 2
 
 [node name="GuideCard" type="PanelContainer" parent="HUD/GuideOverlay/Center"]
 layout_mode = 2
-custom_minimum_size = Vector2(920, 0)
+custom_minimum_size = Vector2(1000, 560)
 
 [node name="VBox" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard"]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
 [node name="GuideTitle" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox"]
 layout_mode = 2
 horizontal_alignment = 1
-text = "GUÍA VISUAL DE CONTROLES"
+text = "GUÍA DEL DOJO"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 26
+theme_override_font_sizes/font_size = 25
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
 
-[node name="Cols" type="HBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox"]
+[node name="GuideTabRow" type="HBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox"]
 layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="GTabControls" type="Button" parent="HUD/GuideOverlay/Center/GuideCard/VBox/GuideTabRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "CONTROLES"
+theme_override_font_sizes/font_size = 14
+
+[node name="GTabThrows" type="Button" parent="HUD/GuideOverlay/Center/GuideCard/VBox/GuideTabRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "PROYECCIONES Y DERRIBOS"
+theme_override_font_sizes/font_size = 14
+
+[node name="GTabGround" type="Button" parent="HUD/GuideOverlay/Center/GuideCard/VBox/GuideTabRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "SUELO"
+theme_override_font_sizes/font_size = 14
+
+[node name="GTabSubs" type="Button" parent="HUD/GuideOverlay/Center/GuideCard/VBox/GuideTabRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "SUMISIONES"
+theme_override_font_sizes/font_size = 14
+
+[node name="ControlsPane" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 10
+
+[node name="Cols" type="HBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane"]
+layout_mode = 2
+size_flags_vertical = 3
 theme_override_constants/separation = 24
 
-[node name="StandCol" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/Cols"]
+[node name="StandCol" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane/Cols"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
 
-[node name="StandTitle" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox/Cols/StandCol"]
+[node name="StandTitle" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane/Cols/StandCol"]
 layout_mode = 2
 text = "DE PIE (TACHI-WAZA)"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 19
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
 
-[node name="StandRows" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/Cols/StandCol"]
+[node name="StandRows" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane/Cols/StandCol"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="VRule" type="ColorRect" parent="HUD/GuideOverlay/Center/GuideCard/VBox/Cols"]
+[node name="VRule" type="ColorRect" parent="HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane/Cols"]
 layout_mode = 2
 custom_minimum_size = Vector2(2, 0)
 color = Color(0.851, 0.663, 0.306, 0.4)
 
-[node name="GroundCol" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/Cols"]
+[node name="GroundCol" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane/Cols"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
 
-[node name="GroundTitle" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox/Cols/GroundCol"]
+[node name="GroundTitle" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane/Cols/GroundCol"]
 layout_mode = 2
 text = "EN SUELO (NE-WAZA)"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 19
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="GroundRows" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane/Cols/GroundCol"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Divider" type="HSeparator" parent="HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane"]
+layout_mode = 2
+
+[node name="P2Footer" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "P2 LOCAL: ←/→ Mover · ↓ Defender · U Agarrar · I Proyectar/Pasar · O Atajo · P/Shift Especial   |   F1 Guía · F3 FPS · F11 Pantalla · Esc Volver"
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 1)
+
+[node name="TechPane" type="HBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox"]
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+
+[node name="TechList" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/TechPane"]
+layout_mode = 2
+custom_minimum_size = Vector2(236, 0)
+theme_override_constants/separation = 6
+
+[node name="DetailCol" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/TechPane"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="TechPreview" type="Control" parent="HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol"]
+layout_mode = 2
+custom_minimum_size = Vector2(680, 236)
+size_flags_horizontal = 3
+script = ExtResource("6_techprev")
+
+[node name="TechInfoCard" type="PanelContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("SB_hud_panel")
+
+[node name="VBox" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol/TechInfoCard"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="HeaderRow" type="HBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol/TechInfoCard/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="TechNameLabel" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol/TechInfoCard/VBox/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Seoi-nage"
 theme_override_fonts/font = ExtResource("4_bold")
 theme_override_font_sizes/font_size = 20
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
 
-[node name="GroundRows" type="VBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/Cols/GroundCol"]
+[node name="TechBadgesRow" type="HBoxContainer" parent="HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol/TechInfoCard/VBox/HeaderRow"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 6
 
-[node name="Divider" type="HSeparator" parent="HUD/GuideOverlay/Center/GuideCard/VBox"]
+[node name="TechKeyLabel" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol/TechInfoCard/VBox"]
 layout_mode = 2
+text = "Tecla: K"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)
 
-[node name="P2Footer" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox"]
+[node name="TechExecLabel" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol/TechInfoCard/VBox"]
 layout_mode = 2
-horizontal_alignment = 1
-text = "P2 LOCAL: ←/→ Mover · ↓ Defender · U Agarrar · I Proyectar/Pasar · O Atajo · P/Shift Especial   |   F1 Guía · F11 Pantalla · Esc Volver"
-theme_override_font_sizes/font_size = 16
-theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 1)
+autowrap_mode = 3
+text = ""
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.92)
+
+[node name="TechDefendLabel" type="Label" parent="HUD/GuideOverlay/Center/GuideCard/VBox/TechPane/DetailCol/TechInfoCard/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = ""
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.55, 0.84, 0.68, 0.95)
 
 [node name="CloseGuideBtn" type="Button" parent="HUD/GuideOverlay/Center/GuideCard/VBox"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 42)
 text = "VOLVER"
 
 [node name="PracticeOverlay" type="Control" parent="HUD"]
@@ -2131,3 +2287,347 @@ text = "60 FPS"
 theme_override_fonts/font = ExtResource("4_bold")
 theme_override_font_sizes/font_size = 13
 theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.95)
+
+[node name="WardrobeScreen" type="Control" parent="HUD"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("3_theme")
+mouse_filter = 2
+
+[node name="Panel" type="PanelContainer" parent="HUD/WardrobeScreen"]
+layout_mode = 1
+anchors_preset = 9
+anchor_right = 0.52
+anchor_bottom = 1.0
+grow_vertical = 2
+theme_override_styles/panel = SubResource("SB_setup_panel")
+
+[node name="VBox" type="VBoxContainer" parent="HUD/WardrobeScreen/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="HeaderLabel" type="Label" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+text = "VESTUARIO DEL DOJO"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 28
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)
+
+[node name="PreviewHeading" type="Label" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+text = "VISTA PREVIA DE ATUENDO"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="PreviewRow" type="HBoxContainer" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="PrevGiBtn" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/PreviewRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "GI (KIMONO)"
+theme_override_font_sizes/font_size = 14
+
+[node name="PrevNoGiBtn" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/PreviewRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "NO-GI"
+theme_override_font_sizes/font_size = 14
+
+[node name="PrevSingletBtn" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/PreviewRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "SINGLET"
+theme_override_font_sizes/font_size = 14
+
+[node name="BeltHeading" type="Label" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+text = "CINTURÓN EVOLUTIVO P1"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="WardBeltSummary" type="Label" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+text = "Rango actual: Blanco · Próximo: Azul (0/3 victorias)"
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.92)
+
+[node name="WardBeltTrack" type="ColorRect" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 10)
+color = Color(0.07, 0.055, 0.043, 1)
+
+[node name="Fill" type="ColorRect" parent="HUD/WardrobeScreen/Panel/VBox/WardBeltTrack"]
+layout_mode = 1
+anchors_preset = 9
+anchor_bottom = 1.0
+offset_right = 0.0
+grow_vertical = 2
+color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="BeltRow" type="HBoxContainer" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="BeltAuto" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/BeltRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 38)
+text = "AUTO"
+theme_override_font_sizes/font_size = 13
+
+[node name="BeltWhite" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/BeltRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 38)
+text = "BLANCO"
+theme_override_font_sizes/font_size = 13
+
+[node name="BeltBlue" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/BeltRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 38)
+text = "AZUL"
+theme_override_font_sizes/font_size = 13
+
+[node name="BeltPurple" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/BeltRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 38)
+text = "VIOLETA"
+theme_override_font_sizes/font_size = 13
+
+[node name="BeltBlack" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/BeltRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 38)
+text = "NEGRO"
+theme_override_font_sizes/font_size = 13
+
+[node name="StyleHeading" type="Label" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+text = "ESTILO DE INDUMENTARIA P1"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="WardCosRow" type="GridContainer" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+columns = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 8
+
+[node name="WardCosIvory" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/WardCosRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 42)
+text = "MARFIL"
+theme_override_font_sizes/font_size = 14
+
+[node name="WardCosCharcoal" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/WardCosRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 42)
+text = "CARBÓN"
+theme_override_font_sizes/font_size = 14
+
+[node name="WardCosCrimson" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/WardCosRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 42)
+text = "CARMESÍ"
+theme_override_font_sizes/font_size = 14
+
+[node name="WardCosGold" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/WardCosRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 42)
+text = "DORADO"
+theme_override_font_sizes/font_size = 14
+
+[node name="WardCosReqLabel" type="Label" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Desbloquea estilos ganando combates y logros."
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 0.92)
+
+[node name="ThemeHeading" type="Label" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+text = "TEMA DE DOJO / TATAMI"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="WardThemeRow" type="HBoxContainer" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="WardThemeTrad" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/WardThemeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 42)
+text = "TRADICIONAL"
+theme_override_font_sizes/font_size = 14
+
+[node name="WardThemeTourn" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/WardThemeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 42)
+text = "TORNEO"
+theme_override_font_sizes/font_size = 14
+
+[node name="WardThemeNight" type="Button" parent="HUD/WardrobeScreen/Panel/VBox/WardThemeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 42)
+text = "NOCTURNO"
+theme_override_font_sizes/font_size = 14
+
+[node name="WardThemeReqLabel" type="Label" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = ""
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 0.92)
+
+[node name="Spacer" type="Control" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="WardBackBtn" type="Button" parent="HUD/WardrobeScreen/Panel/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 44)
+text = "← VOLVER"
+
+[node name="RecordsOverlay" type="Control" parent="HUD"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("3_theme")
+
+[node name="Dim" type="ColorRect" parent="HUD/RecordsOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.04, 0.03, 0.74)
+
+[node name="Center" type="CenterContainer" parent="HUD/RecordsOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Card" type="PanelContainer" parent="HUD/RecordsOverlay/Center"]
+layout_mode = 2
+custom_minimum_size = Vector2(920, 520)
+
+[node name="VBox" type="VBoxContainer" parent="HUD/RecordsOverlay/Center/Card"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="RecTitle" type="Label" parent="HUD/RecordsOverlay/Center/Card/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "RÉCORDS DEL DOJO"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 28
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="RecSummaryLabel" type="Label" parent="HUD/RecordsOverlay/Center/Card/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = ""
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.94)
+
+[node name="Divider" type="HSeparator" parent="HUD/RecordsOverlay/Center/Card/VBox"]
+layout_mode = 2
+
+[node name="Cols" type="HBoxContainer" parent="HUD/RecordsOverlay/Center/Card/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 22
+
+[node name="LeftCol" type="VBoxContainer" parent="HUD/RecordsOverlay/Center/Card/VBox/Cols"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="DiscHeading" type="Label" parent="HUD/RecordsOverlay/Center/Card/VBox/Cols/LeftCol"]
+layout_mode = 2
+text = "POR DISCIPLINA"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="DiscStatsList" type="VBoxContainer" parent="HUD/RecordsOverlay/Center/Card/VBox/Cols/LeftCol"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="FinishHeading" type="Label" parent="HUD/RecordsOverlay/Center/Card/VBox/Cols/LeftCol"]
+layout_mode = 2
+text = "POR FINALIZACIÓN"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="FinishStatsLabel" type="Label" parent="HUD/RecordsOverlay/Center/Card/VBox/Cols/LeftCol"]
+layout_mode = 2
+text = ""
+theme_override_font_sizes/font_size = 15
+theme_override_constants/line_spacing = 4
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.94)
+
+[node name="RightCol" type="VBoxContainer" parent="HUD/RecordsOverlay/Center/Card/VBox/Cols"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="HistHeading" type="Label" parent="HUD/RecordsOverlay/Center/Card/VBox/Cols/RightCol"]
+layout_mode = 2
+text = "ÚLTIMOS 5 COMBATES"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="RecentMatchesList" type="VBoxContainer" parent="HUD/RecordsOverlay/Center/Card/VBox/Cols/RightCol"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 6
+
+[node name="Footer" type="HBoxContainer" parent="HUD/RecordsOverlay/Center/Card/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="RecResetBtn" type="Button" parent="HUD/RecordsOverlay/Center/Card/VBox/Footer"]
+layout_mode = 2
+custom_minimum_size = Vector2(220, 42)
+text = "Reiniciar récords"
+theme_override_font_sizes/font_size = 15
+
+[node name="RecCloseBtn" type="Button" parent="HUD/RecordsOverlay/Center/Card/VBox/Footer"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 42)
+text = "VOLVER"

@@ -2,6 +2,7 @@ class_name ProgressionManager
 extends RefCounted
 
 const DEFAULT_PATH: String = "user://records.json"
+const MAX_RECENT_MATCHES: int = 5
 
 const ACHIEVEMENTS: Array[Dictionary] = [
 	{"id": "first_match", "title": "Primer Combate", "desc": "Completa tu primer combate oficial."},
@@ -15,28 +16,58 @@ const ACHIEVEMENTS: Array[Dictionary] = [
 ]
 
 const COSMETICS: Array[Dictionary] = [
-	{"id": "ivory", "label": "Marfil", "title": "Clásico Marfil", "req": ""},
-	{"id": "charcoal", "label": "Carbón", "title": "Carbón Dojo", "req": "first_match"},
-	{"id": "crimson", "label": "Carmesí", "title": "Carmesí Tradicional", "req": "clean_ippon|sub_master"},
-	{"id": "gold_master", "label": "Dorado", "title": "Dorado Maestro", "req": "beat_black|streak_3"},
+	{"id": "ivory", "label": "Marfil", "title": "Clásico Marfil", "req": "", "req_text": "Inicial"},
+	{"id": "charcoal", "label": "Carbón", "title": "Carbón Dojo", "req": "first_match", "req_text": "Logro: Primer Combate"},
+	{"id": "crimson", "label": "Carmesí", "title": "Carmesí Tradicional", "req": "clean_ippon|sub_master", "req_text": "Ippon Limpio o Sumisión"},
+	{"id": "gold_master", "label": "Dorado", "title": "Dorado Maestro", "req": "beat_black|streak_3", "req_text": "Cinturón Negro o Racha 3"},
 ]
+
+const BELT_IDS: Array[String] = ["white", "blue", "purple", "black"]
+const BELT_NAMES: Array[String] = ["Blanco", "Azul", "Violeta", "Negro"]
+const BELT_WIN_TARGETS: Array[int] = [0, 3, 8, 15]
+const BELT_COLORS: Dictionary = {
+	"white": Color("EDE6D6"),
+	"blue": Color("2D6FD4"),
+	"purple": Color("7E4EB8"),
+	"black": Color("1F1D1A"),
+}
+
+const DOJO_THEMES: Array[Dictionary] = [
+	{"id": "traditional", "label": "Tradicional", "title": "Dojo Tradicional", "req_text": "Inicial"},
+	{"id": "tournament", "label": "Torneo", "title": "Torneo Oficial", "req_text": "1 combate o 1 victoria"},
+	{"id": "night", "label": "Nocturno", "title": "Dojo Nocturno", "req_text": "Racha de 3 o 5 victorias"},
+]
+
+const MODE_IDS: Array[String] = ["judo", "sub_only", "grappling", "wrestling"]
+const SUB_IDS: Array[String] = ["guillotine", "rear_naked_choke", "arm_triangle", "ankle_lock", "armbar", "collar_choke"]
 
 var total_wins: int = 0
 var total_losses: int = 0
-var wins_by_mode: Dictionary = {
-	"judo": 0,
-	"sub_only": 0,
-	"grappling": 0,
-	"wrestling": 0,
-}
+var wins_by_mode: Dictionary = {"judo": 0, "sub_only": 0, "grappling": 0, "wrestling": 0}
+var matches_by_mode: Dictionary = {"judo": 0, "sub_only": 0, "grappling": 0, "wrestling": 0}
 var ippons: int = 0
 var submissions: int = 0
 var pins: int = 0
+var finishes: Dictionary = {"ippon": 0, "submission": 0, "pin": 0, "points": 0, "tech_fall": 0}
+var subs_used: Dictionary = {
+	"guillotine": 0,
+	"rear_naked_choke": 0,
+	"arm_triangle": 0,
+	"ankle_lock": 0,
+	"armbar": 0,
+	"collar_choke": 0,
+}
+var total_match_seconds: float = 0.0
+var total_matches_timed: int = 0
+var recent_matches: Array[Dictionary] = []
+
 var current_streak: int = 0
 var best_streak: int = 0
 var highest_ai_belt_beaten: int = -1
 var unlocked_achievements: Array[String] = []
 var selected_p1_cosmetic: String = "ivory"
+var equipped_p1_belt: String = "auto"
+var selected_dojo_theme: String = "traditional"
 var persistence_enabled: bool = true
 
 
@@ -44,14 +75,29 @@ func reset_records(save_now: bool = false, path: String = DEFAULT_PATH) -> void:
 	total_wins = 0
 	total_losses = 0
 	wins_by_mode = {"judo": 0, "sub_only": 0, "grappling": 0, "wrestling": 0}
+	matches_by_mode = {"judo": 0, "sub_only": 0, "grappling": 0, "wrestling": 0}
 	ippons = 0
 	submissions = 0
 	pins = 0
+	finishes = {"ippon": 0, "submission": 0, "pin": 0, "points": 0, "tech_fall": 0}
+	subs_used = {
+		"guillotine": 0,
+		"rear_naked_choke": 0,
+		"arm_triangle": 0,
+		"ankle_lock": 0,
+		"armbar": 0,
+		"collar_choke": 0,
+	}
+	total_match_seconds = 0.0
+	total_matches_timed = 0
+	recent_matches.clear()
 	current_streak = 0
 	best_streak = 0
 	highest_ai_belt_beaten = -1
 	unlocked_achievements.clear()
 	selected_p1_cosmetic = "ivory"
+	equipped_p1_belt = "auto"
+	selected_dojo_theme = "traditional"
 	if save_now:
 		save_records(path)
 
@@ -78,11 +124,46 @@ func load_records(path: String = DEFAULT_PATH) -> void:
 	total_losses = maxi(0, int(d.get("total_losses", 0)))
 	var wbm: Variant = d.get("wins_by_mode", {})
 	if wbm is Dictionary:
-		for mode_k: String in ["judo", "sub_only", "grappling", "wrestling"]:
+		for mode_k: String in MODE_IDS:
 			wins_by_mode[mode_k] = maxi(0, int((wbm as Dictionary).get(mode_k, 0)))
+
+	# Migration-safe matches_by_mode
+	var mbm: Variant = d.get("matches_by_mode", null)
+	if mbm is Dictionary:
+		for mode_k: String in MODE_IDS:
+			matches_by_mode[mode_k] = maxi(int(wins_by_mode[mode_k]), int((mbm as Dictionary).get(mode_k, 0)))
+	else:
+		for mode_k: String in MODE_IDS:
+			matches_by_mode[mode_k] = int(wins_by_mode[mode_k])
+
 	ippons = maxi(0, int(d.get("ippons", 0)))
 	submissions = maxi(0, int(d.get("submissions", 0)))
 	pins = maxi(0, int(d.get("pins", 0)))
+
+	# Migration-safe finishes
+	var fin: Variant = d.get("finishes", null)
+	if fin is Dictionary:
+		for fk: String in ["ippon", "submission", "pin", "points", "tech_fall"]:
+			finishes[fk] = maxi(0, int((fin as Dictionary).get(fk, 0)))
+	else:
+		finishes["ippon"] = ippons
+		finishes["submission"] = submissions
+		finishes["pin"] = pins
+
+	var su: Variant = d.get("subs_used", null)
+	if su is Dictionary:
+		for sk: String in SUB_IDS:
+			subs_used[sk] = maxi(0, int((su as Dictionary).get(sk, 0)))
+
+	total_match_seconds = maxf(0.0, float(d.get("total_match_seconds", 0.0)))
+	total_matches_timed = maxi(0, int(d.get("total_matches_timed", 0)))
+
+	var rm: Variant = d.get("recent_matches", [])
+	if rm is Array:
+		for entry: Variant in (rm as Array):
+			if entry is Dictionary and recent_matches.size() < MAX_RECENT_MATCHES:
+				recent_matches.append((entry as Dictionary).duplicate())
+
 	current_streak = maxi(0, int(d.get("current_streak", 0)))
 	best_streak = maxi(current_streak, int(d.get("best_streak", 0)))
 	highest_ai_belt_beaten = clampi(int(d.get("highest_ai_belt_beaten", -1)), -1, 3)
@@ -98,10 +179,13 @@ func load_records(path: String = DEFAULT_PATH) -> void:
 				unlocked_achievements.append(aid)
 
 	var cos_id: String = str(d.get("selected_p1_cosmetic", "ivory"))
-	if is_cosmetic_unlocked(cos_id):
-		selected_p1_cosmetic = cos_id
-	else:
-		selected_p1_cosmetic = "ivory"
+	selected_p1_cosmetic = cos_id if is_cosmetic_unlocked(cos_id) else "ivory"
+
+	var belt_id: String = str(d.get("equipped_p1_belt", "auto"))
+	equipped_p1_belt = belt_id if (belt_id == "auto" or is_belt_unlocked(belt_id)) else "auto"
+
+	var theme_id: String = str(d.get("selected_dojo_theme", "traditional"))
+	selected_dojo_theme = theme_id if is_dojo_theme_unlocked(theme_id) else "traditional"
 
 
 func save_records(path: String = DEFAULT_PATH) -> Error:
@@ -111,14 +195,22 @@ func save_records(path: String = DEFAULT_PATH) -> Error:
 		"total_wins": total_wins,
 		"total_losses": total_losses,
 		"wins_by_mode": wins_by_mode,
+		"matches_by_mode": matches_by_mode,
 		"ippons": ippons,
 		"submissions": submissions,
 		"pins": pins,
+		"finishes": finishes,
+		"subs_used": subs_used,
+		"total_match_seconds": total_match_seconds,
+		"total_matches_timed": total_matches_timed,
+		"recent_matches": recent_matches,
 		"current_streak": current_streak,
 		"best_streak": best_streak,
 		"highest_ai_belt_beaten": highest_ai_belt_beaten,
 		"unlocked_achievements": unlocked_achievements,
 		"selected_p1_cosmetic": selected_p1_cosmetic,
+		"equipped_p1_belt": equipped_p1_belt,
+		"selected_dojo_theme": selected_dojo_theme,
 	}
 	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -136,13 +228,26 @@ func record_match(
 	vs_ai_match: bool,
 	ai_belt: int,
 	save_now: bool = true,
-	path: String = DEFAULT_PATH
+	path: String = DEFAULT_PATH,
+	attire: String = "gi",
+	duration_sec: float = 0.0,
+	sub_id_used: String = ""
 ) -> Array[String]:
 	var newly_unlocked: Array[String] = []
 	if _unlock("first_match"):
 		newly_unlocked.append("first_match")
 
+	if ruleset in matches_by_mode:
+		matches_by_mode[ruleset] = int(matches_by_mode[ruleset]) + 1
+
+	var clean_dur: float = maxf(0.0, duration_sec)
+	if clean_dur > 0.0:
+		total_match_seconds += clean_dur
+		total_matches_timed += 1
+
+	var method_tag: String = "EMPATE"
 	if not is_draw:
+		var upper_reason: String = win_reason.to_upper()
 		if won:
 			total_wins += 1
 			current_streak += 1
@@ -150,19 +255,32 @@ func record_match(
 				best_streak = current_streak
 			if ruleset in wins_by_mode:
 				wins_by_mode[ruleset] = int(wins_by_mode[ruleset]) + 1
-			var upper_reason: String = win_reason.to_upper()
 			if upper_reason.begins_with("SUMISIÓN"):
 				submissions += 1
+				finishes["submission"] = int(finishes["submission"]) + 1
+				method_tag = "Sumisión"
+				if sub_id_used in subs_used:
+					subs_used[sub_id_used] = int(subs_used[sub_id_used]) + 1
 				if _unlock("sub_master"):
 					newly_unlocked.append("sub_master")
 			elif upper_reason.begins_with("PIN"):
 				pins += 1
+				finishes["pin"] = int(finishes["pin"]) + 1
+				method_tag = "Pin"
 				if _unlock("pin_king"):
 					newly_unlocked.append("pin_king")
+			elif upper_reason.begins_with("TECH FALL"):
+				finishes["tech_fall"] = int(finishes["tech_fall"]) + 1
+				method_tag = "Tech Fall"
 			elif ruleset == "judo":
 				ippons += 1
+				finishes["ippon"] = int(finishes["ippon"]) + 1
+				method_tag = "Ippon"
 				if _unlock("clean_ippon"):
 					newly_unlocked.append("clean_ippon")
+			else:
+				finishes["points"] = int(finishes["points"]) + 1
+				method_tag = "Puntos"
 			if vs_ai_match:
 				var clamped_belt: int = clampi(ai_belt, 0, 3)
 				if clamped_belt > highest_ai_belt_beaten:
@@ -178,6 +296,29 @@ func record_match(
 		else:
 			total_losses += 1
 			current_streak = 0
+			if upper_reason.begins_with("SUMISIÓN"):
+				method_tag = "Sumisión"
+			elif upper_reason.begins_with("PIN"):
+				method_tag = "Pin"
+			elif upper_reason.begins_with("TECH FALL"):
+				method_tag = "Tech Fall"
+			elif ruleset == "judo":
+				method_tag = "Ippon"
+			else:
+				method_tag = "Puntos"
+
+	var rival_lbl: String = ("IA " + get_highest_belt_label(clampi(ai_belt, 0, 3))) if vs_ai_match else "2P Local"
+	var entry: Dictionary = {
+		"mode": ruleset,
+		"attire": attire,
+		"result": "EMPATE" if is_draw else ("VICTORIA" if won else "DERROTA"),
+		"method": method_tag,
+		"opponent": rival_lbl,
+		"duration_sec": int(round(clean_dur)),
+	}
+	recent_matches.push_front(entry)
+	while recent_matches.size() > MAX_RECENT_MATCHES:
+		recent_matches.pop_back()
 
 	if save_now:
 		save_records(path)
@@ -216,11 +357,145 @@ func is_cosmetic_unlocked(cos_id: String) -> bool:
 	return false
 
 
+static func get_cosmetic_req_label(cos_id: String) -> String:
+	for info: Dictionary in COSMETICS:
+		if str(info["id"]) == cos_id:
+			return str(info["req_text"])
+	return ""
+
+
 func select_cosmetic(cos_id: String) -> bool:
 	if not is_cosmetic_unlocked(cos_id):
 		return false
 	selected_p1_cosmetic = cos_id
 	return true
+
+
+func get_highest_unlocked_belt_idx() -> int:
+	if total_wins >= 15 or "beat_black" in unlocked_achievements:
+		return 3
+	if total_wins >= 8 or "beat_purple" in unlocked_achievements:
+		return 2
+	if total_wins >= 3 or "beat_blue" in unlocked_achievements:
+		return 1
+	return 0
+
+
+func is_belt_unlocked(belt_id: String) -> bool:
+	if belt_id == "auto":
+		return true
+	var idx: int = BELT_IDS.find(belt_id)
+	if idx == -1:
+		return false
+	return idx <= get_highest_unlocked_belt_idx()
+
+
+func equip_belt(belt_id: String) -> bool:
+	if not is_belt_unlocked(belt_id):
+		return false
+	equipped_p1_belt = belt_id
+	return true
+
+
+func get_effective_p1_belt_idx() -> int:
+	if equipped_p1_belt == "auto":
+		return get_highest_unlocked_belt_idx()
+	var idx: int = BELT_IDS.find(equipped_p1_belt)
+	if idx == -1 or idx > get_highest_unlocked_belt_idx():
+		return get_highest_unlocked_belt_idx()
+	return idx
+
+
+func get_effective_p1_belt_color() -> Color:
+	var bid: String = BELT_IDS[clampi(get_effective_p1_belt_idx(), 0, 3)]
+	return BELT_COLORS[bid] as Color
+
+
+func get_next_belt_progress() -> Dictionary:
+	var cur: int = get_highest_unlocked_belt_idx()
+	if cur >= 3:
+		return {"current_idx": 3, "next_idx": 3, "current_wins": total_wins, "target_wins": 15, "ratio": 1.0}
+	var next_i: int = cur + 1
+	var target_w: int = BELT_WIN_TARGETS[next_i]
+	var prev_w: int = BELT_WIN_TARGETS[cur]
+	var ratio: float = clampf(float(total_wins - prev_w) / maxf(1.0, float(target_w - prev_w)), 0.0, 1.0)
+	return {"current_idx": cur, "next_idx": next_i, "current_wins": total_wins, "target_wins": target_w, "ratio": ratio}
+
+
+func is_dojo_theme_unlocked(theme_id: String) -> bool:
+	match theme_id:
+		"traditional":
+			return true
+		"tournament":
+			return ("first_match" in unlocked_achievements) or total_wins >= 1
+		"night":
+			return ("streak_3" in unlocked_achievements) or total_wins >= 5
+		_:
+			return false
+
+
+static func get_theme_req_label(theme_id: String) -> String:
+	for info: Dictionary in DOJO_THEMES:
+		if str(info["id"]) == theme_id:
+			return str(info["req_text"])
+	return ""
+
+
+func select_dojo_theme(theme_id: String) -> bool:
+	if not is_dojo_theme_unlocked(theme_id):
+		return false
+	selected_dojo_theme = theme_id
+	return true
+
+
+func get_mode_win_rate(mode_id: String) -> float:
+	var played: int = int(matches_by_mode.get(mode_id, 0))
+	if played <= 0:
+		return 0.0
+	return float(wins_by_mode.get(mode_id, 0)) / float(played) * 100.0
+
+
+func get_favorite_finish_label() -> String:
+	var names: Dictionary = {
+		"ippon": "Ippon",
+		"submission": "Sumisión",
+		"pin": "Pin",
+		"points": "Puntos",
+		"tech_fall": "Tech Fall",
+	}
+	var best_k: String = ""
+	var best_v: int = 0
+	for k: String in names.keys():
+		var v: int = int(finishes.get(k, 0))
+		if v > best_v:
+			best_v = v
+			best_k = k
+	return str(names[best_k]) if best_k != "" else "—"
+
+
+func get_top_submission_label() -> String:
+	var names: Dictionary = {
+		"guillotine": "Guillotina",
+		"rear_naked_choke": "Mataleón",
+		"arm_triangle": "Tri. Brazo",
+		"ankle_lock": "Tobillo",
+		"armbar": "Armbar",
+		"collar_choke": "Solapa",
+	}
+	var best_k: String = ""
+	var best_v: int = 0
+	for k: String in SUB_IDS:
+		var v: int = int(subs_used.get(k, 0))
+		if v > best_v:
+			best_v = v
+			best_k = k
+	return str(names[best_k]) if best_k != "" else "—"
+
+
+func get_avg_duration_sec() -> float:
+	if total_matches_timed <= 0:
+		return 0.0
+	return total_match_seconds / float(total_matches_timed)
 
 
 static func get_highest_belt_label(belt_idx: int) -> String:
