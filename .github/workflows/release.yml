@@ -33,8 +33,9 @@ jobs:
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           VERSION="$(sed -n 's/^const VERSION: String = "\(.*\)"/\1/p' scripts/app_version.gd)"
           BUILD_NUM="$(sed -n 's/^const BUILD_NUMBER: int = \([0-9][0-9]*\)/\1/p' scripts/app_version.gd)"
-          if [ -z "$VERSION" ] || [ -z "$BUILD_NUM" ]; then
-            echo "Failed to read VERSION or BUILD_NUMBER from scripts/app_version.gd" >&2
+          MIN_BASE_BUILD="$(sed -n 's/^const MIN_BASE_BUILD: int = \([0-9][0-9]*\)/\1/p' scripts/app_version.gd)"
+          if [ -z "$VERSION" ] || [ -z "$BUILD_NUM" ] || [ -z "$MIN_BASE_BUILD" ]; then
+            echo "Failed to read VERSION, BUILD_NUMBER, or MIN_BASE_BUILD from scripts/app_version.gd" >&2
             exit 1
           fi
           IS_PRERELEASE="false"
@@ -44,6 +45,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "build=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+          echo "min_base_build=$MIN_BASE_BUILD" >> "$GITHUB_OUTPUT"
           echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
 
       - name: Download Godot 4.8-stable and export templates
@@ -69,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           godot --headless --import --path .
-          for s in scripts/app_version.gd scripts/boot.gd scripts/update_manager.gd scripts/ground_judge.gd scripts/judoka.gd scripts/fighter_renderer_2d.gd scripts/ai_sparring.gd scripts/match_controller.gd tests/smoke_test.gd; do
+          for s in scripts/app_version.gd scripts/boot.gd scripts/update_manager.gd scripts/settings_manager.gd scripts/dojo_music.gd scripts/progression_manager.gd scripts/ground_judge.gd scripts/judoka.gd scripts/fighter_renderer_2d.gd scripts/ai_sparring.gd scripts/match_controller.gd tests/smoke_test.gd; do
             godot --headless --path . --check-only -s "res://${s}"
           done
           godot --headless --path . -s res://tests/smoke_test.gd
@@ -80,6 +82,7 @@ jobs:
           set -euo pipefail
           VERSION="${{ steps.meta.outputs.version }}"
           BUILD_NUM="${{ steps.meta.outputs.build }}"
+          MIN_BASE_BUILD="${{ steps.meta.outputs.min_base_build }}"
           TAG="${{ steps.meta.outputs.tag }}"
 
           mkdir -p builds/linux builds/windows release
@@ -100,7 +103,7 @@ jobs:
             "release/update-manifest.json" \
             "${VERSION}" \
             "${BUILD_NUM}" \
-            "1" \
+            "${MIN_BASE_BUILD}" \
             "${TAG}" \
             "${REPO_SLUG}" \
             "Grappling Fight ${VERSION} (build ${BUILD_NUM})"

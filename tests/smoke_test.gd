@@ -112,6 +112,9 @@ func _run_checks() -> void:
 
 	var main := main_packed.instantiate() as MatchController
 	root.add_child(main)
+	main.progression.persistence_enabled = false
+	main.progression.reset_records(false)
+	main._refresh_records_card()
 	await physics_frame
 	_assert(main.match_state == "title" and main.title_screen.visible and main.p1.ambient_idle and main.p2.ambient_idle, "Expected title screen on boot with alive preview fighters")
 
@@ -987,9 +990,67 @@ func _run_checks() -> void:
 	_assert(str(m_bad_host.get("status", "")) == "error", "Expected error on unauthorized pck_url host")
 	var m_same: Dictionary = UpdateManager.evaluate_manifest({"version": "0.1.0-Beta", "build": 1, "min_base_build": 1}, 1, 1)
 	_assert(str(m_same.get("status", "")) == "up_to_date", "Expected up_to_date when remote.build == current.build")
+	var m_same_eff: Dictionary = UpdateManager.evaluate_manifest({"version": "0.1.2-Beta", "build": 3, "min_base_build": 1}, 3, 1, "v0.1.2-Beta")
+	_assert(str(m_same_eff.get("status", "")) == "up_to_date" and str(m_same_eff.get("message", "")).contains("v0.1.2-Beta"), "up_to_date must display effective patched version")
+	_assert(AppVersion.MIN_BASE_BUILD == 1, "AppVersion.MIN_BASE_BUILD mismatch")
+
+	# (14) Pilar 4: Intro guard, Settings migration/clamping/keybinds, ProgressionManager, Issue URL, DojoMusic
+	_assert(BootLoader.should_skip_intro(false, PackedStringArray(), true), "Intro must skip on headless")
+	_assert(BootLoader.should_skip_intro(true, PackedStringArray(), false), "Intro must skip when skip_intro setting is true")
+	_assert(BootLoader.should_skip_intro(false, PackedStringArray(["--capture-pilar4"]), false), "Intro must skip during --capture-*")
+	_assert(not BootLoader.should_skip_intro(false, PackedStringArray(), false), "Intro should run normally otherwise")
+
+	var tmp_p4_cfg: String = "user://test_pilar4_settings.cfg"
+	var legacy_cfg := ConfigFile.new()
+	legacy_cfg.set_value("audio", "master_volume", 2.5)
+	legacy_cfg.set_value("display", "brightness", 0.2)
+	legacy_cfg.set_value("display", "particle_level", 99)
+	legacy_cfg.set_value("display", "window_w", 9999)
+	legacy_cfg.set_value("display", "fps_limit", 77)
+	legacy_cfg.save(tmp_p4_cfg)
+	var sp4 := SettingsManager.new()
+	sp4.load_settings(tmp_p4_cfg)
+	_assert(is_equal_approx(sp4.master_volume, 1.0) and is_equal_approx(sp4.brightness, 0.75) and sp4.particle_level == 3 and sp4.window_size == Vector2i(1280, 720) and sp4.fps_limit == 0, "Settings migration/clamping failed")
+	_assert(is_equal_approx(sp4.music_volume, 0.55) and sp4.get_key_code("grip") == KEY_J, "Settings migration must keep defaults for missing keys")
+	_assert(not bool(sp4.rebind_p1_action("grip", KEY_ESCAPE).get("ok", true)), "KEY_ESCAPE must be blocked as reserved")
+	_assert(not bool(sp4.rebind_p1_action("grip", KEY_F3).get("ok", true)), "KEY_F3 must be blocked as reserved")
+	_assert(not bool(sp4.rebind_p1_action("grip", KEY_F11).get("ok", true)), "KEY_F11 must be blocked as reserved")
+	var rb_swap: Dictionary = sp4.rebind_p1_action("grip", KEY_K)
+	_assert(bool(rb_swap.get("ok", false)) and str(rb_swap.get("swapped_with", "")) == "throw" and sp4.get_key_code("grip") == KEY_K and sp4.get_key_code("throw") == KEY_J, "Keybind duplicate swap failed")
+	sp4.reset_keybinds(false, tmp_p4_cfg)
+	_assert(sp4.get_key_code("grip") == KEY_J and sp4.get_key_code("throw") == KEY_K, "reset_keybinds failed")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_p4_cfg))
+
+	var tmp_rec: String = "user://test_pilar4_records.json"
+	var cf := FileAccess.open(tmp_rec, FileAccess.WRITE)
+	cf.store_string("{not valid json")
+	cf.close()
+	var pm := ProgressionManager.new()
+	pm.load_records(tmp_rec)
+	_assert(pm.total_wins == 0 and pm.unlocked_achievements.is_empty() and pm.is_cosmetic_unlocked("ivory") and not pm.is_cosmetic_unlocked("charcoal"), "Corrupt records.json resilience failed")
+	var ef := FileAccess.open(tmp_rec, FileAccess.WRITE)
+	ef.store_string("")
+	ef.close()
+	pm.load_records(tmp_rec)
+	_assert(pm.total_wins == 0, "Empty records.json resilience failed")
+	var u1: Array[String] = pm.record_match(true, false, "judo", "", true, 1, true, tmp_rec)
+	_assert("first_match" in u1 and "clean_ippon" in u1 and "beat_blue" in u1, "Expected first_match, clean_ippon, beat_blue")
+	var u2: Array[String] = pm.record_match(true, false, "sub_only", "SUMISIÓN — MATALEÓN", true, 2, true, tmp_rec)
+	_assert("sub_master" in u2 and "beat_purple" in u2, "Expected sub_master, beat_purple")
+	var u3: Array[String] = pm.record_match(true, false, "wrestling", "PIN! (TOQUE DE ESPALDA)", true, 3, true, tmp_rec)
+	_assert("pin_king" in u3 and "beat_black" in u3 and "streak_3" in u3, "Expected pin_king, beat_black, streak_3")
+	_assert(pm.unlocked_achievements.size() == 8 and pm.is_cosmetic_unlocked("gold_master") and pm.is_cosmetic_unlocked("crimson") and pm.is_cosmetic_unlocked("charcoal"), "Expected all 8 achievements and 4 cosmetics unlocked")
+	var pm2 := ProgressionManager.new()
+	pm2.load_records(tmp_rec)
+	_assert(pm2.total_wins == 3 and pm2.best_streak == 3 and pm2.highest_ai_belt_beaten == 3 and pm2.unlocked_achievements.size() == 8, "ProgressionManager persistence mismatch")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_rec))
+
+	var issue_url: String = MatchController.build_issue_url("v0.1.0-Beta", 1, "Linux", "x86_64", "TestGPU")
+	_assert(issue_url.begins_with("https://github.com/alvaromartinzabala-ing/Grappling-Fight/issues/new?") and issue_url.contains("v0.1.0-Beta") and issue_url.contains("build%201") and issue_url.contains("Linux"), "Reportar problema URL builder failed")
+	_assert(main.dojo_music != null and main.btn_github.visible and main.btn_report_issue.visible and main.btn_title_ach.visible, "Pilar 4 Title/Music nodes missing")
 
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 

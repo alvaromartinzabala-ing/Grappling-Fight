@@ -40,9 +40,12 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var grip_overlay: Node2D = $GripOverlay
 @onready var joints_root: Node2D = $Joints
 @onready var sound_fx: SoundFx = $SoundFx
+@onready var dojo_music: DojoMusic = $DojoMusic
+@onready var world_brightness: CanvasModulate = $WorldBrightness
 
 @onready var top_bar: Control = $HUD/TopBar
 @onready var controls_bar: Control = $HUD/ControlsBar
+@onready var controls_guide_label: Label = $HUD/ControlsBar/GuideLabel
 @onready var p1_score_label: Label = $HUD/TopBar/P1Card/P1Row/P1Panel/HBox/ScoreValue
 @onready var p2_score_label: Label = $HUD/TopBar/P2Card/P2Row/P2Panel/HBox/ScoreValue
 @onready var p1_waza_label: Label = $HUD/TopBar/P1Card/P1Row/P1Panel/HBox/WazaPips
@@ -73,12 +76,16 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var title_screen: Control = $HUD/TitleScreen
 @onready var btn_play: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/PlayBtn
 @onready var btn_practice: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/PracticeBtn
+@onready var btn_title_ach: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/TitleAchBtn
 @onready var btn_title_guide: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/TitleGuideBtn
 @onready var btn_title_options: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/TitleOptionsBtn
 @onready var btn_quit: Button = $HUD/TitleScreen/LeftRail/VBox/Buttons/QuitBtn
 @onready var version_label: Label = $HUD/TitleScreen/LeftRail/VBox/BetaRow/VersionLabel
 @onready var btn_update: Button = $HUD/TitleScreen/LeftRail/VBox/FooterRow/UpdateBtn
+@onready var btn_github: Button = $HUD/TitleScreen/LeftRail/VBox/CommunityRow/GithubBtn
+@onready var btn_report_issue: Button = $HUD/TitleScreen/LeftRail/VBox/CommunityRow/ReportIssueBtn
 @onready var update_status_label: Label = $HUD/TitleScreen/LeftRail/VBox/UpdateStatusLabel
+@onready var records_stats_label: Label = $HUD/TitleScreen/RecordsCard/VBox/RecordsStatsLabel
 
 @onready var setup_screen: Control = $HUD/SetupScreen
 @onready var btn_rule_judo: Button = $HUD/SetupScreen/Panel/VBox/ModeGrid/RuleJudo
@@ -87,6 +94,10 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var btn_rule_wrestling: Button = $HUD/SetupScreen/Panel/VBox/ModeGrid/RuleWrestling
 @onready var btn_attire_gi: Button = $HUD/SetupScreen/Panel/VBox/AttireRow/AttireGi
 @onready var btn_attire_nogi: Button = $HUD/SetupScreen/Panel/VBox/AttireRow/AttireNoGi
+@onready var btn_cos_ivory: Button = $HUD/SetupScreen/Panel/VBox/CosmeticRow/CosIvory
+@onready var btn_cos_charcoal: Button = $HUD/SetupScreen/Panel/VBox/CosmeticRow/CosCharcoal
+@onready var btn_cos_crimson: Button = $HUD/SetupScreen/Panel/VBox/CosmeticRow/CosCrimson
+@onready var btn_cos_gold: Button = $HUD/SetupScreen/Panel/VBox/CosmeticRow/CosGold
 @onready var btn_mode_ai: Button = $HUD/SetupScreen/Panel/VBox/ModeRow/ModeVSAI
 @onready var btn_mode_2p: Button = $HUD/SetupScreen/Panel/VBox/ModeRow/Mode2P
 @onready var diff_section: Control = $HUD/SetupScreen/Panel/VBox/DiffSection
@@ -102,18 +113,54 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var vs_meta_label: Label = $HUD/VsScreen/Center/VBox/VsMetaLabel
 
 @onready var options_screen: Control = $HUD/OptionsScreen
-@onready var master_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/MasterRow/MasterSlider
-@onready var master_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/MasterRow/MasterVal
-@onready var sfx_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/SfxRow/SfxSlider
-@onready var sfx_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/SfxRow/SfxVal
-@onready var ui_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/UiRow/UiSlider
-@onready var ui_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/UiRow/UiVal
-@onready var fullscreen_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/FullscreenToggle
-@onready var dock_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/DockToggle
-@onready var btn_ctrl_mouse: Button = $HUD/OptionsScreen/Center/Card/VBox/CtrlRow/CtrlMouseBtn
-@onready var btn_ctrl_kb: Button = $HUD/OptionsScreen/Center/Card/VBox/CtrlRow/CtrlKbBtn
+@onready var tab_video_btn: Button = $HUD/OptionsScreen/Center/Card/VBox/TabRow/TabVideoBtn
+@onready var tab_audio_btn: Button = $HUD/OptionsScreen/Center/Card/VBox/TabRow/TabAudioBtn
+@onready var tab_controls_btn: Button = $HUD/OptionsScreen/Center/Card/VBox/TabRow/TabControlsBtn
+@onready var video_pane: Control = $HUD/OptionsScreen/Center/Card/VBox/VideoPane
+@onready var audio_pane: Control = $HUD/OptionsScreen/Center/Card/VBox/AudioPane
+@onready var controls_pane: Control = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane
+@onready var fullscreen_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/FullscreenToggle
+@onready var btn_res_1280: Button = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/ResRow/Res1280
+@onready var btn_res_1600: Button = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/ResRow/Res1600
+@onready var btn_res_1920: Button = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/ResRow/Res1920
+@onready var btn_fps_30: Button = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/FpsRow/Fps30
+@onready var btn_fps_60: Button = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/FpsRow/Fps60
+@onready var btn_fps_120: Button = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/FpsRow/Fps120
+@onready var btn_fps_0: Button = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/FpsRow/Fps0
+@onready var brightness_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/BrightnessRow/BrightnessSlider
+@onready var brightness_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/BrightnessRow/BrightnessVal
+@onready var btn_part_0: Button = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow/Part0
+@onready var btn_part_1: Button = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow/Part1
+@onready var btn_part_2: Button = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow/Part2
+@onready var btn_part_3: Button = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow/Part3
+@onready var show_fps_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/TogglesRow/ShowFpsToggle
+@onready var skip_intro_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/TogglesRow/SkipIntroToggle
+@onready var dock_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/DockToggle
+@onready var master_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/MasterRow/MasterSlider
+@onready var master_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/MasterRow/MasterVal
+@onready var music_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/MusicRow/MusicSlider
+@onready var music_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/MusicRow/MusicVal
+@onready var sfx_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/SfxRow/SfxSlider
+@onready var sfx_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/SfxRow/SfxVal
+@onready var ui_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/UiRow/UiSlider
+@onready var ui_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/UiRow/UiVal
+@onready var mute_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/MuteToggle
+@onready var btn_ctrl_mouse: Button = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/CtrlRow/CtrlMouseBtn
+@onready var btn_ctrl_kb: Button = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/CtrlRow/CtrlKbBtn
+@onready var bind_grid: GridContainer = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/BindGrid
+@onready var bind_status_label: Label = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/BindStatusLabel
+@onready var btn_reset_binds: Button = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/ResetBindsBtn
 @onready var btn_opt_reset: Button = $HUD/OptionsScreen/Center/Card/VBox/OptFooter/OptResetBtn
 @onready var btn_opt_back: Button = $HUD/OptionsScreen/Center/Card/VBox/OptFooter/OptBackBtn
+
+@onready var achievements_overlay: Control = $HUD/AchievementsOverlay
+@onready var ach_summary_label: Label = $HUD/AchievementsOverlay/Center/Card/VBox/AchSummaryLabel
+@onready var ach_grid: GridContainer = $HUD/AchievementsOverlay/Center/Card/VBox/AchGrid
+@onready var btn_ach_close: Button = $HUD/AchievementsOverlay/Center/Card/VBox/AchCloseBtn
+@onready var achievement_toast: PanelContainer = $HUD/AchievementToast
+@onready var toast_title_label: Label = $HUD/AchievementToast/VBox/ToastTitle
+@onready var fps_overlay: PanelContainer = $HUD/FpsOverlay
+@onready var fps_label: Label = $HUD/FpsOverlay/FpsLabel
 
 @onready var pause_overlay: Control = $HUD/PauseOverlay
 @onready var btn_resume: Button = $HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/ResumeBtn
@@ -168,6 +215,7 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var btn_over_menu: Button = $HUD/MatchOverOverlay/Center/OverCard/VBox/OverMenuBtn
 
 var settings: SettingsManager = SettingsManager.new()
+var progression: ProgressionManager = ProgressionManager.new()
 var tutorial: TutorialController = TutorialController.new()
 var update_manager: UpdateManager
 var practice_free_active: bool = false
@@ -270,6 +318,7 @@ var _capture_pilar3: bool = false
 var _capture_pilar31: bool = false
 var _capture_pilar32: bool = false
 var _capture_pilar33: bool = false
+var _capture_pilar4: bool = false
 var _capture_release_check: bool = false
 var _capture_frame: int = 0
 var _capture_phase: int = 0
@@ -277,6 +326,27 @@ var _capture_dir: String = "/tmp/gf_ground_2d"
 var _capture_shot_timer: float = 0.0
 var _capture_saving: bool = false
 var _capture_placed_pin: bool = false
+
+var _options_tab: String = "video"
+var _rebinding_slot: String = ""
+var _rebind_buttons: Dictionary = {}
+var _ach_return_focus: Control
+var _toast_tween: Tween
+var _toast_queue: Array[String] = []
+var _toast_active: bool = false
+var _fps_refresh_timer: float = 0.0
+
+
+static func build_issue_url(version_lbl: String, build_num: int, os_name: String, arch_name: String, gpu_name: String) -> String:
+	var title: String = "[Bug] %s (build %d)" % [version_lbl, build_num]
+	var body: String = "Versión: %s (build %d)\nSO: %s (%s)\nGPU/Renderer: %s\n\nPasos para reproducir:\n1. \n2. \n\nComportamiento observado:\n\nComportamiento esperado:\n" % [
+		version_lbl,
+		build_num,
+		os_name,
+		arch_name,
+		gpu_name if gpu_name.strip_edges() != "" else "Desconocida",
+	]
+	return "https://github.com/%s/issues/new?title=%s&body=%s" % [AppVersion.REPO_SLUG, title.uri_encode(), body.uri_encode()]
 
 
 static func evaluate_fall_score(impact_speed: float, back_dot: float) -> String:
@@ -314,13 +384,22 @@ func _ready() -> void:
 	_rng.randomize()
 	_last_usec = Time.get_ticks_usec()
 	settings.load_settings()
+	progression.load_records()
 	p1_mouse_enabled = settings.p1_mouse_enabled
 	action_dock_enabled = settings.show_action_dock
+	settings.apply_keybinds_to_input_map()
 	settings.apply_to_sound(sound_fx)
-	settings.apply_fullscreen()
+	settings.apply_to_music(dojo_music)
+	settings.apply_display()
+	_apply_brightness()
+	_apply_fps_overlay()
+	_refresh_controls_guide_label()
 	_init_ambient_motes()
 	_build_mode_cards()
 	_build_visual_guide()
+	_build_keybind_rows()
+	_rebuild_achievements_grid()
+	_refresh_records_card()
 	_wire_ui()
 	_wire_focus_neighbors()
 	backdrop.draw.connect(_draw_dojo)
@@ -339,7 +418,15 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-release-check" in uargs:
+	if "--capture-pilar4" in uargs:
+		_capture_pilar4 = true
+		_capture_dir = "/tmp/gf_pilar4"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+		title_screen.modulate.a = 1.0
+	elif "--capture-release-check" in uargs:
 		_capture_release_check = true
 		_capture_dir = "/tmp/gf_release_check"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -411,6 +498,8 @@ func request_quit() -> void:
 	focus = FOCUS_MAX
 	if sound_fx != null and is_instance_valid(sound_fx):
 		sound_fx.shutdown()
+	if dojo_music != null and is_instance_valid(dojo_music):
+		dojo_music.shutdown()
 	if update_manager != null and is_instance_valid(update_manager):
 		update_manager.shutdown()
 
@@ -496,6 +585,9 @@ func _exit_tree() -> void:
 	if _screen_tween != null and _screen_tween.is_valid():
 		_screen_tween.kill()
 	_screen_tween = null
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast_tween = null
 	var tree: SceneTree = get_tree()
 	if tree != null:
 		tree.paused = false
@@ -507,6 +599,8 @@ func _exit_tree() -> void:
 	focus = FOCUS_MAX
 	if sound_fx != null and is_instance_valid(sound_fx):
 		sound_fx.shutdown()
+	if dojo_music != null and is_instance_valid(dojo_music):
+		dojo_music.shutdown()
 	if update_manager != null and is_instance_valid(update_manager):
 		update_manager.shutdown()
 
@@ -629,12 +723,15 @@ func _build_visual_guide() -> void:
 func _rebuild_pause_tech_list() -> void:
 	for c: Node in pause_tech_list.get_children():
 		c.queue_free()
-	var g_key: String = "Clic Izq / J" if p1_mouse_enabled else "J"
-	var t_key: String = "Clic Der / K" if p1_mouse_enabled else "K"
-	var s_key: String = "Espacio / H" if p1_mouse_enabled else "H"
+	var m_key: String = "%s / %s" % [settings.get_key_label("move_left"), settings.get_key_label("move_right")]
+	var d_key: String = settings.get_key_label("defend")
+	var g_key: String = ("Clic Izq / " + settings.get_key_label("grip")) if p1_mouse_enabled else settings.get_key_label("grip")
+	var t_key: String = ("Clic Der / " + settings.get_key_label("throw")) if p1_mouse_enabled else settings.get_key_label("throw")
+	var s_key: String = ("Espacio / " + settings.get_key_label("leg_attack")) if p1_mouse_enabled else settings.get_key_label("leg_attack")
+	var sl_key: String = "Shift / " + settings.get_key_label("slow_mo")
 	var rows: Array[Array] = [
-		["A / D", "Mover · peso · palanca"],
-		["S", "Bogyo · Sprawl · Framing · Def."],
+		[m_key, "Mover · peso · palanca"],
+		[d_key, "Bogyo · Sprawl · Framing · Def."],
 		[g_key, "Agarrar · presión · apretar"],
 		[t_key, "Proyectar · Kaeshi · Pasar · Barrer"],
 	]
@@ -645,7 +742,7 @@ func _rebuild_pause_tech_list() -> void:
 	elif ruleset_mode != "judo":
 		rows.append([s_key + " / L", "Atacar sumisión (tap-out)"])
 	rows.append(["L", "Atajo Osoto / sumisión"])
-	rows.append(["Shift / Q", "Foco (cámara lenta · Tab en Práctica)"])
+	rows.append([sl_key, "Foco (cámara lenta · Tab en Práctica)"])
 	for item: Array in rows:
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 10)
@@ -676,15 +773,21 @@ func _fade_in_screen(ctrl: Control) -> void:
 
 
 func _pulse_button(btn: Button, target_scale: float) -> void:
+	if btn.size.x < 1.0 or btn.size.y < 1.0:
+		return
 	btn.pivot_offset = btn.size * 0.5
+	var clamped_scale: float = minf(target_scale, 1.015) if target_scale > 1.0 else target_scale
 	var tw: Tween = btn.create_tween()
 	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tw.set_trans(Tween.TRANS_CUBIC)
 	tw.set_ease(Tween.EASE_OUT)
-	tw.tween_property(btn, "scale", Vector2(target_scale, target_scale), 0.12)
+	tw.tween_property(btn, "scale", Vector2(clamped_scale, clamped_scale), 0.12)
 
 
 func _wire_button_fx(btn: Button, kind: String = "confirm") -> void:
+	btn.resized.connect(func() -> void:
+		btn.pivot_offset = btn.size * 0.5
+	)
 	btn.mouse_entered.connect(func() -> void:
 		sound_fx.play_ui_hover()
 		_pulse_button(btn, 1.03)
@@ -708,7 +811,7 @@ func _wire_button_fx(btn: Button, kind: String = "confirm") -> void:
 
 
 func _wire_focus_neighbors() -> void:
-	var title_btns: Array[Button] = [btn_play, btn_practice, btn_title_guide, btn_title_options, btn_quit]
+	var title_btns: Array[Button] = [btn_play, btn_practice, btn_title_ach, btn_title_guide, btn_title_options, btn_quit]
 	for i in range(title_btns.size()):
 		title_btns[i].focus_neighbor_top = title_btns[(i - 1 + title_btns.size()) % title_btns.size()].get_path()
 		title_btns[i].focus_neighbor_bottom = title_btns[(i + 1) % title_btns.size()].get_path()
@@ -759,9 +862,9 @@ func _wire_ui() -> void:
 	UiThemeBuilder.apply_primary_button(btn_start_free)
 	UiThemeBuilder.apply_primary_button(btn_tut_go_combat)
 
-	for b: Button in [btn_play, btn_practice, btn_title_guide, btn_title_options, btn_rule_judo, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3, btn_start, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
+	for b: Button in [btn_play, btn_practice, btn_title_ach, btn_title_guide, btn_title_options, btn_rule_judo, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_cos_ivory, btn_cos_charcoal, btn_cos_crimson, btn_cos_gold, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3, btn_start, tab_video_btn, tab_audio_btn, tab_controls_btn, btn_res_1280, btn_res_1600, btn_res_1920, btn_fps_30, btn_fps_60, btn_fps_120, btn_fps_0, btn_part_0, btn_part_1, btn_part_2, btn_part_3, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
 		_wire_button_fx(b, "confirm")
-	for b: Button in [btn_quit, btn_setup_back, btn_opt_reset, btn_opt_back, btn_menu, btn_over_menu, btn_close_guide, btn_practice_back, btn_tut_exit]:
+	for b: Button in [btn_quit, btn_setup_back, btn_opt_reset, btn_opt_back, btn_reset_binds, btn_ach_close, btn_menu, btn_over_menu, btn_close_guide, btn_practice_back, btn_tut_exit]:
 		_wire_button_fx(b, "back")
 
 	btn_start_tutorial.pressed.connect(start_tutorial)
@@ -796,13 +899,18 @@ func _wire_ui() -> void:
 
 	btn_play.pressed.connect(open_setup_screen)
 	btn_practice.pressed.connect(_on_practice_pressed)
+	btn_title_ach.pressed.connect(set_achievements_open.bind(true))
 	btn_title_guide.pressed.connect(set_guide_open.bind(true))
 	btn_title_options.pressed.connect(open_options_screen.bind("title"))
 	btn_quit.pressed.connect(_on_quit_pressed)
 	btn_update.pressed.connect(_on_update_btn_pressed)
-	btn_update.add_theme_stylebox_override("normal", UiThemeBuilder.make_secondary_normal())
-	btn_update.add_theme_stylebox_override("hover", UiThemeBuilder.make_secondary_hover())
-	btn_update.add_theme_font_size_override("font_size", 14)
+	btn_github.pressed.connect(func() -> void: OS.shell_open("https://github.com/" + AppVersion.REPO_SLUG))
+	btn_report_issue.pressed.connect(_on_report_issue_pressed)
+	for small_btn: Button in [btn_update, btn_github, btn_report_issue]:
+		small_btn.add_theme_stylebox_override("normal", UiThemeBuilder.make_secondary_normal())
+		small_btn.add_theme_stylebox_override("hover", UiThemeBuilder.make_secondary_hover())
+		small_btn.add_theme_font_size_override("font_size", 13)
+	btn_ach_close.pressed.connect(set_achievements_open.bind(false))
 
 	btn_rule_judo.pressed.connect(_on_select_ruleset.bind("judo"))
 	btn_rule_sub.pressed.connect(_on_select_ruleset.bind("sub_only"))
@@ -810,6 +918,10 @@ func _wire_ui() -> void:
 	btn_rule_wrestling.pressed.connect(_on_select_ruleset.bind("wrestling"))
 	btn_attire_gi.pressed.connect(_on_select_attire.bind("gi"))
 	btn_attire_nogi.pressed.connect(_on_select_attire.bind("nogi"))
+	btn_cos_ivory.pressed.connect(_on_select_cosmetic.bind("ivory"))
+	btn_cos_charcoal.pressed.connect(_on_select_cosmetic.bind("charcoal"))
+	btn_cos_crimson.pressed.connect(_on_select_cosmetic.bind("crimson"))
+	btn_cos_gold.pressed.connect(_on_select_cosmetic.bind("gold_master"))
 	btn_mode_ai.pressed.connect(_on_select_mode.bind(true))
 	btn_mode_2p.pressed.connect(_on_select_mode.bind(false))
 	btn_diff_0.pressed.connect(_on_select_diff.bind(0))
@@ -819,13 +931,33 @@ func _wire_ui() -> void:
 	btn_setup_back.pressed.connect(return_to_title)
 	btn_start.pressed.connect(open_vs_screen)
 
+	tab_video_btn.pressed.connect(set_options_tab.bind("video"))
+	tab_audio_btn.pressed.connect(set_options_tab.bind("audio"))
+	tab_controls_btn.pressed.connect(set_options_tab.bind("controls"))
+	btn_res_1280.pressed.connect(_on_select_resolution.bind(Vector2i(1280, 720)))
+	btn_res_1600.pressed.connect(_on_select_resolution.bind(Vector2i(1600, 900)))
+	btn_res_1920.pressed.connect(_on_select_resolution.bind(Vector2i(1920, 1080)))
+	btn_fps_30.pressed.connect(_on_select_fps_limit.bind(30))
+	btn_fps_60.pressed.connect(_on_select_fps_limit.bind(60))
+	btn_fps_120.pressed.connect(_on_select_fps_limit.bind(120))
+	btn_fps_0.pressed.connect(_on_select_fps_limit.bind(0))
+	brightness_slider.value_changed.connect(_on_brightness_changed)
+	btn_part_0.pressed.connect(_on_select_particle_level.bind(0))
+	btn_part_1.pressed.connect(_on_select_particle_level.bind(1))
+	btn_part_2.pressed.connect(_on_select_particle_level.bind(2))
+	btn_part_3.pressed.connect(_on_select_particle_level.bind(3))
+	show_fps_toggle.toggled.connect(_on_show_fps_toggled)
+	skip_intro_toggle.toggled.connect(_on_skip_intro_toggled)
 	master_slider.value_changed.connect(_on_master_slider_changed)
+	music_slider.value_changed.connect(_on_music_slider_changed)
 	sfx_slider.value_changed.connect(_on_sfx_slider_changed)
 	ui_slider.value_changed.connect(_on_ui_slider_changed)
+	mute_toggle.toggled.connect(_on_mute_toggled)
 	fullscreen_toggle.toggled.connect(_on_fullscreen_toggled)
 	dock_toggle.toggled.connect(_on_dock_toggled)
 	btn_ctrl_mouse.pressed.connect(_on_select_p1_mouse.bind(true))
 	btn_ctrl_kb.pressed.connect(_on_select_p1_mouse.bind(false))
+	btn_reset_binds.pressed.connect(_on_reset_keybinds)
 	btn_opt_reset.pressed.connect(_on_options_reset)
 	btn_opt_back.pressed.connect(close_options_screen)
 
@@ -854,17 +986,21 @@ func open_setup_screen() -> void:
 
 func open_options_screen(from_state: String = "title") -> void:
 	_options_return_state = from_state
+	_rebinding_slot = ""
 	match_state = "options"
 	title_screen.visible = false
 	setup_screen.visible = false
 	pause_overlay.visible = false
 	guide_overlay.visible = false
+	achievements_overlay.visible = false
+	set_options_tab(_options_tab)
 	_sync_options_ui()
 	_fade_in_screen(options_screen)
 	btn_opt_back.grab_focus()
 
 
 func close_options_screen() -> void:
+	_rebinding_slot = ""
 	settings.save_settings()
 	options_screen.visible = false
 	if _options_return_state == "paused":
@@ -876,6 +1012,31 @@ func close_options_screen() -> void:
 		match_state = "title"
 		_fade_in_screen(title_screen)
 		btn_play.grab_focus()
+
+
+func set_options_tab(tab_id: String) -> void:
+	_rebinding_slot = ""
+	_options_tab = tab_id
+	video_pane.visible = tab_id == "video"
+	audio_pane.visible = tab_id == "audio"
+	controls_pane.visible = tab_id == "controls"
+	UiThemeBuilder.apply_toggle_button(tab_video_btn, tab_id == "video")
+	UiThemeBuilder.apply_toggle_button(tab_audio_btn, tab_id == "audio")
+	UiThemeBuilder.apply_toggle_button(tab_controls_btn, tab_id == "controls")
+	_sync_rebind_buttons()
+
+
+func set_achievements_open(open: bool) -> void:
+	if open:
+		_ach_return_focus = get_viewport().gui_get_focus_owner()
+		_rebuild_achievements_grid()
+		_fade_in_screen(achievements_overlay)
+		btn_ach_close.grab_focus()
+	else:
+		achievements_overlay.visible = false
+		if _ach_return_focus != null and is_instance_valid(_ach_return_focus) and _ach_return_focus.is_visible_in_tree():
+			_ach_return_focus.grab_focus()
+		_ach_return_focus = null
 
 
 func open_vs_screen() -> void:
@@ -926,15 +1087,34 @@ func set_guide_open(open: bool) -> void:
 func _sync_options_ui() -> void:
 	_syncing_options = true
 	master_slider.value = roundf(settings.master_volume * 100.0)
+	music_slider.value = roundf(settings.music_volume * 100.0)
 	sfx_slider.value = roundf(settings.sfx_volume * 100.0)
 	ui_slider.value = roundf(settings.ui_volume * 100.0)
 	master_val_label.text = "%d %%" % int(roundf(settings.master_volume * 100.0))
+	music_val_label.text = "%d %%" % int(roundf(settings.music_volume * 100.0))
 	sfx_val_label.text = "%d %%" % int(roundf(settings.sfx_volume * 100.0))
 	ui_val_label.text = "%d %%" % int(roundf(settings.ui_volume * 100.0))
+	mute_toggle.button_pressed = sound_fx.muted if sound_fx != null else false
 	fullscreen_toggle.button_pressed = settings.fullscreen
+	show_fps_toggle.button_pressed = settings.show_fps
+	skip_intro_toggle.button_pressed = settings.skip_intro
 	dock_toggle.button_pressed = settings.show_action_dock
+	brightness_slider.value = roundf(settings.brightness * 100.0)
+	brightness_val_label.text = "%d %%" % int(roundf(settings.brightness * 100.0))
+	UiThemeBuilder.apply_toggle_button(btn_res_1280, settings.window_size == Vector2i(1280, 720))
+	UiThemeBuilder.apply_toggle_button(btn_res_1600, settings.window_size == Vector2i(1600, 900))
+	UiThemeBuilder.apply_toggle_button(btn_res_1920, settings.window_size == Vector2i(1920, 1080))
+	UiThemeBuilder.apply_toggle_button(btn_fps_30, settings.fps_limit == 30)
+	UiThemeBuilder.apply_toggle_button(btn_fps_60, settings.fps_limit == 60)
+	UiThemeBuilder.apply_toggle_button(btn_fps_120, settings.fps_limit == 120)
+	UiThemeBuilder.apply_toggle_button(btn_fps_0, settings.fps_limit == 0)
+	UiThemeBuilder.apply_toggle_button(btn_part_0, settings.particle_level == 0)
+	UiThemeBuilder.apply_toggle_button(btn_part_1, settings.particle_level == 1)
+	UiThemeBuilder.apply_toggle_button(btn_part_2, settings.particle_level == 2)
+	UiThemeBuilder.apply_toggle_button(btn_part_3, settings.particle_level == 3)
 	UiThemeBuilder.apply_toggle_button(btn_ctrl_mouse, settings.p1_mouse_enabled)
 	UiThemeBuilder.apply_toggle_button(btn_ctrl_kb, not settings.p1_mouse_enabled)
+	_sync_rebind_buttons()
 	_syncing_options = false
 
 
@@ -944,6 +1124,15 @@ func _on_master_slider_changed(val: float) -> void:
 	settings.master_volume = clampf(val / 100.0, 0.0, 1.0)
 	master_val_label.text = "%d %%" % int(roundf(val))
 	settings.apply_to_sound(sound_fx)
+	settings.apply_to_music(dojo_music)
+
+
+func _on_music_slider_changed(val: float) -> void:
+	if _syncing_options:
+		return
+	settings.music_volume = clampf(val / 100.0, 0.0, 1.0)
+	music_val_label.text = "%d %%" % int(roundf(val))
+	settings.apply_to_music(dojo_music)
 
 
 func _on_sfx_slider_changed(val: float) -> void:
@@ -962,11 +1151,62 @@ func _on_ui_slider_changed(val: float) -> void:
 	settings.apply_to_sound(sound_fx)
 
 
+func _on_mute_toggled(toggled_on: bool) -> void:
+	if _syncing_options:
+		return
+	sound_fx.set_muted(toggled_on)
+	if dojo_music != null:
+		dojo_music.set_muted(toggled_on)
+
+
 func _on_fullscreen_toggled(toggled_on: bool) -> void:
 	if _syncing_options:
 		return
 	settings.fullscreen = toggled_on
-	settings.apply_fullscreen()
+	settings.apply_display()
+	settings.save_settings()
+
+
+func _on_select_resolution(sz: Vector2i) -> void:
+	settings.window_size = sz
+	settings.apply_display()
+	settings.save_settings()
+	_sync_options_ui()
+
+
+func _on_select_fps_limit(limit_val: int) -> void:
+	settings.fps_limit = limit_val
+	settings.apply_display()
+	settings.save_settings()
+	_sync_options_ui()
+
+
+func _on_brightness_changed(val: float) -> void:
+	if _syncing_options:
+		return
+	settings.brightness = clampf(val / 100.0, 0.75, 1.30)
+	brightness_val_label.text = "%d %%" % int(roundf(val))
+	_apply_brightness()
+
+
+func _on_select_particle_level(lvl: int) -> void:
+	settings.particle_level = clampi(lvl, 0, 3)
+	settings.save_settings()
+	_sync_options_ui()
+
+
+func _on_show_fps_toggled(toggled_on: bool) -> void:
+	if _syncing_options:
+		return
+	settings.show_fps = toggled_on
+	_apply_fps_overlay()
+	settings.save_settings()
+
+
+func _on_skip_intro_toggled(toggled_on: bool) -> void:
+	if _syncing_options:
+		return
+	settings.skip_intro = toggled_on
 	settings.save_settings()
 
 
@@ -982,17 +1222,207 @@ func _on_dock_toggled(toggled_on: bool) -> void:
 func _on_select_p1_mouse(enabled: bool) -> void:
 	settings.p1_mouse_enabled = enabled
 	p1_mouse_enabled = enabled
+	_refresh_controls_guide_label()
 	_sync_options_ui()
 	settings.save_settings()
 
 
+func _on_reset_keybinds() -> void:
+	_rebinding_slot = ""
+	settings.reset_keybinds(true)
+	bind_status_label.text = "Controles P1 restablecidos."
+	_refresh_controls_guide_label()
+	_sync_rebind_buttons()
+	_update_action_dock()
+
+
 func _on_options_reset() -> void:
+	_rebinding_slot = ""
 	settings.reset_defaults(true)
 	p1_mouse_enabled = settings.p1_mouse_enabled
 	action_dock_enabled = settings.show_action_dock
 	settings.apply_to_sound(sound_fx)
-	settings.apply_fullscreen()
+	settings.apply_to_music(dojo_music)
+	settings.apply_display()
+	_apply_brightness()
+	_apply_fps_overlay()
+	_refresh_controls_guide_label()
+	bind_status_label.text = "Opciones restablecidas a valores por defecto."
 	_sync_options_ui()
+	_update_action_dock()
+
+
+func _apply_brightness() -> void:
+	if world_brightness != null:
+		var b: float = clampf(settings.brightness, 0.75, 1.30)
+		world_brightness.color = Color(b, b, b, 1.0)
+
+
+func _apply_fps_overlay() -> void:
+	if fps_overlay != null:
+		fps_overlay.visible = settings.show_fps
+		if settings.show_fps and fps_label != null:
+			fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+
+
+func _build_keybind_rows() -> void:
+	for c: Node in bind_grid.get_children():
+		c.queue_free()
+	_rebind_buttons.clear()
+	for slot: String in SettingsManager.KEYBIND_SLOTS:
+		var row := HBoxContainer.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_theme_constant_override("separation", 8)
+		var lbl := Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.text = str(SettingsManager.KEYBIND_LABELS[slot])
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 15)
+		lbl.add_theme_color_override("font_color", UiThemeBuilder.WASHI)
+		row.add_child(lbl)
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(120, 34)
+		btn.text = settings.get_key_label(slot)
+		btn.add_theme_font_size_override("font_size", 15)
+		btn.pressed.connect(_start_rebind.bind(slot))
+		_wire_button_fx(btn, "confirm")
+		row.add_child(btn)
+		bind_grid.add_child(row)
+		_rebind_buttons[slot] = btn
+
+
+func _start_rebind(slot: String) -> void:
+	_rebinding_slot = slot
+	bind_status_label.text = "Presiona una nueva tecla para '%s' (Esc cancela)." % str(SettingsManager.KEYBIND_LABELS.get(slot, slot))
+	_sync_rebind_buttons()
+
+
+func _sync_rebind_buttons() -> void:
+	for slot: String in _rebind_buttons.keys():
+		var btn: Button = _rebind_buttons[slot] as Button
+		if btn == null or not is_instance_valid(btn):
+			continue
+		if _rebinding_slot == slot:
+			btn.text = "[ Tecla... ]"
+			UiThemeBuilder.apply_toggle_button(btn, true)
+		else:
+			btn.text = settings.get_key_label(slot)
+			UiThemeBuilder.apply_toggle_button(btn, false)
+
+
+func _refresh_controls_guide_label() -> void:
+	if controls_guide_label == null:
+		return
+	var k_l: String = settings.get_key_label("move_left")
+	var k_r: String = settings.get_key_label("move_right")
+	var k_d: String = settings.get_key_label("defend")
+	var k_g: String = ("Clic Izq/" + settings.get_key_label("grip")) if p1_mouse_enabled else settings.get_key_label("grip")
+	var k_t: String = ("Clic Der/" + settings.get_key_label("throw")) if p1_mouse_enabled else settings.get_key_label("throw")
+	var k_s: String = ("Espacio/" + settings.get_key_label("leg_attack")) if p1_mouse_enabled else settings.get_key_label("leg_attack")
+	controls_guide_label.text = "P1: %s/%s · %s Def · %s Agarrar · %s Proy. · %s Esp.  |  P2: ←/→ ↓ U/I/O P  |  F1 · F3 · F11 · Esc" % [k_l, k_r, k_d, k_g, k_t, k_s]
+
+
+func _refresh_records_card() -> void:
+	if records_stats_label == null:
+		return
+	var belt_str: String = ProgressionManager.get_highest_belt_label(progression.highest_ai_belt_beaten)
+	records_stats_label.text = "Victorias: %d  ·  Racha máx.: %d\nIppon: %d  ·  Sum.: %d  ·  Pin: %d\nIA máx.: %s  ·  Logros: %d/%d" % [
+		progression.total_wins,
+		progression.best_streak,
+		progression.ippons,
+		progression.submissions,
+		progression.pins,
+		belt_str,
+		progression.unlocked_achievements.size(),
+		ProgressionManager.ACHIEVEMENTS.size(),
+	]
+
+
+func _rebuild_achievements_grid() -> void:
+	if ach_grid == null:
+		return
+	for c: Node in ach_grid.get_children():
+		c.queue_free()
+	ach_summary_label.text = "%d / %d desbloqueados" % [progression.unlocked_achievements.size(), ProgressionManager.ACHIEVEMENTS.size()]
+	for info: Dictionary in ProgressionManager.ACHIEVEMENTS:
+		var aid: String = str(info["id"])
+		var unlocked: bool = progression.is_achievement_unlocked(aid)
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", UiThemeBuilder.make_card_style(unlocked))
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 3)
+		var title_lbl := Label.new()
+		title_lbl.text = ("%s %s" % ["★" if unlocked else "○", str(info["title"])])
+		title_lbl.add_theme_font_size_override("font_size", 16)
+		title_lbl.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT if unlocked else UiThemeBuilder.MUTED)
+		vb.add_child(title_lbl)
+		var desc_lbl := Label.new()
+		desc_lbl.text = str(info["desc"])
+		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc_lbl.add_theme_font_size_override("font_size", 13)
+		desc_lbl.add_theme_color_override("font_color", UiThemeBuilder.WASHI if unlocked else UiThemeBuilder.MUTED.darkened(0.2))
+		vb.add_child(desc_lbl)
+		card.add_child(vb)
+		ach_grid.add_child(card)
+
+
+func _queue_achievement_toasts(ids: Array[String]) -> void:
+	for aid: String in ids:
+		_toast_queue.append(aid)
+	if not _toast_active:
+		_show_next_achievement_toast()
+
+
+func _show_next_achievement_toast() -> void:
+	if _toast_queue.is_empty() or achievement_toast == null:
+		_toast_active = false
+		return
+	_toast_active = true
+	var aid: String = _toast_queue.pop_front()
+	var info: Dictionary = ProgressionManager.get_achievement_info(aid)
+	toast_title_label.text = str(info.get("title", aid))
+	achievement_toast.modulate.a = 0.0
+	achievement_toast.visible = true
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast_tween = create_tween()
+	_toast_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_toast_tween.set_trans(Tween.TRANS_CUBIC)
+	_toast_tween.set_ease(Tween.EASE_OUT)
+	_toast_tween.tween_property(achievement_toast, "modulate:a", 1.0, 0.25)
+	_toast_tween.tween_interval(2.4)
+	_toast_tween.tween_property(achievement_toast, "modulate:a", 0.0, 0.35)
+	_toast_tween.tween_callback(func() -> void:
+		achievement_toast.visible = false
+		_show_next_achievement_toast()
+	)
+
+
+func _on_select_cosmetic(cos_id: String) -> void:
+	if progression.select_cosmetic(cos_id):
+		progression.save_records()
+		_refresh_setup_buttons()
+		_apply_p1_cosmetic()
+
+
+func _apply_p1_cosmetic() -> void:
+	if p1 == null or not is_instance_valid(p1):
+		return
+	var pal: Dictionary = ProgressionManager.get_cosmetic_palette(progression.selected_p1_cosmetic, p1.attire_mode, p1.wrestling_singlet)
+	p1._gi_main = pal["gi_main"]
+	p1._gi_shade = pal["gi_shade"]
+	p1._gi_lapel = pal["gi_lapel"]
+	p1._gi_outline = pal["gi_outline"]
+	p1._accent_col = pal["accent_col"]
+	p1._shorts_col = pal["shorts_col"]
+
+
+func _on_report_issue_pressed() -> void:
+	var eff_ver: String = update_manager.get_effective_version_label() if update_manager != null else AppVersion.get_display_version()
+	var eff_build: int = update_manager.get_effective_build() if update_manager != null else AppVersion.BUILD_NUMBER
+	var url: String = build_issue_url(eff_ver, eff_build, OS.get_name(), Engine.get_architecture_name(), RenderingServer.get_video_adapter_name())
+	OS.shell_open(url)
 
 
 func _refresh_preview_fighters() -> void:
@@ -1241,6 +1671,19 @@ func _refresh_setup_buttons() -> void:
 
 	UiThemeBuilder.apply_toggle_button(btn_attire_gi, attire_mode == "gi")
 	UiThemeBuilder.apply_toggle_button(btn_attire_nogi, attire_mode == "nogi")
+	var cos_map: Dictionary = {
+		"ivory": btn_cos_ivory,
+		"charcoal": btn_cos_charcoal,
+		"crimson": btn_cos_crimson,
+		"gold_master": btn_cos_gold,
+	}
+	for info: Dictionary in ProgressionManager.COSMETICS:
+		var cid: String = str(info["id"])
+		var cb: Button = cos_map[cid] as Button
+		var unlocked: bool = progression.is_cosmetic_unlocked(cid)
+		cb.disabled = not unlocked
+		cb.text = str(info["label"]).to_upper() if unlocked else ("🔒 " + str(info["label"]).to_upper())
+		UiThemeBuilder.apply_toggle_button(cb, progression.selected_p1_cosmetic == cid and unlocked)
 	UiThemeBuilder.apply_toggle_button(btn_mode_ai, vs_ai)
 	UiThemeBuilder.apply_toggle_button(btn_mode_2p, not vs_ai)
 	diff_section.visible = vs_ai
@@ -1349,6 +1792,7 @@ func return_to_title() -> void:
 	ground_judge.reset()
 	ground_hud.visible = false
 	guide_overlay.visible = false
+	achievements_overlay.visible = false
 	setup_screen.visible = false
 	vs_screen.visible = false
 	options_screen.visible = false
@@ -1377,10 +1821,13 @@ func return_to_title() -> void:
 	controls_bar.visible = false
 	banner_label.visible = false
 	sub_banner_label.visible = false
+	_refresh_records_card()
 	_refresh_setup_buttons()
 	_fade_in_screen(title_screen)
 	btn_play.grab_focus()
-	if update_manager != null and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if dojo_music != null:
+		dojo_music.set_intensity_mode("menu")
+	if update_manager != null and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -1422,7 +1869,11 @@ func set_paused(paused: bool) -> void:
 
 
 func _on_toggle_mute() -> void:
-	sound_fx.toggle_mute()
+	var m: bool = sound_fx.toggle_mute()
+	if dojo_music != null:
+		dojo_music.set_muted(m)
+	if options_screen.visible:
+		_sync_options_ui()
 
 
 func _leg_takedowns_enabled() -> bool:
@@ -1455,6 +1906,7 @@ func _spawn_judokas() -> void:
 	p2.position = Vector2(SPAWN_OFFSET_X, 0.0)
 	add_child(p1)
 	add_child(p2)
+	_apply_p1_cosmetic()
 	if vs_ai and attire_mode == "gi":
 		p2._belt_color = BELT_COLORS[clampi(ai_difficulty, 0, 3)]
 	p1.impact_reported.connect(_on_judoka_impact)
@@ -1539,11 +1991,45 @@ func _destroy_judokas() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _quitting or event.is_echo():
 		return
+	if _rebinding_slot != "" and event is InputEventKey:
+		var rk := event as InputEventKey
+		if rk.pressed:
+			get_viewport().set_input_as_handled()
+			if rk.physical_keycode == KEY_ESCAPE:
+				_rebinding_slot = ""
+				bind_status_label.text = "Reasignación cancelada."
+				_sync_rebind_buttons()
+				sound_fx.play_ui_back()
+				return
+			var res: Dictionary = settings.rebind_p1_action(_rebinding_slot, rk.physical_keycode)
+			if bool(res.get("ok", false)):
+				var swapped: String = str(res.get("swapped_with", ""))
+				if swapped != "":
+					bind_status_label.text = "Asignado '%s' (intercambiado con %s)." % [SettingsManager.format_key_label(rk.physical_keycode), str(SettingsManager.KEYBIND_LABELS.get(swapped, swapped))]
+				else:
+					bind_status_label.text = "Asignado '%s'." % SettingsManager.format_key_label(rk.physical_keycode)
+				_rebinding_slot = ""
+				settings.save_settings()
+				_refresh_controls_guide_label()
+				_sync_rebind_buttons()
+				_update_action_dock()
+				sound_fx.play_ui_confirm()
+			else:
+				bind_status_label.text = "Tecla reservada (%s). Elige otra." % str(res.get("key_label", ""))
+				sound_fx.play_ui_back()
+			return
 	if event is InputEventKey:
 		var fk := event as InputEventKey
 		if fk.pressed and fk.physical_keycode == KEY_F11:
 			settings.fullscreen = not settings.fullscreen
-			settings.apply_fullscreen()
+			settings.apply_display()
+			settings.save_settings()
+			if options_screen.visible:
+				_sync_options_ui()
+			return
+		if fk.pressed and fk.physical_keycode == KEY_F3:
+			settings.show_fps = not settings.show_fps
+			_apply_fps_overlay()
 			settings.save_settings()
 			if options_screen.visible:
 				_sync_options_ui()
@@ -1556,6 +2042,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			skip_vs_screen()
 		return
 	if event.is_action_pressed("pause_game"):
+		if achievements_overlay.visible:
+			sound_fx.play_ui_back()
+			set_achievements_open(false)
+			return
 		if guide_overlay.visible:
 			sound_fx.play_ui_back()
 			set_guide_open(false)
@@ -1611,6 +2101,20 @@ func _process(_delta: float) -> void:
 		return
 
 	_update_ambient_motes(real_dt)
+	if dojo_music != null:
+		if match_state != "playing":
+			dojo_music.set_intensity_mode("menu")
+		elif ground_judge.sub_active or golden_score or (not practice_free_active and not tutorial.active and clock_sec <= 30.0):
+			dojo_music.set_intensity_mode("tension")
+		elif ground_judge.active:
+			dojo_music.set_intensity_mode("ground")
+		else:
+			dojo_music.set_intensity_mode("standing")
+	if fps_overlay != null and fps_overlay.visible:
+		_fps_refresh_timer += real_dt
+		if _fps_refresh_timer >= 0.25:
+			_fps_refresh_timer = 0.0
+			fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 
 	if match_state == "vs":
 		_vs_grace = maxf(0.0, _vs_grace - real_dt)
@@ -1693,7 +2197,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_release_check:
+	if _capture_pilar4:
+		_step_capture_pilar4(real_dt)
+	elif _capture_release_check:
 		_step_capture_release_check(real_dt)
 	elif _capture_pilar33:
 		_step_capture_pilar33(real_dt)
@@ -1908,7 +2414,11 @@ func _check_out_of_bounds(delta: float) -> void:
 
 
 func _spawn_dust(pos: Vector2, count: int, speed_scale: float, size_scale: float, dir_vel: Vector2 = Vector2.ZERO) -> void:
-	for _i in range(count):
+	var p_mult: float = settings.get_particle_mult()
+	if p_mult <= 0.0:
+		return
+	var scaled_count: int = maxi(1, int(round(float(count) * p_mult)))
+	for _i in range(scaled_count):
 		if _vfx_particles.size() >= MAX_DUST_PARTICLES:
 			_vfx_particles.remove_at(0)
 		var base_vx: float = _rng.randf_range(-105.0, 105.0) * speed_scale + clampf(dir_vel.x * 0.42, -160.0, 160.0)
@@ -2484,6 +2994,11 @@ func _finish_draw() -> void:
 	final_score_label.text = "SUBMISSION ONLY"
 	_write_stats_text()
 	over_overlay.visible = true
+	if not practice_free_active and not tutorial.active:
+		var unlocked_draw: Array[String] = progression.record_match(false, true, ruleset_mode, "EMPATE", vs_ai, ai_difficulty)
+		_refresh_records_card()
+		if not unlocked_draw.is_empty():
+			_queue_achievement_toasts(unlocked_draw)
 	_update_hud()
 
 
@@ -2526,6 +3041,11 @@ func _finish_match(win_id: int, reason: String) -> void:
 			score_line += "  ·  GOLDEN SCORE"
 		final_score_label.text = score_line
 	_write_stats_text()
+	if not practice_free_active and not tutorial.active:
+		var unlocked_ids: Array[String] = progression.record_match(win_id == 1, false, ruleset_mode, reason, vs_ai, ai_difficulty)
+		_refresh_records_card()
+		if not unlocked_ids.is_empty():
+			_queue_achievement_toasts(unlocked_ids)
 	_update_hud()
 
 	var dramatic_finish: bool = reason.begins_with("SUMISIÓN") or reason.begins_with("PIN") or reason.begins_with("TECH FALL")
@@ -2632,8 +3152,8 @@ func _update_camera(real_dt: float) -> void:
 		target_pos = Vector2(-132.0, -102.0)
 		desired_zoom = 1.18
 	elif match_state == "setup":
-		target_pos = Vector2(-180.0, -98.0)
-		desired_zoom = 1.06
+		target_pos = Vector2(-345.0, -98.0)
+		desired_zoom = 0.96
 	elif _ippon_focus_active and match_state == "playing":
 		target_pos = Vector2(clampf(_ippon_focus_pos.x, -300.0, 300.0), clampf(_ippon_focus_pos.y - 38.0, -190.0, -68.0))
 		desired_zoom = 1.24
@@ -2755,42 +3275,44 @@ func get_action_dock_labels() -> Array[String]:
 
 func _get_action_dock_items() -> Array[Dictionary]:
 	var items: Array[Dictionary] = []
-	var k_grab: String = "Clic Izq" if p1_mouse_enabled else "J"
-	var k_throw: String = "Clic Der" if p1_mouse_enabled else "K"
-	var k_spec: String = "Espacio" if p1_mouse_enabled else "H"
+	var k_move: String = "%s/%s" % [settings.get_key_label("move_left"), settings.get_key_label("move_right")]
+	var k_def: String = settings.get_key_label("defend")
+	var k_grab: String = "Clic Izq" if p1_mouse_enabled else settings.get_key_label("grip")
+	var k_throw: String = "Clic Der" if p1_mouse_enabled else settings.get_key_label("throw")
+	var k_spec: String = "Espacio" if p1_mouse_enabled else settings.get_key_label("leg_attack")
 	if ground_judge.active and p1 != null:
 		var s1: float = p1.stamina
 		if ground_judge.sub_active:
 			if ground_judge.sub_attacker_id == 1:
-				items.append({"k": "A/D", "lbl": "Alinear", "ready": true, "hi": true})
+				items.append({"k": k_move, "lbl": "Alinear", "ready": true, "hi": true})
 				items.append({"k": k_grab, "lbl": "Apretar", "ready": s1 > 4.0, "hi": true})
 			else:
-				items.append({"k": "A/D", "lbl": "Romper ángulo", "ready": true, "hi": false})
-				items.append({"k": "S", "lbl": "Defender", "ready": s1 > 4.0, "hi": true})
+				items.append({"k": k_move, "lbl": "Romper ángulo", "ready": true, "hi": false})
+				items.append({"k": k_def, "lbl": "Defender", "ready": s1 > 4.0, "hi": true})
 				items.append({"k": k_throw, "lbl": "Escapar", "ready": s1 >= GroundJudge.SUB_ESCAPE_COST, "hi": false})
 		elif p1.ground_role == "top":
 			var can_pin: bool = ground_judge.pin_enabled and ground_judge.pin_active
-			items.append({"k": "A/D", "lbl": "Empujar", "ready": true, "hi": false})
-			items.append({"k": "S", "lbl": "Sprawl", "ready": true, "hi": can_pin})
+			items.append({"k": k_move, "lbl": "Empujar", "ready": true, "hi": false})
+			items.append({"k": k_def, "lbl": "Sprawl", "ready": true, "hi": can_pin})
 			items.append({"k": k_throw, "lbl": "Paso pesado", "ready": s1 >= Judoka.GROUND_STEP_COST and p1.upa_cooldown <= 0.0, "hi": false})
 			if not ground_judge.pin_enabled:
 				var sub_rdy: bool = ground_judge.can_attempt_submission(1, p1, p2)
 				items.append({"k": k_spec, "lbl": "Sumisión", "ready": sub_rdy, "hi": sub_rdy})
 		else:
-			items.append({"k": "S", "lbl": "Framing", "ready": true, "hi": ground_judge.pin_active})
+			items.append({"k": k_def, "lbl": "Framing", "ready": true, "hi": ground_judge.pin_active})
 			items.append({"k": k_throw, "lbl": "Puente Upa", "ready": s1 >= Judoka.UPA_COST and p1.upa_cooldown <= 0.0, "hi": p1.top_pressure_on_me > 0.35})
 			items.append({"k": "W", "lbl": "Levantarse", "ready": s1 > 8.0, "hi": p1.top_pressure_on_me < 0.35})
 			if not ground_judge.pin_enabled and ground_judge.can_attempt_submission(1, p1, p2):
 				items.append({"k": k_spec, "lbl": "Sumisión", "ready": true, "hi": true})
 	elif p1 != null:
 		if p1.is_gripping:
-			items.append({"k": "A/D", "lbl": "Desequilibrar", "ready": true, "hi": false})
+			items.append({"k": k_move, "lbl": "Desequilibrar", "ready": true, "hi": false})
 			var throw_rdy: bool = p1.throw_cooldown <= 0.0 and p1.stamina >= Judoka.OSOTO_COST
 			items.append({"k": k_throw, "lbl": "Proyectar", "ready": throw_rdy, "hi": throw_rdy and absf(p2.kuzushi) >= 0.30})
-			items.append({"k": "S", "lbl": "Defender", "ready": true, "hi": p2.tsukuri_timer > 0.0})
+			items.append({"k": k_def, "lbl": "Defender", "ready": true, "hi": p2.tsukuri_timer > 0.0})
 		else:
 			items.append({"k": k_grab, "lbl": "Agarrar", "ready": true, "hi": false})
-			items.append({"k": "S", "lbl": "Defender", "ready": true, "hi": p2.shoot_timer > 0.0 or p2.tsukuri_timer > 0.0})
+			items.append({"k": k_def, "lbl": "Defender", "ready": true, "hi": p2.shoot_timer > 0.0 or p2.tsukuri_timer > 0.0})
 			if ruleset_mode != "judo":
 				items.append({"k": k_spec, "lbl": "Piernas", "ready": p1.throw_cooldown <= 0.0 and p1.stamina >= Judoka.SHOOT_COST, "hi": false})
 	return items
@@ -2962,7 +3484,9 @@ func _draw_dojo() -> void:
 	backdrop.draw_line(Vector2(BG_X0, 44.0), Vector2(BG_X0 + BG_W, 44.0), Color("2e2016"), 3.0)
 
 	var mote_col: Color = Color("F7E9C4", 0.34) if ruleset_mode == "judo" else (Color("D9C79E", 0.28) if ruleset_mode != "wrestling" else Color("BFD5FF", 0.24))
-	for m: Dictionary in _ambient_motes:
+	var mote_limit: int = int(round(float(_ambient_motes.size()) * settings.get_particle_mult()))
+	for mi in range(mini(mote_limit, _ambient_motes.size())):
+		var m: Dictionary = _ambient_motes[mi]
 		backdrop.draw_circle(Vector2(float(m["x"]), float(m["y"])), float(m["r"]), mote_col)
 
 	for mk: Dictionary in _mat_marks:
@@ -3160,6 +3684,60 @@ func _on_update_state_changed(st: String, msg: String, prog: float) -> void:
 		_:
 			btn_update.disabled = false
 			btn_update.text = "Buscar actualizaciones"
+
+
+func _step_capture_pilar4(real_dt: float) -> void:
+	if _capture_saving:
+		return
+	_capture_shot_timer += real_dt
+	if _capture_phase == 0 and _capture_shot_timer >= 0.40:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img0: Image = get_viewport().get_texture().get_image()
+		if img0 != null:
+			img0.save_png("%s/01_title_pilar4.png" % _capture_dir)
+		print("CAP_P4 01_title_pilar4.png")
+		open_options_screen("title")
+		set_options_tab("controls")
+		options_screen.modulate.a = 1.0
+		_capture_phase = 1
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+	elif _capture_phase == 1 and _capture_shot_timer >= 0.35:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img1: Image = get_viewport().get_texture().get_image()
+		if img1 != null:
+			img1.save_png("%s/02_options_pilar4.png" % _capture_dir)
+		print("CAP_P4 02_options_pilar4.png")
+		close_options_screen()
+		open_setup_screen()
+		setup_screen.modulate.a = 1.0
+		_capture_phase = 2
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+	elif _capture_phase == 2 and _capture_shot_timer >= 0.85:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img2: Image = get_viewport().get_texture().get_image()
+		if img2 != null:
+			img2.save_png("%s/03_setup_cosmetics.png" % _capture_dir)
+		print("CAP_P4 03_setup_cosmetics.png")
+		return_to_title()
+		set_achievements_open(true)
+		achievements_overlay.modulate.a = 1.0
+		_capture_phase = 3
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+	elif _capture_phase == 3 and _capture_shot_timer >= 0.35:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img3: Image = get_viewport().get_texture().get_image()
+		if img3 != null:
+			img3.save_png("%s/03_achievements_cosmetics.png" % _capture_dir)
+		print("CAP_P4 03_achievements_cosmetics.png")
+		_capture_pilar4 = false
+		request_quit()
 
 
 func _step_capture_release_check(real_dt: float) -> void:

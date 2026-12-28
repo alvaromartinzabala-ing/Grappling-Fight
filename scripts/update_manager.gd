@@ -109,7 +109,7 @@ static func select_release_manifest_url(releases_data: Variant) -> Dictionary:
 	return {}
 
 
-static func evaluate_manifest(manifest: Dictionary, current_build: int, base_build: int) -> Dictionary:
+static func evaluate_manifest(manifest: Dictionary, current_build: int, base_build: int, current_version_label: String = "") -> Dictionary:
 	var r_ver: String = str(manifest.get("version", "")).strip_edges()
 	var r_build: int = int(manifest.get("build", 0))
 	var min_base: int = int(manifest.get("min_base_build", 1))
@@ -119,7 +119,12 @@ static func evaluate_manifest(manifest: Dictionary, current_build: int, base_bui
 	if r_ver == "" or r_build <= 0:
 		return {"status": "error", "message": "Manifiesto inválido"}
 	if not is_newer_build(r_build, current_build):
-		return {"status": "up_to_date", "message": "Actualizado · v%s" % AppVersion.VERSION}
+		var eff_lbl: String = current_version_label.strip_edges()
+		if eff_lbl == "":
+			eff_lbl = AppVersion.get_display_version()
+		elif not eff_lbl.begins_with("v"):
+			eff_lbl = "v" + eff_lbl
+		return {"status": "up_to_date", "message": "Actualizado · %s" % eff_lbl}
 	if not is_allowed_download_url(rel_url):
 		return {"status": "error", "message": "URL de release no válida"}
 	if not is_base_compatible(min_base, base_build):
@@ -287,7 +292,7 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 		var manifest: Dictionary = (m_parsed as Dictionary).duplicate()
 		if str(manifest.get("release_url", "")) == "":
 			manifest["release_url"] = _pending_release_url
-		var ev: Dictionary = evaluate_manifest(manifest, get_effective_build(), AppVersion.BUILD_NUMBER)
+		var ev: Dictionary = evaluate_manifest(manifest, get_effective_build(), AppVersion.BUILD_NUMBER, get_effective_version_label())
 		var st: String = str(ev["status"])
 		if st == "update_available":
 			remote_version = str(ev["version"])

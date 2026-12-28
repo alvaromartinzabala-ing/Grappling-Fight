@@ -1,9 +1,10 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/match_controller.gd" id="1_match"]
 [ext_resource type="Script" path="res://scripts/sound_fx.gd" id="2_sfx"]
 [ext_resource type="Theme" path="res://resources/dojo_theme.tres" id="3_theme"]
 [ext_resource type="FontFile" path="res://assets/fonts/DejaVuSansCondensed-Bold.ttf" id="4_bold"]
+[ext_resource type="Script" path="res://scripts/dojo_music.gd" id="5_music"]
 
 [sub_resource type="PhysicsMaterial" id="PM_tatami"]
 friction = 0.95
@@ -118,6 +119,13 @@ zoom = Vector2(1.06, 1.06)
 [node name="SoundFx" type="Node" parent="."]
 process_mode = 3
 script = ExtResource("2_sfx")
+
+[node name="DojoMusic" type="Node" parent="."]
+process_mode = 3
+script = ExtResource("5_music")
+
+[node name="WorldBrightness" type="CanvasModulate" parent="."]
+color = Color(1, 1, 1, 1)
 
 [node name="HUD" type="CanvasLayer" parent="."]
 process_mode = 3
@@ -464,26 +472,26 @@ mouse_filter = 2
 [node name="LeftRail" type="PanelContainer" parent="HUD/TitleScreen"]
 layout_mode = 1
 anchors_preset = 9
-anchor_right = 0.41
+anchor_right = 0.40
 anchor_bottom = 1.0
 grow_vertical = 2
 theme_override_styles/panel = SubResource("SB_title_rail")
 
 [node name="VBox" type="VBoxContainer" parent="HUD/TitleScreen/LeftRail"]
 layout_mode = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 10
 
 [node name="SpacerTop" type="Control" parent="HUD/TitleScreen/LeftRail/VBox"]
 layout_mode = 2
 size_flags_vertical = 3
-size_flags_stretch_ratio = 0.6
+size_flags_stretch_ratio = 0.35
 
 [node name="TitleLabel" type="Label" parent="HUD/TitleScreen/LeftRail/VBox"]
 layout_mode = 2
 text = "GRAPPLING
 FIGHT"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 54
+theme_override_font_sizes/font_size = 50
 theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)
 theme_override_colors/font_outline_color = Color(0.07, 0.055, 0.043, 1)
 theme_override_constants/outline_size = 6
@@ -493,7 +501,7 @@ theme_override_constants/line_spacing = -4
 layout_mode = 2
 text = "COMBATE TÁCTICO 2D"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 17
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
 
 [node name="BetaRow" type="HBoxContainer" parent="HUD/TitleScreen/LeftRail/VBox"]
@@ -524,37 +532,43 @@ layout_mode = 2
 
 [node name="Buttons" type="VBoxContainer" parent="HUD/TitleScreen/LeftRail/VBox"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 8
 
 [node name="PlayBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 52)
+custom_minimum_size = Vector2(0, 48)
 text = "JUGAR"
 theme_override_font_sizes/font_size = 20
 
 [node name="PracticeBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 42)
 text = "PRÁCTICA"
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 17
+
+[node name="TitleAchBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+text = "LOGROS"
+theme_override_font_sizes/font_size = 17
 
 [node name="TitleGuideBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 42)
 text = "GUÍA"
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 17
 
 [node name="TitleOptionsBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 42)
 text = "OPCIONES"
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 17
 
 [node name="QuitBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/Buttons"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 42)
 text = "SALIR"
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 17
 
 [node name="SpacerBottom" type="Control" parent="HUD/TitleScreen/LeftRail/VBox"]
 layout_mode = 2
@@ -575,9 +589,27 @@ theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 0.9)
 
 [node name="UpdateBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/FooterRow"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 34)
+custom_minimum_size = Vector2(0, 32)
 text = "Buscar actualizaciones"
-theme_override_font_sizes/font_size = 14
+theme_override_font_sizes/font_size = 13
+
+[node name="CommunityRow" type="HBoxContainer" parent="HUD/TitleScreen/LeftRail/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="GithubBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/CommunityRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 30)
+text = "GitHub"
+theme_override_font_sizes/font_size = 13
+
+[node name="ReportIssueBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/CommunityRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 30)
+text = "Reportar problema"
+theme_override_font_sizes/font_size = 13
 
 [node name="UpdateStatusLabel" type="Label" parent="HUD/TitleScreen/LeftRail/VBox"]
 visible = false
@@ -586,6 +618,38 @@ autowrap_mode = 3
 text = ""
 theme_override_font_sizes/font_size = 13
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 0.95)
+
+[node name="RecordsCard" type="PanelContainer" parent="HUD/TitleScreen"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -336.0
+offset_top = 24.0
+offset_right = -24.0
+offset_bottom = 176.0
+grow_horizontal = 0
+theme_override_styles/panel = SubResource("SB_hud_panel")
+
+[node name="VBox" type="VBoxContainer" parent="HUD/TitleScreen/RecordsCard"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="RecordsTitle" type="Label" parent="HUD/TitleScreen/RecordsCard/VBox"]
+layout_mode = 2
+text = "RÉCORDS LOCALES"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="RecordsStatsLabel" type="Label" parent="HUD/TitleScreen/RecordsCard/VBox"]
+layout_mode = 2
+text = "Victorias: 0  ·  Racha máx.: 0
+Ippon: 0  ·  Sum.: 0  ·  Pin: 0
+IA máx.: —  ·  Logros: 0/8"
+theme_override_font_sizes/font_size = 15
+theme_override_constants/line_spacing = 4
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.94)
 
 [node name="SetupScreen" type="Control" parent="HUD"]
 visible = false
@@ -608,53 +672,53 @@ theme_override_styles/panel = SubResource("SB_setup_panel")
 
 [node name="VBox" type="VBoxContainer" parent="HUD/SetupScreen/Panel"]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 8
 
 [node name="HeaderLabel" type="Label" parent="HUD/SetupScreen/Panel/VBox"]
 layout_mode = 2
 text = "PREPARAR COMBATE"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 28
 theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)
 
 [node name="ModeHeading" type="Label" parent="HUD/SetupScreen/Panel/VBox"]
 layout_mode = 2
 text = "MODO OFICIAL"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 17
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
 
 [node name="ModeGrid" type="GridContainer" parent="HUD/SetupScreen/Panel/VBox"]
 layout_mode = 2
 columns = 2
 theme_override_constants/h_separation = 10
-theme_override_constants/v_separation = 10
+theme_override_constants/v_separation = 8
 
 [node name="RuleJudo" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeGrid"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(280, 88)
+custom_minimum_size = Vector2(280, 74)
 clip_contents = true
 text = ""
 
 [node name="RuleSubOnly" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeGrid"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(280, 88)
+custom_minimum_size = Vector2(280, 74)
 clip_contents = true
 text = ""
 
 [node name="RuleGrappling" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeGrid"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(280, 88)
+custom_minimum_size = Vector2(280, 74)
 clip_contents = true
 text = ""
 
 [node name="RuleWrestling" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeGrid"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(280, 88)
+custom_minimum_size = Vector2(280, 74)
 clip_contents = true
 text = ""
 
@@ -662,7 +726,7 @@ text = ""
 layout_mode = 2
 text = "INDUMENTARIA"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 17
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
 
 [node name="AttireRow" type="HBoxContainer" parent="HUD/SetupScreen/Panel/VBox"]
@@ -672,20 +736,59 @@ theme_override_constants/separation = 10
 [node name="AttireGi" type="Button" parent="HUD/SetupScreen/Panel/VBox/AttireRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 40)
 text = "GI (KIMONO)"
 
 [node name="AttireNoGi" type="Button" parent="HUD/SetupScreen/Panel/VBox/AttireRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 40)
 text = "NO-GI"
+
+[node name="CosmeticHeading" type="Label" parent="HUD/SetupScreen/Panel/VBox"]
+layout_mode = 2
+text = "ESTILO P1"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="CosmeticRow" type="HBoxContainer" parent="HUD/SetupScreen/Panel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CosIvory" type="Button" parent="HUD/SetupScreen/Panel/VBox/CosmeticRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 38)
+text = "MARFIL"
+theme_override_font_sizes/font_size = 15
+
+[node name="CosCharcoal" type="Button" parent="HUD/SetupScreen/Panel/VBox/CosmeticRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 38)
+text = "CARBÓN"
+theme_override_font_sizes/font_size = 15
+
+[node name="CosCrimson" type="Button" parent="HUD/SetupScreen/Panel/VBox/CosmeticRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 38)
+text = "CARMESÍ"
+theme_override_font_sizes/font_size = 15
+
+[node name="CosGold" type="Button" parent="HUD/SetupScreen/Panel/VBox/CosmeticRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 38)
+text = "DORADO"
+theme_override_font_sizes/font_size = 15
 
 [node name="RivalHeading" type="Label" parent="HUD/SetupScreen/Panel/VBox"]
 layout_mode = 2
 text = "RIVAL"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 17
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
 
 [node name="ModeRow" type="HBoxContainer" parent="HUD/SetupScreen/Panel/VBox"]
@@ -695,24 +798,24 @@ theme_override_constants/separation = 10
 [node name="ModeVSAI" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 40)
 text = "VS IA"
 
 [node name="Mode2P" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 40)
 text = "2P LOCAL"
 
 [node name="DiffSection" type="VBoxContainer" parent="HUD/SetupScreen/Panel/VBox"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 6
 
 [node name="DiffHeading" type="Label" parent="HUD/SetupScreen/Panel/VBox/DiffSection"]
 layout_mode = 2
 text = "NIVEL DE IA"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 17
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
 
 [node name="DiffRow" type="HBoxContainer" parent="HUD/SetupScreen/Panel/VBox/DiffSection"]
@@ -722,30 +825,30 @@ theme_override_constants/separation = 8
 [node name="Diff0" type="Button" parent="HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 42)
 text = "BLANCO"
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 15
 
 [node name="Diff1" type="Button" parent="HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 42)
 text = "AZUL"
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 15
 
 [node name="Diff2" type="Button" parent="HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 42)
 text = "VIOLETA"
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 15
 
 [node name="Diff3" type="Button" parent="HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 42)
 text = "NEGRO"
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 15
 
 [node name="Spacer" type="Control" parent="HUD/SetupScreen/Panel/VBox"]
 layout_mode = 2
@@ -901,120 +1004,347 @@ grow_vertical = 2
 
 [node name="Card" type="PanelContainer" parent="HUD/OptionsScreen/Center"]
 layout_mode = 2
-custom_minimum_size = Vector2(580, 0)
+custom_minimum_size = Vector2(760, 520)
 
 [node name="VBox" type="VBoxContainer" parent="HUD/OptionsScreen/Center/Card"]
 layout_mode = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 12
 
 [node name="OptTitle" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox"]
 layout_mode = 2
 horizontal_alignment = 1
 text = "OPCIONES"
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 28
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
 
-[node name="MasterRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox"]
+[node name="TabRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TabVideoBtn" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/TabRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 40)
+text = "VIDEO"
+theme_override_font_sizes/font_size = 16
+
+[node name="TabAudioBtn" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/TabRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 40)
+text = "AUDIO"
+theme_override_font_sizes/font_size = 16
+
+[node name="TabControlsBtn" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/TabRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 40)
+text = "CONTROLES"
+theme_override_font_sizes/font_size = 16
+
+[node name="DividerTop" type="HSeparator" parent="HUD/OptionsScreen/Center/Card/VBox"]
+layout_mode = 2
+
+[node name="VideoPane" type="VBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 10
+
+[node name="FullscreenToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane"]
+layout_mode = 2
+text = "Pantalla Completa (F11)"
+
+[node name="ResRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Lbl" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/ResRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(200, 0)
+text = "Resolución (Ventana)"
+
+[node name="Res1280" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/ResRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "1280×720"
+theme_override_font_sizes/font_size = 15
+
+[node name="Res1600" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/ResRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "1600×900"
+theme_override_font_sizes/font_size = 15
+
+[node name="Res1920" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/ResRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "1920×1080"
+theme_override_font_sizes/font_size = 15
+
+[node name="FpsRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Lbl" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/FpsRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(200, 0)
+text = "Límite de FPS"
+
+[node name="Fps30" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/FpsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "30"
+theme_override_font_sizes/font_size = 15
+
+[node name="Fps60" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/FpsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "60"
+theme_override_font_sizes/font_size = 15
+
+[node name="Fps120" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/FpsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "120"
+theme_override_font_sizes/font_size = 15
+
+[node name="Fps0" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/FpsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "Ilimitado"
+theme_override_font_sizes/font_size = 15
+
+[node name="BrightnessRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Lbl" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/BrightnessRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(200, 0)
+text = "Brillo de Escena"
+
+[node name="BrightnessSlider" type="HSlider" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/BrightnessRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+min_value = 75.0
+max_value = 130.0
+value = 100.0
+
+[node name="BrightnessVal" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/BrightnessRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(56, 0)
+horizontal_alignment = 2
+text = "100 %"
+
+[node name="ParticleRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Lbl" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(200, 0)
+text = "Partículas"
+
+[node name="Part0" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "Apagada"
+theme_override_font_sizes/font_size = 15
+
+[node name="Part1" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "Baja"
+theme_override_font_sizes/font_size = 15
+
+[node name="Part2" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "Media"
+theme_override_font_sizes/font_size = 15
+
+[node name="Part3" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "Alta"
+theme_override_font_sizes/font_size = 15
+
+[node name="TogglesRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ShowFpsToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/TogglesRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Contador FPS (F3)"
+
+[node name="SkipIntroToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane/TogglesRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Omitir intro Zstudio"
+
+[node name="DockToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane"]
+layout_mode = 2
+button_pressed = true
+text = "Dock Contextual de Acciones (F1)"
+
+[node name="AudioPane" type="VBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox"]
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 14
+
+[node name="MasterRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane"]
 layout_mode = 2
 theme_override_constants/separation = 14
 
-[node name="Lbl" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/MasterRow"]
+[node name="Lbl" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane/MasterRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(210, 0)
 text = "Volumen Maestro"
 
-[node name="MasterSlider" type="HSlider" parent="HUD/OptionsScreen/Center/Card/VBox/MasterRow"]
+[node name="MasterSlider" type="HSlider" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane/MasterRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
 max_value = 100.0
 value = 85.0
 
-[node name="MasterVal" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/MasterRow"]
+[node name="MasterVal" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane/MasterRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(56, 0)
 horizontal_alignment = 2
 text = "85 %"
 
-[node name="SfxRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox"]
+[node name="MusicRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane"]
 layout_mode = 2
 theme_override_constants/separation = 14
 
-[node name="Lbl" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/SfxRow"]
+[node name="Lbl" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane/MusicRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(210, 0)
+text = "Música de Dojo"
+
+[node name="MusicSlider" type="HSlider" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane/MusicRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+value = 55.0
+
+[node name="MusicVal" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane/MusicRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(56, 0)
+horizontal_alignment = 2
+text = "55 %"
+
+[node name="SfxRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Lbl" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane/SfxRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(210, 0)
 text = "Efectos (SFX)"
 
-[node name="SfxSlider" type="HSlider" parent="HUD/OptionsScreen/Center/Card/VBox/SfxRow"]
+[node name="SfxSlider" type="HSlider" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane/SfxRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
 max_value = 100.0
 value = 90.0
 
-[node name="SfxVal" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/SfxRow"]
+[node name="SfxVal" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane/SfxRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(56, 0)
 horizontal_alignment = 2
 text = "90 %"
 
-[node name="UiRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox"]
+[node name="UiRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane"]
 layout_mode = 2
 theme_override_constants/separation = 14
 
-[node name="Lbl" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/UiRow"]
+[node name="Lbl" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane/UiRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(210, 0)
 text = "Interfaz (UI)"
 
-[node name="UiSlider" type="HSlider" parent="HUD/OptionsScreen/Center/Card/VBox/UiRow"]
+[node name="UiSlider" type="HSlider" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane/UiRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
 max_value = 100.0
 value = 75.0
 
-[node name="UiVal" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/UiRow"]
+[node name="UiVal" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane/UiRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(56, 0)
 horizontal_alignment = 2
 text = "75 %"
 
-[node name="Divider" type="HSeparator" parent="HUD/OptionsScreen/Center/Card/VBox"]
+[node name="MuteToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane"]
 layout_mode = 2
+text = "Silenciar todo el audio (M)"
 
-[node name="FullscreenToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox"]
+[node name="AudioNote" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane"]
 layout_mode = 2
-text = "Pantalla Completa (F11)"
+text = "Los sonidos de interfaz usan un canal independiente de los impactos de combate."
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 0.92)
 
-[node name="DockToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox"]
+[node name="ControlsPane" type="VBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox"]
+visible = false
 layout_mode = 2
-button_pressed = true
-text = "Dock Contextual de Acciones (F1)"
+size_flags_vertical = 3
+theme_override_constants/separation = 8
 
-[node name="CtrlHeading" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox"]
-layout_mode = 2
-text = "CONTROLES P1"
-theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 18
-theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
-
-[node name="CtrlRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox"]
+[node name="CtrlRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox/ControlsPane"]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="CtrlMouseBtn" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/CtrlRow"]
+[node name="CtrlMouseBtn" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/ControlsPane/CtrlRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 38)
 text = "MOUSE + TECLADO"
 
-[node name="CtrlKbBtn" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/CtrlRow"]
+[node name="CtrlKbBtn" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/ControlsPane/CtrlRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 38)
 text = "SOLO TECLADO"
+
+[node name="BindGrid" type="GridContainer" parent="HUD/OptionsScreen/Center/Card/VBox/ControlsPane"]
+layout_mode = 2
+columns = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 6
+
+[node name="BindStatusLabel" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/ControlsPane"]
+layout_mode = 2
+text = "Haz clic en una tecla para reasignar. Reservadas: Esc, F3, F11."
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 0.92)
+
+[node name="ResetBindsBtn" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/ControlsPane"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 36)
+text = "RESTABLECER CONTROLES"
+theme_override_font_sizes/font_size = 15
 
 [node name="OptFooter" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox"]
 layout_mode = 2
@@ -1023,13 +1353,13 @@ theme_override_constants/separation = 12
 [node name="OptResetBtn" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/OptFooter"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(0, 46)
-text = "RESTABLECER"
+custom_minimum_size = Vector2(0, 44)
+text = "RESTABLECER TODO"
 
 [node name="OptBackBtn" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/OptFooter"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 44)
 text = "VOLVER"
 
 [node name="PauseOverlay" type="Control" parent="HUD"]
@@ -1651,3 +1981,122 @@ text = "IR A COMBATE"
 layout_mode = 2
 custom_minimum_size = Vector2(0, 44)
 text = "PRÁCTICA LIBRE"
+
+[node name="AchievementsOverlay" type="Control" parent="HUD"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("3_theme")
+
+[node name="Dim" type="ColorRect" parent="HUD/AchievementsOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.04, 0.03, 0.72)
+
+[node name="Center" type="CenterContainer" parent="HUD/AchievementsOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Card" type="PanelContainer" parent="HUD/AchievementsOverlay/Center"]
+layout_mode = 2
+custom_minimum_size = Vector2(780, 0)
+
+[node name="VBox" type="VBoxContainer" parent="HUD/AchievementsOverlay/Center/Card"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="AchTitle" type="Label" parent="HUD/AchievementsOverlay/Center/Card/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "LOGROS DEL DOJO"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 28
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="AchSummaryLabel" type="Label" parent="HUD/AchievementsOverlay/Center/Card/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "0 / 8 desbloqueados"
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.92)
+
+[node name="AchGrid" type="GridContainer" parent="HUD/AchievementsOverlay/Center/Card/VBox"]
+layout_mode = 2
+columns = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 10
+
+[node name="AchCloseBtn" type="Button" parent="HUD/AchievementsOverlay/Center/Card/VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 44)
+text = "VOLVER"
+
+[node name="AchievementToast" type="PanelContainer" parent="HUD"]
+visible = false
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -356.0
+offset_top = 124.0
+offset_right = -24.0
+offset_bottom = 192.0
+grow_horizontal = 0
+mouse_filter = 2
+theme = ExtResource("3_theme")
+theme_override_styles/panel = SubResource("SB_hud_panel")
+
+[node name="VBox" type="VBoxContainer" parent="HUD/AchievementToast"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="ToastTag" type="Label" parent="HUD/AchievementToast/VBox"]
+layout_mode = 2
+mouse_filter = 2
+text = "LOGRO DESBLOQUEADO"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="ToastTitle" type="Label" parent="HUD/AchievementToast/VBox"]
+layout_mode = 2
+mouse_filter = 2
+text = ""
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)
+
+[node name="FpsOverlay" type="PanelContainer" parent="HUD"]
+visible = false
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -104.0
+offset_top = 10.0
+offset_right = -10.0
+offset_bottom = 38.0
+grow_horizontal = 0
+mouse_filter = 2
+theme = ExtResource("3_theme")
+theme_override_styles/panel = SubResource("SB_hud_panel")
+
+[node name="FpsLabel" type="Label" parent="HUD/FpsOverlay"]
+layout_mode = 2
+horizontal_alignment = 1
+mouse_filter = 2
+text = "60 FPS"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 0.95)
