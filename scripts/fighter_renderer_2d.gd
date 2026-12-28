@@ -426,13 +426,13 @@ func _get_world_leg_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 				return opp.get_anatomical_anchor("hip" if is_lead else "thigh_back")
 			"arm_triangle":
 				var th_at: Vector2 = body.to_global(Vector2(0.0, -32.0))
-				return Vector2(th_at.x - f * (30.0 if is_lead else 14.0), -5.5)
+				return Vector2(th_at.x - f * (46.0 if is_lead else 30.0), -5.5)
 			"ankle_lock":
 				return opp.get_anatomical_anchor("hip" if is_lead else "thigh_back")
 	if opp != null and j.sub_locked_as_defender and (j.active_sub_id == "armbar" or j.active_sub_id == "arm_triangle"):
-		# Keep defender legs flexed low toward mat (never pointing straight up at ceiling)
+		# The non-trapped leg stays folded low, clearly separated from the top-side attacker.
 		var d_hip: Vector2 = j.torso.global_position
-		return Vector2(d_hip.x + float(-j.facing) * (44.0 if is_lead else 30.0), -6.5)
+		return Vector2(d_hip.x + float(-j.facing) * (48.0 if is_lead else 32.0), -5.5)
 	if opp != null and j.sub_locked_as_defender and j.active_sub_id == "ankle_lock":
 		if is_lead:
 			return opp.get_anatomical_anchor("chest")
@@ -490,7 +490,9 @@ func _get_world_arm_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 		if j.active_sub_id == "armbar" and is_lead:
 			return opp.get_anatomical_anchor("hip")
 		elif j.active_sub_id == "arm_triangle":
-			return j.get_anatomical_anchor("neck" if is_lead else "shoulder_front")
+			if is_lead:
+				return j.head.global_position + Vector2(float(-j.facing) * 30.0, -34.0)
+			return j.get_anatomical_anchor("shoulder_front")
 		return opp.get_anatomical_anchor("chest" if is_lead else "collar")
 	if opp != null and j.active_technique == "double_leg" and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("knee_front" if is_lead else "knee_back")
@@ -530,6 +532,9 @@ func draw_leg(j: Judoka, body: RigidBody2D, vis: Node2D) -> void:
 	var col_shade: Color = j._gi_shade if is_lead else j._gi_shade.darkened(0.18)
 	var skin_col: Color = j._skin_color if is_lead else j._skin_shade
 	var skin_dark: Color = j._skin_shade if is_lead else j._skin_shade.darkened(0.18)
+	if j.sub_locked_as_defender and j.active_sub_id == "ankle_lock" and not is_lead:
+		skin_col = j._skin_shade.darkened(0.12)
+		skin_dark = j._skin_shade.darkened(0.38)
 	var rim: Color = _rim_color(j) if is_lead else Color(0.0, 0.0, 0.0, 0.0)
 	var hip := Vector2(0.0, -32.0)
 

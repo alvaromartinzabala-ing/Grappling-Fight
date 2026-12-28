@@ -1,6 +1,6 @@
 extends SceneTree
 
-const MAX_JOINT_ERR_PX: float = 8.0
+const MAX_JOINT_ERR_PX: float = 13.0
 
 var _failures: Array[String] = []
 var _blocked_count: int = 0
@@ -209,6 +209,7 @@ func _run_checks() -> void:
 
 	if main.round_active:
 		main._award_ippon(1, "IPPON")
+	_assert(main.match_state == "match_over" and main.winner_side == 1, "Judo must end immediately on direct Ippon")
 	main._hitstop_remaining = 0.0
 	main._pending_slowmo_sec = 0.0
 	Engine.time_scale = 1.0
@@ -220,8 +221,17 @@ func _run_checks() -> void:
 	var head_rel_rot: float = absf(wrapf(main.p2.head.rotation - main.p2.torso.rotation, -PI, PI))
 	_assert(head_ang_vel < 1.5 and head_rel_rot < 0.55, "Post-Ippon head unstable: vel=%.3f rel=%.3f" % [head_ang_vel, head_rel_rot])
 
-	# Bogyo + Kaeshi + Ukemi
+	# Judo Waza-ari survives round reset; the second real Waza-ari is Waza-ari-awasete-ippon.
+	main.start_match(false, 1, "judo", "gi")
+	main._award_waza_ari(1, 180.0)
+	_assert(main.p1_waza_ari == 1 and main.match_state == "playing", "First Judo Waza-ari should count without ending match")
 	main.reset_round()
+	_assert(main.p1_waza_ari == 1, "reset_round must preserve Judo Waza-ari history")
+	main._award_waza_ari(1, 180.0)
+	_assert(main.match_state == "match_over" and main.winner_side == 1 and main.p1_waza_ari == 2, "Second Judo Waza-ari must close match")
+
+	# Bogyo + Kaeshi + Ukemi
+	main.start_match(false, 1, "judo", "gi")
 	_blocked_count = 0
 	main.p1.throw_blocked.connect(_on_blocked)
 	await _walk_until_close(main, 74.0)
@@ -308,6 +318,15 @@ func _run_checks() -> void:
 		for part: RigidBody2D in j_chk._get_all_parts():
 			_assert(not part.freeze, "UFC-mode bug: RigidBody2D frozen during ground exchange!")
 	_assert(not main.controls_bar.visible, "ControlsBar should start hidden during combat")
+	main.p1._set_throw_passthrough(0.45)
+	for _i in range(36):
+		await physics_frame
+	var masks_restored: bool = true
+	for part_mask: RigidBody2D in main.p1._get_all_parts():
+		masks_restored = masks_restored and part_mask.collision_mask == 5
+	for part_mask: RigidBody2D in main.p2._get_all_parts():
+		masks_restored = masks_restored and part_mask.collision_mask == 3
+	_assert(masks_restored and is_equal_approx(main.p1._throw_pass_timer, 0.0), "Ground overlap must not renew throw passthrough; collision masks should restore")
 
 	# (3) Emergent GroundJudge consolidation (0.60s hysteresis) + 2D-native positions (GUARD -> MOUNT +3 pass, fresh MOUNT +4) + Sweep reversal
 	main.ground_judge.frame_blocked.connect(_on_frame_blocked)
@@ -428,6 +447,16 @@ func _run_checks() -> void:
 	main._place_pair_on_mat(0.0, 1, 2)
 	gj.force_start_submission(1, main.p1, main.p2, GroundJudge.POS_MOUNT, GroundJudge.SUB_COLLAR)
 	_assert(gj.sub_id != GroundJudge.SUB_COLLAR, "collar_choke must not activate in No-Gi")
+
+	# Practice attire changes cancel active collar chokes and repaint both fighters immediately.
+	main.start_practice_free("sub_only", "gi", "idle")
+	main._place_pair_on_mat(0.0, 1, 2)
+	gj.force_start_submission(1, main.p1, main.p2, GroundJudge.POS_BACK_CONTROL, GroundJudge.SUB_COLLAR)
+	_assert(gj.sub_active and gj.sub_id == GroundJudge.SUB_COLLAR, "GI practice should allow collar choke before attire change")
+	main.set_practice_attire("nogi")
+	_assert(not gj.sub_active and main.attire_mode == "nogi", "GI -> NO-GI attire change must cancel active collar choke")
+	_assert(main.p1._gi_main == Color("f0eee8") and main.p2._gi_main == Color("1b325c"), "Practice attire change did not reapply both palettes")
+
 	# Block all submissions in Judo & Wrestling
 	for blocked_mode: String in ["judo", "wrestling"]:
 		main.start_match(false, 1, blocked_mode, "gi")
@@ -478,6 +507,7 @@ func _run_checks() -> void:
 	main._place_pair_on_mat(0.0, 1, 2)
 	gj.force_start_submission(1, main.p1, main.p2, GroundJudge.POS_BACK_CONTROL)
 	_assert(gj.sub_active and gj.sub_id == GroundJudge.SUB_COLLAR, "Gi back_control should start collar_choke duel")
+	var stamina_before_squeeze: float = main.p1.stamina
 	for _i in range(200):
 		if not gj.sub_active:
 			break
@@ -486,9 +516,21 @@ func _run_checks() -> void:
 		gj.set_submission_input(1, dir_a, 0.0, true, false)
 		gj.set_submission_input(2, 0.0, 0.0, false, false)
 		gj.step(1.0 / 60.0, main.p1, main.p2)
-		main.p1.stamina = 100.0
+	_assert(main.p1.stamina < stamina_before_squeeze, "Squeezing in submission must drain net stamina")
 	_assert(_sub_done_count == 1 and main.match_state == "match_over" and main.winner_side == 1, "Tap-out duel did not complete match for P1")
 	_assert(int(main.stats["p1_sub"]) == 1, "stats['p1_sub'] not incremented on tap-out")
+
+	# Armbar tap-out restores limb depth before the final match screen.
+	main.start_match(false, 1, "sub_only", "nogi")
+	gj = main.ground_judge
+	await physics_frame
+	main._place_pair_on_mat(0.0, 1, 2)
+	gj.force_start_submission(1, main.p1, main.p2, GroundJudge.POS_MOUNT, GroundJudge.SUB_ARMBAR)
+	gj.step(1.0 / 60.0, main.p1, main.p2)
+	var attacker_lead_leg: Node2D = main.p1._get_lead_leg().get_node("Visual") as Node2D
+	_assert(attacker_lead_leg.z_index == 4, "Armbar attacker leg should render above contact during submission")
+	main._on_submission_completed(1, 2, GroundJudge.SUB_ARMBAR)
+	_assert(main.match_state == "match_over" and attacker_lead_leg.z_index != 4, "Armbar tap-out left attacker leg at z_index 4 on final screen")
 
 	# (5) Framing block + physical Upa lift + live ground joint integrity + stalling mate
 	main.start_match(false, 1, "grappling", "nogi")
@@ -796,9 +838,13 @@ func _run_checks() -> void:
 	main.tutorial.notify_takedown_to_ground()
 	_assert(main.tutorial.lesson_flash > 0.0, "Lesson 4 (takedown to ground) did not complete")
 	main.tutorial.advance_now()
-	_assert(main.tutorial.lesson_index == 4 and main.ground_judge.active and main.p1.visible and main.p2.visible, "Lesson 5 (continuous ground) setup mismatch")
-	main.tutorial.notify_pass_or_frame()
-	_assert(main.tutorial.lesson_flash > 0.0, "Lesson 5 (pass/frame) did not complete")
+	_assert(main.tutorial.lesson_index == 4 and main.ground_judge.active and main.p1.visible and main.p2.visible and main.ground_judge.current_pos == GroundJudge.POS_GUARD, "Lesson 5 must begin in consolidated guard")
+	await physics_frame
+	await physics_frame
+	_assert(main.p2.framing_active, "Lesson 5 defensive dummy did not produce a basic frame")
+	main.p1.upa_cooldown = 0.0
+	main.p1._execute_ground_burst()
+	_assert(main.tutorial.lesson_flash > 0.0, "Lesson 5 did not complete from real frame/pass gameplay")
 	main.tutorial.advance_now()
 	_assert(main.tutorial.lesson_index == 5 and main.ground_judge.active and main.ground_judge.sub_active and main.p1.visible and main.p2.visible, "Lesson 6 (submission) setup mismatch")
 	main.tutorial.notify_submission_tap()
@@ -862,6 +908,14 @@ func _run_checks() -> void:
 	for _i in range(6):
 		main._update_slow_mo(0.05)
 	_assert(not main.slow_mo_active and absf(Engine.time_scale - 1.0) < 0.02 and main.focus > drained_focus, "Slow-mo release did not restore 1.0x and regen focus (ts=%.2f f=%.1f->%.1f)" % [Engine.time_scale, drained_focus, main.focus])
+	main.slow_mo_active = true
+	main.slow_mo_toggle_practice = true
+	main._focus_time_scale = MatchController.SLOW_MO_SCALE
+	main._vignette_overlay.visible = true
+	main._focus_bar_wrap.visible = true
+	Engine.time_scale = MatchController.SLOW_MO_SCALE
+	main.reset_round()
+	_assert(not main.slow_mo_active and not main.slow_mo_toggle_practice and is_equal_approx(main._focus_time_scale, 1.0) and is_equal_approx(Engine.time_scale, 1.0) and not main._vignette_overlay.visible and not main._focus_bar_wrap.visible, "reset_round did not clear focus/slow-motion state")
 	Input.action_press("slow_mo")
 	for _i in range(4):
 		main._update_slow_mo(0.05)

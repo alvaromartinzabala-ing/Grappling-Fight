@@ -78,10 +78,10 @@ static func make_card_style(selected: bool) -> StyleBoxFlat:
 
 
 static func make_belt_style(belt_col: Color, selected: bool) -> StyleBoxFlat:
-	var border: Color = GOLD_BRIGHT if selected else belt_col
 	var bg: Color = Color(0.24, 0.18, 0.11, 0.96) if selected else BG_ELEV
-	var sb: StyleBoxFlat = _make_box(bg, border, 2 if selected else 1, 6, 5, 10.0, 10.0)
-	sb.border_color = border
+	# Keep the belt-colored bottom band independent of the gold focus outline.
+	var sb: StyleBoxFlat = _make_box(bg, belt_col, 2 if selected else 1, 6, 5, 10.0, 10.0)
+	sb.border_color = belt_col
 	sb.border_width_bottom = 6
 	return sb
 

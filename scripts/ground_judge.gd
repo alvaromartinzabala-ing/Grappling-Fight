@@ -200,6 +200,29 @@ func is_ground_active() -> bool:
 	return active
 
 
+func is_attacker_squeezing(pid: int) -> bool:
+	if not sub_active or pid != sub_attacker_id or not _sub_inputs.has(pid):
+		return false
+	return bool((_sub_inputs[pid] as Dictionary).get("squeeze", false))
+
+
+func cancel_submission(p1: Judoka, p2: Judoka) -> void:
+	if not sub_active:
+		return
+	for j: Judoka in [p1, p2]:
+		if j == null:
+			continue
+		j.sub_locked_as_attacker = false
+		j.sub_locked_as_defender = false
+		j.active_sub_id = ""
+		j.sub_progress_vis = 0.0
+		j._update_limb_z_indices()
+	sub_active = false
+	sub_id = ""
+	sub_progress = 0.0
+	_clear_sub_inputs()
+
+
 func has_scored_takedown() -> bool:
 	return _takedown_scored_this_exchange
 
@@ -600,9 +623,9 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		def_j.back_leg.apply_central_force(Vector2(0.0, 2600.0))
 		var top_x_at: float = def_j.torso.global_position.x - att_f_at * 4.0
 		var att_fx_at: float = clampf((top_x_at - att_j.torso.global_position.x) * 260.0 - att_j.torso.linear_velocity.x * 90.0, -6800.0, 6800.0)
-		var att_fy_at: float = clampf((-52.0 - att_j.torso.global_position.y) * 320.0 - att_j.torso.linear_velocity.y * 85.0, -1200.0, 9600.0)
+		var att_fy_at: float = clampf((-18.0 - att_j.torso.global_position.y) * 320.0 - att_j.torso.linear_velocity.y * 85.0, -1200.0, 9600.0)
 		att_j.torso.apply_central_force(Vector2(att_fx_at, att_fy_at))
-		var att_lean_at: float = att_f_at * 0.92
+		var att_lean_at: float = att_f_at * 1.65
 		var a_err_at: float = wrapf(att_lean_at - att_j.torso.rotation, -PI, PI)
 		att_j.torso.apply_torque(clampf(a_err_at * 160000.0 - att_j.torso.angular_velocity * 32000.0, -240000.0, 240000.0))
 	elif sub_id == SUB_ANKLE_LOCK:
@@ -613,11 +636,11 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		def_j.torso.apply_torque(clampf(d_err_ak * 220000.0 - def_j.torso.angular_velocity * 44000.0, -280000.0, 280000.0))
 		var def_fy_ak: float = clampf((-22.0 - def_j.torso.global_position.y) * 260.0 - def_j.torso.linear_velocity.y * 85.0, -1200.0, 8800.0)
 		def_j.torso.apply_central_force(Vector2(0.0, def_fy_ak))
-		var seat_x_ak: float = def_j.torso.global_position.x - att_f_ak * 78.0
+		var seat_x_ak: float = def_j.torso.global_position.x - att_f_ak * 80.0
 		var att_fx_ak: float = clampf((seat_x_ak - att_j.torso.global_position.x) * 185.0, -4000.0, 4000.0)
-		var att_fy_ak: float = clampf((-26.0 - att_j.torso.global_position.y) * 340.0 - att_j.torso.linear_velocity.y * 85.0, -800.0, 12500.0)
+		var att_fy_ak: float = clampf((-34.0 - att_j.torso.global_position.y) * 340.0 - att_j.torso.linear_velocity.y * 85.0, -800.0, 12500.0)
 		att_j.torso.apply_central_force(Vector2(att_fx_ak, att_fy_ak))
-		var att_lean_ak: float = -att_f_ak * 0.56
+		var att_lean_ak: float = -att_f_ak * 0.72
 		var a_err_ak: float = wrapf(att_lean_ak - att_j.torso.rotation, -PI, PI)
 		att_j.torso.apply_torque(clampf(a_err_ak * 160000.0 - att_j.torso.angular_velocity * 32000.0, -240000.0, 240000.0))
 		var leg_straight_def: float = -def_f_ak * 1.48
@@ -639,6 +662,7 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 	var align: float = clampf(1.0 - absf(sub_attacker_cursor - sub_sweet_pos) / 0.55, 0.0, 1.0)
 	var angle_break: float = clampf(absf(sub_defender_cursor - sub_sweet_pos) / 1.15, 0.0, 1.0)
 
+	att_j.sub_squeeze_active = att_squeeze
 	if att_squeeze and att_j.stamina > 2.0:
 		var drain_mult: float = 0.85 if is_collar else 1.0
 		att_j.stamina = maxf(0.0, att_j.stamina - SUB_SQUEEZE_DRAIN * drain_mult * delta)
@@ -696,6 +720,10 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 			j.top_pressure_on_me = 0.0
 			j.sub_locked_as_attacker = false
 			j.sub_locked_as_defender = false
+			j.sub_squeeze_active = false
+			j.active_sub_id = ""
+			j.sub_progress_vis = 0.0
+			j._update_limb_z_indices()
 			continue
 		if top_id == j.judoka_id:
 			j.ground_role = "top"
@@ -717,6 +745,7 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 		else:
 			j.sub_locked_as_attacker = false
 			j.sub_locked_as_defender = false
+			j.sub_squeeze_active = false
 			j.active_sub_id = ""
 			j.sub_progress_vis = 0.0
 		j._update_limb_z_indices()

@@ -1091,12 +1091,16 @@ func set_practice_dummy(mode: String) -> void:
 
 func set_practice_attire(attire: String) -> void:
 	attire_mode = "nogi" if attire == "nogi" else "gi"
-	ground_judge.configure(ruleset_mode, attire_mode)
 	if p1 != null and p2 != null:
+		ground_judge.cancel_submission(p1, p2)
+		_clear_all_grips()
 		p1.attire_mode = attire_mode
 		p2.attire_mode = attire_mode
 		p1.wrestling_singlet = ruleset_mode == "wrestling" and attire_mode == "nogi"
 		p2.wrestling_singlet = ruleset_mode == "wrestling" and attire_mode == "nogi"
+		p1._setup_palette()
+		p2._setup_palette()
+	ground_judge.configure(ruleset_mode, attire_mode)
 	_refresh_practice_buttons()
 
 
@@ -1123,9 +1127,16 @@ func _apply_tutorial_lesson_scene(idx: int) -> void:
 		start_match(true, 0, "grappling", "nogi", true)
 	elif idx == 4:
 		start_match(true, 0, "grappling", "nogi", true)
-		_place_pair_on_mat(0.0, 1, 2)
+		p2.place_in_pose(Vector2(42.0, -22.0), PI * 0.5)
+		p1.place_in_pose(Vector2(-48.0, -48.0), 0.72)
+		p1.in_ground_exchange = true
+		p2.in_ground_exchange = true
+		p1.ground_role = "top"
+		p2.ground_role = "bottom"
 		ground_judge.mark_takedown_scored(1)
-		ground_judge.step(0.016, p1, p2)
+		for _i in range(40):
+			ground_judge.step(1.0 / 60.0, p1, p2)
+		ai.practice_mode = "defensive"
 	elif idx == 5:
 		start_match(true, 0, "sub_only", "nogi", true)
 		_place_pair_on_mat(0.0, 1, 2)
@@ -1134,7 +1145,8 @@ func _apply_tutorial_lesson_scene(idx: int) -> void:
 		p2.stamina = 100.0
 	else:
 		start_match(true, 0, "judo", "gi", true)
-	ai.practice_mode = "idle"
+	if idx != 4:
+		ai.practice_mode = "idle"
 	top_bar.visible = false
 	tutorial_banner.visible = true
 	_refresh_tutorial_banner()
@@ -1606,8 +1618,10 @@ func _process(_delta: float) -> void:
 			tutorial.set_mouse_enabled(p1_mouse_enabled)
 			tutorial.step(real_dt)
 			if p1 != null and p2 != null:
-				p1.stamina = minf(Judoka.MAX_STAMINA, p1.stamina + 42.0 * real_dt)
-				p2.stamina = minf(Judoka.MAX_STAMINA, p2.stamina + 42.0 * real_dt)
+				if not (ground_judge.sub_active and ground_judge.sub_attacker_id == 1 and ground_judge.is_attacker_squeezing(1)):
+					p1.stamina = minf(Judoka.MAX_STAMINA, p1.stamina + 42.0 * real_dt)
+				if not (ground_judge.sub_active and ground_judge.sub_attacker_id == 2 and ground_judge.is_attacker_squeezing(2)):
+					p2.stamina = minf(Judoka.MAX_STAMINA, p2.stamina + 42.0 * real_dt)
 				if tutorial.lesson_index == 1:
 					tutorial.notify_kuzushi(absf(p2.kuzushi))
 				if tutorial.lesson_index == 0 and tutorial.lesson_flash <= 0.0 and round_active:
@@ -1623,10 +1637,10 @@ func _process(_delta: float) -> void:
 						p2.kuzushi = 0.0
 						p1.kuzushi = 0.0
 						p2.try_seoi_nage()
-			if ground_judge.active:
+			if ground_judge.active and not (ground_judge.sub_active and ground_judge.sub_attacker_id == 1 and ground_judge.is_attacker_squeezing(1)):
 				p1.stamina = minf(Judoka.MAX_STAMINA, p1.stamina + 35.0 * real_dt)
 			_refresh_tutorial_banner()
-		elif practice_free_active and p1 != null and p2 != null:
+		elif practice_free_active and p1 != null and p2 != null and not (ground_judge.sub_active and ground_judge.sub_attacker_id == 1 and ground_judge.is_attacker_squeezing(1)):
 			p1.stamina = minf(Judoka.MAX_STAMINA, p1.stamina + 36.0 * real_dt)
 		if round_active:
 			_tick_clock(real_dt)
@@ -2400,7 +2414,7 @@ func _award_ippon(winner_id: int, title: String) -> void:
 
 	sound_fx.play_signal("ippon")
 	_shake_power = maxf(_shake_power, 20.0)
-	if not practice_free_active and not tutorial.active and ruleset_mode == "judo" and (golden_score or p1_points >= target_points or p2_points >= target_points):
+	if not practice_free_active and not tutorial.active and ruleset_mode == "judo":
 		_finish_match(winner_id, "")
 		return
 
@@ -2457,6 +2471,11 @@ func _finish_match(win_id: int, reason: String) -> void:
 	if p1 != null and p2 != null:
 		p1.set_round_ended(win_id)
 		p2.set_round_ended(win_id)
+		for j: Judoka in [p1, p2]:
+			j.sub_locked_as_attacker = false
+			j.sub_locked_as_defender = false
+			j.active_sub_id = ""
+			j._update_limb_z_indices()
 	_clear_all_grips()
 
 	var win_name: String = "BLANCO" if win_id == 1 else "AZUL"
@@ -2548,8 +2567,7 @@ func reset_round() -> void:
 	_last_technique_name = ""
 	_p1_out_timer = 0.0
 	_p2_out_timer = 0.0
-	p1_waza_ari = 0
-	p2_waza_ari = 0
+	_reset_focus_state()
 	_vfx_particles.clear()
 	_vfx_rings.clear()
 	_vfx_callouts.clear()
@@ -3015,33 +3033,35 @@ func _draw_weight_vector() -> void:
 
 
 func _draw_diegetic_submission_arc(joint_pos: Vector2) -> void:
-	var r: float = 28.0
+	var attacker: Judoka = p1 if ground_judge.sub_attacker_id == 1 else p2
+	var arc_center: Vector2 = joint_pos + Vector2(-float(attacker.facing) * 42.0, -28.0)
+	var r: float = 12.5
 	var prog: float = clampf(ground_judge.sub_progress, 0.0, 1.0)
 	var fill_col: Color = Color("F5C556").lerp(Color("E04636"), prog)
-	grip_overlay.draw_arc(joint_pos, r, 0.0, TAU, 28, Color(0.08, 0.06, 0.04, 0.65), 6.5)
-	grip_overlay.draw_arc(joint_pos, r, -PI * 0.5, -PI * 0.5 + TAU * maxf(0.02, prog), 28, fill_col, 4.2)
+	grip_overlay.draw_arc(arc_center, r, 0.0, TAU, 24, Color(0.08, 0.06, 0.04, 0.65), 3.2)
+	grip_overlay.draw_arc(arc_center, r, -PI * 0.5, -PI * 0.5 + TAU * maxf(0.02, prog), 24, fill_col, 2.4)
 
-	# Upper sweet-spot leverage wedge + attacker/defender ticks on the arc
+	# Compact leverage ticks sit outside the hands-on contact point.
 	var a_min: float = -PI * 0.88
 	var a_max: float = -PI * 0.12
 	var sweet_a: float = lerpf(a_min, a_max, ground_judge.sub_sweet_pos * 0.5 + 0.5)
 	var aligned: bool = absf(ground_judge.sub_attacker_cursor - ground_judge.sub_sweet_pos) < 0.24
-	grip_overlay.draw_arc(joint_pos, r + 7.5, sweet_a - 0.18, sweet_a + 0.18, 12, Color("FFE482", 0.95) if aligned else Color("D9A94E", 0.72), 3.2)
+	grip_overlay.draw_arc(arc_center, r + 4.0, sweet_a - 0.18, sweet_a + 0.18, 10, Color("FFE482", 0.95) if aligned else Color("D9A94E", 0.72), 2.0)
 
 	var att_a: float = lerpf(a_min, a_max, ground_judge.sub_attacker_cursor * 0.5 + 0.5)
 	var att_col: Color = Color("F2E8D0") if ground_judge.sub_attacker_id == 1 else Color("5996F0")
-	grip_overlay.draw_line(joint_pos + Vector2.from_angle(att_a) * (r + 3.0), joint_pos + Vector2.from_angle(att_a) * (r + 12.5), att_col, 3.0)
+	grip_overlay.draw_line(arc_center + Vector2.from_angle(att_a) * (r + 1.5), arc_center + Vector2.from_angle(att_a) * (r + 7.0), att_col, 2.0)
 
 	var def_a: float = lerpf(a_min, a_max, ground_judge.sub_defender_cursor * 0.5 + 0.5)
-	grip_overlay.draw_line(joint_pos + Vector2.from_angle(def_a) * (r + 3.5), joint_pos + Vector2.from_angle(def_a) * (r + 11.0), Color("72C79A"), 2.4)
+	grip_overlay.draw_line(arc_center + Vector2.from_angle(def_a) * (r + 1.5), arc_center + Vector2.from_angle(def_a) * (r + 6.5), Color("72C79A"), 1.8)
 
 	var lbl: String = GroundJudge.get_submission_label(ground_judge.sub_id)
 	var font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
-	var sz: Vector2 = font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
-	var clear_y: float = minf(joint_pos.y - r - 14.0, minf(p1.head.global_position.y, p2.head.global_position.y) - 24.0)
-	var txt_pos := Vector2(joint_pos.x - sz.x * 0.5, clear_y)
-	grip_overlay.draw_string_outline(font, txt_pos, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 3, Color(0.08, 0.06, 0.04, 0.92))
-	grip_overlay.draw_string(font, txt_pos, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, fill_col.lightened(0.22))
+	var sz: Vector2 = font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+	var clear_y: float = minf(arc_center.y - r - 7.0, minf(p1.head.global_position.y, p2.head.global_position.y) - 18.0)
+	var txt_pos := Vector2(arc_center.x - sz.x * 0.5, clear_y)
+	grip_overlay.draw_string_outline(font, txt_pos, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 2, Color(0.08, 0.06, 0.04, 0.92))
+	grip_overlay.draw_string(font, txt_pos, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, fill_col.lightened(0.22))
 
 
 func _draw_defend_badge(pos: Vector2) -> void:
@@ -3099,8 +3119,7 @@ func _step_capture_pilar33(real_dt: float) -> void:
 			banner_label.visible = false
 			sub_banner_label.visible = false
 			p2.place_in_pose(Vector2(22.0, -20.0), PI * 0.5)
-			p1.place_in_pose(Vector2(14.0, -56.0), 0.96)
-			p1._set_throw_passthrough(0.65)
+			p1.place_in_pose(Vector2(0.0, -24.0), 1.65)
 			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_MOUNT, GroundJudge.SUB_ARM_TRIANGLE)
 			ground_judge.sub_progress = 0.62
 			ground_judge.sub_sweet_pos = 0.04
@@ -3115,9 +3134,8 @@ func _step_capture_pilar33(real_dt: float) -> void:
 			_banner_remaining = 0.0
 			banner_label.visible = false
 			sub_banner_label.visible = false
-			p2.place_in_pose(Vector2(56.0, -22.0), PI * 0.5)
-			p1.place_in_pose(Vector2(-32.0, -26.0), -0.56)
-			p1._set_throw_passthrough(0.65)
+			p2.place_in_pose(Vector2(50.0, -22.0), PI * 0.5)
+			p1.place_in_pose(Vector2(10.0, -28.0), -0.72)
 			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_GUARD, GroundJudge.SUB_ANKLE_LOCK)
 			ground_judge.sub_progress = 0.58
 			ground_judge.sub_sweet_pos = 0.04

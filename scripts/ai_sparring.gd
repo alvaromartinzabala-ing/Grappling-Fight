@@ -249,7 +249,7 @@ func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta:
 		gj.set_submission_input(self_id, 0.0, 0.0, false, false)
 		return
 	if practice_mode == "defensive":
-		var def_post: float = 0.90 if (gj.sub_active or (gj.pin_enabled and gj.pin_active) or gj.raw_pos == GroundJudge.POS_MOUNT) else 0.0
+		var def_post: float = 0.90 if (gj.sub_active or (gj.pin_enabled and gj.pin_active) or gj.raw_pos == GroundJudge.POS_MOUNT or gj.raw_pos == GroundJudge.POS_GUARD) else 0.0
 		self_j.set_input(0.0, def_post, false, false, false, false, false, false)
 		gj.set_submission_input(self_id, 0.0, def_post, false, false)
 		return

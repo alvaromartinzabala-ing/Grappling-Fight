@@ -132,6 +132,7 @@ var grip_break_cooldown: float = 0.0
 var stun_timer: float = 0.0
 var getup_timer: float = 0.0
 var _throw_pass_timer: float = 0.0
+var _throw_pass_elapsed: float = 0.0
 var tsukuri_timer: float = 0.0
 var tsukuri_technique: String = ""
 var shoot_timer: float = 0.0
@@ -162,6 +163,7 @@ var framing_active: bool = false
 var sprawling_active: bool = false
 var sub_locked_as_attacker: bool = false
 var sub_locked_as_defender: bool = false
+var sub_squeeze_active: bool = false
 var active_sub_id: String = ""
 var sub_progress_vis: float = 0.0
 var ground_sub_target_pos: Vector2 = Vector2.ZERO
@@ -355,9 +357,17 @@ func _configure_collision_layers() -> void:
 
 
 func _set_throw_passthrough(duration: float) -> void:
-	_throw_pass_timer = maxf(_throw_pass_timer, duration)
-	for body: RigidBody2D in _get_all_parts():
-		body.collision_mask = 1
+	var participants: Array[Judoka] = [self]
+	if opponent != null and is_instance_valid(opponent):
+		participants.append(opponent)
+	for fighter: Judoka in participants:
+		if fighter._throw_pass_timer <= 0.0:
+			fighter._throw_pass_elapsed = 0.0
+		var remaining_budget: float = maxf(0.0, 0.45 - fighter._throw_pass_elapsed)
+		fighter._throw_pass_timer = maxf(fighter._throw_pass_timer, minf(maxf(0.0, duration), remaining_budget))
+		if fighter._throw_pass_timer > 0.0:
+			for body: RigidBody2D in fighter._get_all_parts():
+				body.collision_mask = 1
 
 
 func _setup_contact_monitors() -> void:
@@ -701,7 +711,8 @@ func _physics_process(delta: float) -> void:
 	age_timer += delta
 	_tick_timers(delta)
 
-	stamina = minf(MAX_STAMINA, stamina + STAMINA_REGEN * delta)
+	if not (sub_locked_as_attacker and sub_squeeze_active):
+		stamina = minf(MAX_STAMINA, stamina + STAMINA_REGEN * delta)
 
 	if stun_timer <= 0.0 and not in_ground_exchange and tsukuri_timer <= 0.0 and shoot_timer <= 0.0 and action_timer <= 0.0 and absf(torso.rotation) < 0.72 and not round_ended and opponent != null:
 		var dx: float = opponent.torso.global_position.x - torso.global_position.x
@@ -787,22 +798,21 @@ func _tick_timers(delta: float) -> void:
 		_double_leg_follow_timer = maxf(0.0, _double_leg_follow_timer - delta)
 		if opponent != null and not round_ended:
 			var dx_f: float = opponent.torso.global_position.x - torso.global_position.x
-			var ax_f: float = clampf(dx_f * 12.0, -560.0, 560.0)
+			var ax_f: float = clampf(dx_f * 16.0, -720.0, 720.0)
 			for ap_f: RigidBody2D in _get_all_parts():
 				ap_f.apply_central_force(Vector2(ax_f * ap_f.mass, 0.0))
 			var tgt_ang: float = float(facing) * 0.72
 			var a_err_f: float = wrapf(tgt_ang - torso.rotation, -PI, PI)
 			torso.apply_torque(clampf(a_err_f * 65000.0 - torso.angular_velocity * 14000.0, -90000.0, 90000.0))
 	if _throw_pass_timer > 0.0:
+		var pass_dt: float = minf(delta, _throw_pass_timer)
+		_throw_pass_elapsed = minf(0.45, _throw_pass_elapsed + pass_dt)
 		_throw_pass_timer = maxf(0.0, _throw_pass_timer - delta)
 		if _throw_pass_timer <= 0.0:
-			var overlapping: bool = opponent != null and absf(torso.global_position.x - opponent.torso.global_position.x) < 46.0 and absf(torso.global_position.y - opponent.torso.global_position.y) < 42.0
-			if overlapping:
-				_throw_pass_timer = 0.05
-			else:
-				var full_mask: int = 1 | (4 if judoka_id == 1 else 2)
-				for body: RigidBody2D in _get_all_parts():
-					body.collision_mask = full_mask
+			_throw_pass_elapsed = 0.0
+			var full_mask: int = 1 | (4 if judoka_id == 1 else 2)
+			for body: RigidBody2D in _get_all_parts():
+				body.collision_mask = full_mask
 
 
 func _update_downed_and_getup(_delta: float) -> void:
@@ -1325,7 +1335,7 @@ func _execute_leg_kake(target: Judoka, tech: String) -> void:
 		var base_dv := Vector2(f * 155.0, -25.0) * power
 		var torso_dv := base_dv + Vector2(f * 45.0, 50.0) * power
 		var leg_dv := base_dv + Vector2(-f * 45.0, -80.0) * power
-		var torque_imp: float = clampf(f * 10800.0 * power, -10800.0, 10800.0)
+		var torque_imp: float = clampf(f * 6000.0 * power, -6000.0, 6000.0)
 		target.torso.apply_central_impulse(torso_dv * target.torso.mass)
 		target.head.apply_central_impulse(torso_dv * target.head.mass)
 		target.front_arm.apply_central_impulse(torso_dv * target.front_arm.mass)
@@ -1333,17 +1343,17 @@ func _execute_leg_kake(target: Judoka, tech: String) -> void:
 		lead_l.apply_central_impulse(leg_dv * lead_l.mass)
 		trail_l.apply_central_impulse((leg_dv + Vector2(f * 8.0, 8.0)) * trail_l.mass)
 		target.torso.apply_torque_impulse(torque_imp)
-		target.head.apply_torque_impulse(clampf(torque_imp * 0.14, -1400.0, 1400.0))
+		target.head.apply_torque_impulse(clampf(torque_imp * 0.04, -350.0, 350.0))
 		lead_l.apply_torque_impulse(clampf(torque_imp * 0.24, -2600.0, 2600.0))
 		trail_l.apply_torque_impulse(clampf(torque_imp * 0.22, -2400.0, 2400.0))
 		# Drive attacker cleanly forward ABOVE opponent's falling waist so attacker lands ON TOP
 		_set_throw_passthrough(0.38)
-		_double_leg_follow_timer = 0.50
+		_double_leg_follow_timer = 0.72
 		var att_dv := Vector2(f * 235.0, -105.0)
 		for ap: RigidBody2D in _get_all_parts():
 			ap.linear_velocity.y = minf(ap.linear_velocity.y, -10.0)
 			ap.apply_central_impulse(att_dv * ap.mass)
-		torso.apply_torque_impulse(f * 2400.0)
+		torso.apply_torque_impulse(f * 500.0)
 	else:
 		var base_dv := Vector2(f * 260.0, -140.0) * power
 		var torque_imp: float = clampf(f * 5400.0 * power, -9400.0, 9400.0)
@@ -1360,7 +1370,7 @@ func _execute_leg_kake(target: Judoka, tech: String) -> void:
 		for ap: RigidBody2D in _get_all_parts():
 			ap.linear_velocity.y = maxf(ap.linear_velocity.y, 0.0)
 			ap.apply_central_impulse(att_dv_s * ap.mass)
-		torso.apply_torque_impulse(f * 3200.0)
+		torso.apply_torque_impulse(f * 700.0)
 
 	throw_executed.emit(judoka_id, tech, power)
 
