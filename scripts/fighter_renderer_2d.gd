@@ -481,6 +481,18 @@ func _get_world_leg_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 	if opp != null and j.ground_role == "top" and j.ground_pos_label == "MONTADA" and not j.sub_locked_as_attacker:
 		var th_m: Vector2 = body.to_global(Vector2(0.0, -32.0))
 		return Vector2(th_m.x - f * (30.0 if is_lead else 18.0), -10.5)
+	if opp != null and j.ground_pos_label == "GUARDIA" and not j.sub_locked_as_attacker and not j.sub_locked_as_defender:
+		if j.ground_role == "bottom":
+			return opp.get_anatomical_anchor("hip" if is_lead else "back_waist")
+		elif j.ground_role == "top":
+			var th_g: Vector2 = body.to_global(Vector2(0.0, -32.0))
+			return Vector2(th_g.x - f * (28.0 if is_lead else 16.0), -10.5)
+	if opp != null and j.ground_pos_label == "ESPALDA" and not j.sub_locked_as_attacker and not j.sub_locked_as_defender:
+		if j.ground_role == "top":
+			return opp.get_anatomical_anchor("thigh_front" if is_lead else "thigh_back")
+		elif j.ground_role == "bottom":
+			var d_hip_bc: Vector2 = j.torso.global_position
+			return Vector2(d_hip_bc.x + f * (44.0 if is_lead else 30.0), -10.5)
 	if opp != null and j.active_technique == "osoto" and is_lead and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("ankle_front") + Vector2(f * 18.0, -8.0)
 	if j.sprawling_active:
@@ -558,6 +570,16 @@ func _get_world_arm_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 		return j.torso.to_global(Vector2(f * 10.0, -8.0))
 	if opp != null and j.ground_role == "top" and j.ground_pos_label == "MONTADA" and not j.sub_locked_as_attacker:
 		return opp.get_anatomical_anchor("neck" if is_lead else "chest")
+	if opp != null and j.ground_pos_label == "GUARDIA" and not j.sub_locked_as_attacker and not j.sub_locked_as_defender:
+		if j.ground_role == "top":
+			return opp.get_anatomical_anchor("hip" if is_lead else "thigh_front")
+		elif j.ground_role == "bottom":
+			return opp.get_anatomical_anchor("shoulder_front" if is_lead else "collar")
+	if opp != null and j.ground_pos_label == "ESPALDA" and not j.sub_locked_as_attacker and not j.sub_locked_as_defender:
+		if j.ground_role == "top":
+			return opp.get_anatomical_anchor("chest" if is_lead else "shoulder_front")
+		elif j.ground_role == "bottom":
+			return j.get_anatomical_anchor("chest")
 	if opp != null and j.active_technique == "osoto" and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("collar" if is_lead else "elbow_front")
 	if j.framing_active and opp != null:

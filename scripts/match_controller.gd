@@ -386,6 +386,7 @@ var _capture_pilar5: bool = false
 var _capture_pilar5_modes: bool = false
 var _capture_pilar6_subs: bool = false
 var _capture_pilar6_subs_v2: bool = false
+var _capture_pilar6_ground: bool = false
 var _capture_release_check: bool = false
 var _capture_frame: int = 0
 var _capture_phase: int = 0
@@ -520,7 +521,21 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar6-subs-v2" in uargs:
+	if "--capture-pilar6-ground" in uargs:
+		_capture_pilar6_ground = true
+		_capture_dir = "/tmp/gf_pilar6_ground_poses"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_frame = 0
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+		progression.persistence_enabled = false
+		start_match(false, 0, "grappling", "nogi", true)
+		_banner_remaining = 0.0
+		banner_label.visible = false
+		sub_banner_label.visible = false
+	elif "--capture-pilar6-subs-v2" in uargs:
 		_capture_pilar6_subs_v2 = true
 		_capture_dir = "/tmp/gf_pilar6_subs_v2"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -2724,7 +2739,7 @@ func return_to_title() -> void:
 		start_title_demo()
 	if dojo_music != null:
 		dojo_music.set_intensity_mode("menu")
-	if update_manager != null and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -3130,7 +3145,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar6_subs_v2:
+	if _capture_pilar6_ground:
+		_step_capture_pilar6_ground(real_dt)
+	elif _capture_pilar6_subs_v2:
 		_step_capture_pilar6_subs_v2(real_dt)
 	elif _capture_pilar6_subs:
 		_step_capture_pilar6_subs(real_dt)
@@ -5917,6 +5934,107 @@ func _setup_pilar6_sub_case(phase: int) -> void:
 		p1.stamina = 100.0
 		p2.stamina = 100.0
 		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+
+
+func _step_capture_pilar6_ground(real_dt: float) -> void:
+	if _capture_saving or p1 == null or p2 == null:
+		return
+	var names: Array[String] = [
+		"01_guard_real.png",
+		"02_back_control_real.png",
+		"03_scramble_no_surf.png",
+		"04_mount_still_clean.png",
+	]
+	if _capture_phase >= names.size():
+		_capture_pilar6_ground = false
+		request_quit()
+		return
+	if not _capture_placed_pin:
+		_capture_placed_pin = true
+		start_match(false, 0, "grappling", "nogi", true)
+		_banner_remaining = 0.0
+		banner_label.visible = false
+		sub_banner_label.visible = false
+		match _capture_phase:
+			0:
+				p1.facing = 1
+				p2.facing = -1
+				p2.place_in_pose(Vector2(24.0, -20.0), PI * 0.5, 0.48)
+				p1.place_in_pose(Vector2(-34.0, -52.0), 0.96, 0.34)
+				ground_judge.active = true
+				ground_judge.current_pos = GroundJudge.POS_GUARD
+				ground_judge.top_id = 1
+				ground_judge.bottom_id = 2
+				p1.in_ground_exchange = true
+				p2.in_ground_exchange = true
+				p1.ground_pos_label = "GUARDIA"
+				p2.ground_pos_label = "GUARDIA"
+			1:
+				p1.facing = 1
+				p2.facing = 1
+				p1.place_in_pose(Vector2(-16.0, -34.0), -0.42, -1.06)
+				p2.place_in_pose(Vector2(10.0, -34.0), -0.30, -1.12)
+				ground_judge.active = true
+				ground_judge.current_pos = GroundJudge.POS_BACK_CONTROL
+				ground_judge.top_id = 1
+				ground_judge.bottom_id = 2
+				p1.in_ground_exchange = true
+				p2.in_ground_exchange = true
+				p1.ground_pos_label = "ESPALDA"
+				p2.ground_pos_label = "ESPALDA"
+			2:
+				p1.facing = 1
+				p2.facing = -1
+				p2.place_in_pose(Vector2(0.0, -20.0), PI * 0.5)
+				p1.place_in_pose(Vector2(-10.0, -90.0), 0.0)
+				ground_judge.active = true
+				ground_judge.current_pos = GroundJudge.POS_SCRAMBLE
+				ground_judge.top_id = 1
+				ground_judge.bottom_id = 2
+				p1.in_ground_exchange = true
+				p2.in_ground_exchange = true
+				p1.ground_pos_label = "SCRAMBLE"
+				p2.ground_pos_label = "SCRAMBLE"
+			3:
+				p1.facing = 1
+				p2.facing = -1
+				p2.place_in_pose(Vector2(0.0, -20.0), PI * 0.5)
+				p1.place_in_pose(Vector2(-4.0, -48.0), 0.55, -0.30)
+				ground_judge.active = true
+				ground_judge.current_pos = GroundJudge.POS_MOUNT
+				ground_judge.top_id = 1
+				ground_judge.bottom_id = 2
+				p1.in_ground_exchange = true
+				p2.in_ground_exchange = true
+				p1.ground_pos_label = "MONTADA"
+				p2.ground_pos_label = "MONTADA"
+		p1._sync_sub_collision_mask()
+		p2._sync_sub_collision_mask()
+		_capture_shot_timer = 0.0
+		_capture_frame = 0
+	if _capture_phase == 2:
+		p1.set_input(0.85, 0.0, false, false, false, false, false, false)
+	_capture_shot_timer += real_dt
+	_capture_frame += 1
+	if _capture_shot_timer >= 0.55:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, names[_capture_phase]])
+		var head_d: float = p1.torso.global_position.distance_to(p2.head.global_position)
+		var bext: float = maxf(wrapf(p1.front_leg.rotation - p1.torso.rotation, -PI, PI) * float(p1.facing), wrapf(p1.back_leg.rotation - p1.torso.rotation, -PI, PI) * float(p1.facing))
+		print("CAP_P6G %s pos=%s p1=(%.1f,%.1f r=%.2f f=%d bext=%.2f) p2=(%.1f,%.1f r=%.2f f=%d) hd=%.1f jerr=%.3f" % [
+			names[_capture_phase], ground_judge.current_pos,
+			p1.torso.global_position.x, p1.torso.global_position.y, p1.torso.rotation, p1.facing, bext,
+			p2.torso.global_position.x, p2.torso.global_position.y, p2.torso.rotation, p2.facing,
+			head_d, maxf(p1.get_max_joint_deviation(), p2.get_max_joint_deviation()),
+		])
+		_capture_phase += 1
+		_capture_placed_pin = false
+		_capture_shot_timer = 0.0
+		_capture_frame = 0
+		_capture_saving = false
 
 
 func _step_capture_pilar6_subs_v2(real_dt: float) -> void:

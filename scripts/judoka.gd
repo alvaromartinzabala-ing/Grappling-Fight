@@ -378,7 +378,7 @@ func _update_limb_z_indices() -> void:
 func _should_bypass_opponent_collision() -> bool:
 	if _throw_pass_timer > 0.0 or sub_locked_as_attacker or sub_locked_as_defender:
 		return true
-	if in_ground_exchange and ground_pos_label == "MONTADA":
+	if in_ground_exchange and (ground_pos_label == "MONTADA" or ground_pos_label == "GUARDIA" or ground_pos_label == "ESPALDA"):
 		return true
 	if round_ended and opponent != null and (_winner_grounded or opponent._winner_grounded):
 		if torso.global_position.distance_to(opponent.torso.global_position) < 95.0:
@@ -1658,16 +1658,22 @@ func _apply_ground_pd(delta: float) -> void:
 
 	var f: float = float(facing)
 	var daze_g: float = 0.62 if dazed_timer > 0.0 else 1.0
+	var is_guard_top: bool = ground_role == "top" and ground_pos_label == "GUARDIA"
 	if ground_role == "top":
 		if absf(move_input) > 0.08:
 			torso.apply_central_force(Vector2(move_input * 6700.0 * daze_g, 1300.0))
 		if sprawling_active:
 			torso.apply_central_force(Vector2(0.0, 3300.0))
-		elif dist_to_opp <= 110.0:
+		elif dist_to_opp <= 110.0 and not is_guard_top:
 			torso.apply_central_force(Vector2(opp_dir * 900.0, 1950.0))
-		var top_tilt_goal: float = clampf(opp_dir * 0.65, -1.25, 1.25)
-		var top_err: float = wrapf(top_tilt_goal - torso.rotation, -PI, PI)
-		torso.apply_torque(clampf(top_err * 132000.0 - torso.angular_velocity * 25000.0, -250000.0, 250000.0))
+		# Never stay standing upright above a downed opponent during ground exchanges
+		if torso.global_position.y < -70.0:
+			var settle_fy: float = clampf((-56.0 - torso.global_position.y) * 260.0 - torso.linear_velocity.y * 90.0, 0.0, 7400.0)
+			torso.apply_central_force(Vector2(0.0, settle_fy))
+		if not is_guard_top:
+			var top_tilt_goal: float = clampf(opp_dir * 0.62, -1.25, 1.25)
+			var top_err: float = wrapf(top_tilt_goal - torso.rotation, -PI, PI)
+			torso.apply_torque(clampf(top_err * 132000.0 - torso.angular_velocity * 25000.0, -250000.0, 250000.0))
 	elif ground_role == "bottom":
 		if absf(move_input) > 0.08:
 			torso.apply_central_force(Vector2(move_input * 5800.0 * daze_g, -1650.0 * daze_g))
@@ -1683,7 +1689,8 @@ func _apply_ground_pd(delta: float) -> void:
 			torso.apply_central_force(Vector2(move_input * 5800.0 * daze_g, -880.0 * daze_g))
 
 	# Real physical stand-up push scaled by body mass to overcome gravity cleanly
-	if standup_input:
+	var overlapping_downed: bool = ground_role == "top" and opponent != null and absf(torso.global_position.x - opponent.torso.global_position.x) < 62.0
+	if standup_input and not overlapping_downed:
 		var freedom: float = clampf(1.0 - top_pressure_on_me * 0.68, 0.25, 1.0) * daze_g
 		var f_up: float = -22500.0 * freedom
 		for part: RigidBody2D in _get_all_parts():
@@ -1692,6 +1699,9 @@ func _apply_ground_pd(delta: float) -> void:
 		torso.apply_torque(clampf(u_err * KP_GETUP * freedom - torso.angular_velocity * KD_GETUP, -MAX_TORSO_TORQUE * 0.72, MAX_TORSO_TORQUE * 0.72))
 		if top_pressure_on_me > 0.40:
 			stamina = maxf(0.0, stamina - 12.0 * delta)
+	elif standup_input and overlapping_downed:
+		var slide_dir: float = -1.0 if torso.global_position.x <= opponent.torso.global_position.x else 1.0
+		torso.apply_central_force(Vector2(slide_dir * 4200.0, 1200.0))
 	elif is_physically_down() and dist_to_opp > 110.0 and absf(torso.global_position.x) > 335.0:
 		# Corner face-down anti-stall safety
 		var center_dir: float = -signf(torso.global_position.x)
@@ -1707,8 +1717,9 @@ func _apply_ground_pd(delta: float) -> void:
 	var leg_target: float = -f * 0.72 if ground_role == "bottom" else (f * 0.34 if sprawling_active else -f * 0.25)
 	_apply_relative_limb_pd(lead_arm, arm_target, KP_ARM * 0.75, KD_ARM, MAX_ARM_TORQUE * 0.75, 0.85)
 	_apply_relative_limb_pd(trail_arm, arm_target * 0.85, KP_ARM * 0.65, KD_ARM, MAX_ARM_TORQUE * 0.65, 0.75)
-	_apply_relative_limb_pd(lead_leg, leg_target, KP_LEG * 0.55, KD_LEG, MAX_LEG_TORQUE * 0.55, 0.75)
-	_apply_relative_limb_pd(trail_leg, -leg_target * 0.65, KP_LEG * 0.45, KD_LEG, MAX_LEG_TORQUE * 0.45, 0.65)
+	if not is_guard_top:
+		_apply_relative_limb_pd(lead_leg, leg_target, KP_LEG * 0.55, KD_LEG, MAX_LEG_TORQUE * 0.55, 0.75)
+		_apply_relative_limb_pd(trail_leg, -leg_target * 0.65, KP_LEG * 0.45, KD_LEG, MAX_LEG_TORQUE * 0.45, 0.65)
 
 
 func _apply_balance_pd(delta: float) -> void:
@@ -1751,12 +1762,15 @@ func _apply_balance_pd(delta: float) -> void:
 	var grounded: bool = (foot_bottom >= -18.0 and not (round_ended and not is_winner)) or is_getting_up
 
 	var crouch_offset: float = posture_input * 20.0
+	var opp_down_under: bool = not round_ended and active_technique == "" and not is_getting_up and opponent != null and opponent.is_physically_down() and absf(torso.global_position.x - opponent.torso.global_position.x) < 62.0
 	if active_technique == "seoi":
 		crouch_offset = 48.0
 	elif _double_leg_follow_timer > 0.0:
 		crouch_offset = 18.0
 	elif is_shooting:
 		crouch_offset = 48.0
+	elif opp_down_under:
+		crouch_offset = 42.0
 	elif ambient_idle:
 		crouch_offset = 5.0 + sin(age_timer * 2.4 + float(judoka_id) * 1.4) * 3.8
 	var target_y: float = TARGET_TORSO_Y + clampf(crouch_offset, -10.0, 52.0)
@@ -1794,6 +1808,8 @@ func _apply_balance_pd(delta: float) -> void:
 			_last_walk_sin_sign = 0
 
 	var target_torso_rot: float = 0.0 if is_getting_up else (move_input * 0.10 + kuzushi * -0.24 * f)
+	if opp_down_under:
+		target_torso_rot = f * 0.45
 	if ambient_idle and not is_getting_up:
 		target_torso_rot = f * 0.07 + sin(age_timer * 1.7 + float(judoka_id)) * 0.032
 	if not is_getting_up and active_technique == "seoi":

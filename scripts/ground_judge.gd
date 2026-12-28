@@ -418,9 +418,13 @@ func classify_raw(p1: Judoka, p2: Judoka) -> Dictionary:
 
 	var pos_res: String = POS_SCRAMBLE
 	if bot_back >= 0.45 or bot_h <= 46.0:
+		var bot_head_dir: float = signf(bot_j.head.global_position.x - bot_j.torso.global_position.x)
+		if absf(bot_head_dir) < 0.1:
+			bot_head_dir = -float(bot_j.facing)
+		var top_on_head_side: bool = (top_j.torso.global_position.x - bot_j.torso.global_position.x) * bot_head_dir > 24.0
 		if dist_x <= 58.0 and (top_h - bot_h) >= 14.0:
 			pos_res = POS_MOUNT
-		elif dist_x <= 120.0:
+		elif dist_x <= 120.0 and not top_on_head_side:
 			pos_res = POS_GUARD
 	elif not bot_j.is_facing_opponent(top_j) and dist <= 98.0 and (top_j.torso.global_position.x - bot_j.torso.global_position.x) * float(bot_j.facing) < 0.0:
 		pos_res = POS_BACK_CONTROL
@@ -889,25 +893,65 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 			j.sub_progress_vis = 0.0
 		j._update_limb_z_indices()
 
-	# Stabilize Mount posture cleanly on the 2D profile (kneeling straddle, no extended legs behind hip)
-	if active and current_pos == POS_MOUNT and top_id != 0 and not sub_active:
-		var t_mt: Judoka = p1 if top_id == 1 else p2
-		var b_mt: Judoka = p2 if top_id == 1 else p1
-		var b_flat: float = PI * 0.5 if float(b_mt.facing) < 0.0 else -PI * 0.5
-		var be: float = wrapf(b_flat - b_mt.torso.rotation, -PI, PI)
-		b_mt.torso.apply_torque(clampf(be * 215000.0 - b_mt.torso.angular_velocity * 38000.0, -310000.0, 310000.0))
-		var b_fy: float = clampf((-20.0 - b_mt.torso.global_position.y) * 295.0 - b_mt.torso.linear_velocity.y * 95.0, -1350.0, 10200.0)
-		b_mt.torso.apply_central_force(Vector2(-b_mt.torso.linear_velocity.x * 180.0, b_fy))
-		var tf_mt: float = float(t_mt.facing)
-		var mount_x: float = b_mt.torso.global_position.x - tf_mt * 4.0
-		var t_fx: float = clampf((mount_x - t_mt.torso.global_position.x) * 260.0 - t_mt.torso.linear_velocity.x * 115.0, -5600.0, 5600.0)
-		var t_fy: float = clampf((-48.0 - t_mt.torso.global_position.y) * 340.0 - t_mt.torso.linear_velocity.y * 105.0, -1100.0, 11500.0)
-		t_mt.torso.apply_central_force(Vector2(t_fx, t_fy))
-		var t_goal: float = tf_mt * 0.55
-		var te: float = wrapf(t_goal - t_mt.torso.rotation, -PI, PI)
-		t_mt.torso.apply_torque(clampf(te * 185000.0 - t_mt.torso.angular_velocity * 34000.0, -280000.0, 280000.0))
-		for ml: RigidBody2D in [t_mt.front_leg, t_mt.back_leg]:
-			_drive_limb_angle(ml, tf_mt * 0.25, 58000.0, 13000.0, 82000.0)
+	# Stabilize 2D-native ground positions cleanly (Mount, Guard, Back Control)
+	if active and top_id != 0 and not sub_active:
+		var t_g: Judoka = p1 if top_id == 1 else p2
+		var b_g: Judoka = p2 if top_id == 1 else p1
+		if current_pos == POS_MOUNT:
+			var b_flat: float = PI * 0.5 if float(b_g.facing) < 0.0 else -PI * 0.5
+			var be: float = wrapf(b_flat - b_g.torso.rotation, -PI, PI)
+			b_g.torso.apply_torque(clampf(be * 215000.0 - b_g.torso.angular_velocity * 38000.0, -310000.0, 310000.0))
+			var b_fy: float = clampf((-20.0 - b_g.torso.global_position.y) * 295.0 - b_g.torso.linear_velocity.y * 95.0, -1350.0, 10200.0)
+			b_g.torso.apply_central_force(Vector2(-b_g.torso.linear_velocity.x * 180.0, b_fy))
+			var tf_mt: float = float(t_g.facing)
+			var mount_x: float = b_g.torso.global_position.x - tf_mt * 4.0
+			var t_fx: float = clampf((mount_x - t_g.torso.global_position.x) * 260.0 - t_g.torso.linear_velocity.x * 115.0, -5600.0, 5600.0)
+			var t_fy: float = clampf((-48.0 - t_g.torso.global_position.y) * 340.0 - t_g.torso.linear_velocity.y * 105.0, -1100.0, 11500.0)
+			t_g.torso.apply_central_force(Vector2(t_fx, t_fy))
+			var t_goal: float = tf_mt * 0.55
+			var te: float = wrapf(t_goal - t_g.torso.rotation, -PI, PI)
+			t_g.torso.apply_torque(clampf(te * 185000.0 - t_g.torso.angular_velocity * 34000.0, -280000.0, 280000.0))
+			for ml: RigidBody2D in [t_g.front_leg, t_g.back_leg]:
+				_drive_limb_angle(ml, tf_mt * 0.25, 58000.0, 13000.0, 82000.0)
+		elif current_pos == POS_GUARD:
+			# Bottom fighter supine with legs up wrapping top's waist; top kneeling on hips/legs side (never over head)
+			var bf_gd: float = float(b_g.facing)
+			var tf_gd: float = -bf_gd
+			t_g.facing = int(tf_gd)
+			var b_flat_gd: float = -bf_gd * PI * 0.5
+			var be_gd: float = wrapf(b_flat_gd - b_g.torso.rotation, -PI, PI)
+			b_g.torso.apply_torque(clampf(be_gd * 225000.0 - b_g.torso.angular_velocity * 40000.0, -320000.0, 320000.0))
+			var b_fy_gd: float = clampf((-20.0 - b_g.torso.global_position.y) * 310.0 - b_g.torso.linear_velocity.y * 100.0, -1350.0, 10800.0)
+			b_g.torso.apply_central_force(Vector2(-b_g.torso.linear_velocity.x * 200.0, b_fy_gd))
+			for bl_gd: RigidBody2D in [b_g.front_leg, b_g.back_leg]:
+				_drive_limb_angle(bl_gd, -bf_gd * (PI * 0.5 + 0.48), 64000.0, 13500.0, 88000.0)
+			var guard_x: float = b_g.torso.global_position.x + bf_gd * 58.0
+			var t_fx_gd: float = clampf((guard_x - t_g.torso.global_position.x) * 290.0 - t_g.torso.linear_velocity.x * 120.0, -6800.0, 6800.0)
+			var t_fy_gd: float = clampf(-17000.0 + (-52.0 - t_g.torso.global_position.y) * 420.0 - t_g.torso.linear_velocity.y * 140.0, -23000.0, 2000.0)
+			t_g.torso.apply_central_force(Vector2(t_fx_gd, t_fy_gd))
+			var t_goal_gd: float = tf_gd * 0.96
+			var te_gd: float = wrapf(t_goal_gd - t_g.torso.rotation, -PI, PI)
+			t_g.torso.apply_torque(clampf(te_gd * 205000.0 - t_g.torso.angular_velocity * 38000.0, -295000.0, 295000.0))
+			for tl_gd: RigidBody2D in [t_g.front_leg, t_g.back_leg]:
+				_drive_limb_angle(tl_gd, tf_gd * 1.30, 64000.0, 13500.0, 88000.0)
+		elif current_pos == POS_BACK_CONTROL:
+			# Both facing same direction, chest-to-back seated low on mat with low hooks around waist
+			var tf_bc: float = float(t_g.facing)
+			b_g.facing = int(tf_bc)
+			var t_fy_bc: float = clampf((-34.0 - t_g.torso.global_position.y) * 340.0 - t_g.torso.linear_velocity.y * 115.0, -1100.0, 11000.0)
+			t_g.torso.apply_central_force(Vector2(-t_g.torso.linear_velocity.x * 200.0, t_fy_bc))
+			var te_bc: float = wrapf((-tf_bc * 0.42) - t_g.torso.rotation, -PI, PI)
+			t_g.torso.apply_torque(clampf(te_bc * 220000.0 - t_g.torso.angular_velocity * 44000.0, -320000.0, 320000.0))
+			for tl_bc: RigidBody2D in [t_g.front_leg, t_g.back_leg]:
+				_drive_limb_angle(tl_bc, -tf_bc * 1.48, 70000.0, 14000.0, 92000.0)
+			var bx_bc: float = t_g.torso.global_position.x + tf_bc * 26.0
+			var b_fx_bc: float = clampf((bx_bc - b_g.torso.global_position.x) * 300.0 - b_g.torso.linear_velocity.x * 125.0, -7200.0, 7200.0)
+			var b_fy_bc: float = clampf((-34.0 - b_g.torso.global_position.y) * 340.0 - b_g.torso.linear_velocity.y * 115.0, -1100.0, 11000.0)
+			b_g.torso.apply_central_force(Vector2(b_fx_bc, b_fy_bc))
+			var be_bc: float = wrapf((-tf_bc * 0.30) - b_g.torso.rotation, -PI, PI)
+			b_g.torso.apply_torque(clampf(be_bc * 220000.0 - b_g.torso.angular_velocity * 44000.0, -320000.0, 320000.0))
+			for bl_bc: RigidBody2D in [b_g.front_leg, b_g.back_leg]:
+				_drive_limb_angle(bl_bc, -tf_bc * 1.42, 68000.0, 13800.0, 90000.0)
 
 	# Real mat weight vector whenever a fighter holds top control (or active Pin)
 	var has_ctrl_top: bool = active and top_id != 0 and (current_pos == POS_GUARD or current_pos == POS_MOUNT or current_pos == POS_BACK_CONTROL or pin_active)

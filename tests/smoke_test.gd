@@ -332,7 +332,7 @@ func _run_checks() -> void:
 	main.p1._set_throw_passthrough(0.45)
 	for _i in range(36):
 		await physics_frame
-	var in_z_straddle: bool = main.ground_judge.sub_active or (main.ground_judge.active and main.ground_judge.current_pos == GroundJudge.POS_MOUNT)
+	var in_z_straddle: bool = main.ground_judge.sub_active or (main.ground_judge.active and main.ground_judge.current_pos in [GroundJudge.POS_MOUNT, GroundJudge.POS_GUARD, GroundJudge.POS_BACK_CONTROL])
 	var exp_m1: int = 1 if in_z_straddle else 5
 	var exp_m2: int = 1 if in_z_straddle else 3
 	var masks_restored: bool = true
@@ -1419,13 +1419,94 @@ func _run_checks() -> void:
 		mt_back_ext = maxf(mt_back_ext, maxf(ext_f, ext_b))
 	_assert(mt_back_ext <= 0.55, "Mount attacker hyperextended legs backward: %.3f rad" % mt_back_ext)
 	_assert(mt_jerr < MAX_JOINT_ERR_PX, "Mount joint drift exceeded limit: %.3f px" % mt_jerr)
-	main.ground_judge.current_pos = GroundJudge.POS_GUARD
+	main.ground_judge.current_pos = GroundJudge.POS_SCRAMBLE
 	await physics_frame
 	_assert(main.p1.torso.collision_mask == 5 and main.p2.torso.collision_mask == 3, "Exiting Mount did not restore collision masks (got %d/%d)" % [main.p1.torso.collision_mask, main.p2.torso.collision_mask])
 
+	# Realistic Guard check: top kneels on hips/legs side (never over head), low base, no backward hip hyperextension
+	main.start_match(false, 0, "grappling", "nogi", true)
+	await physics_frame
+	main.p1.facing = 1
+	main.p2.facing = -1
+	main.p2.place_in_pose(Vector2(24.0, -20.0), PI * 0.5, 0.48)
+	main.p1.place_in_pose(Vector2(-34.0, -52.0), 0.96, 0.34)
+	main.ground_judge.active = true
+	main.ground_judge.current_pos = GroundJudge.POS_GUARD
+	main.ground_judge.top_id = 1
+	main.ground_judge.bottom_id = 2
+	main.p1.in_ground_exchange = true
+	main.p2.in_ground_exchange = true
+	main.p1.ground_pos_label = "GUARDIA"
+	main.p2.ground_pos_label = "GUARDIA"
+	main.p1._sync_sub_collision_mask()
+	main.p2._sync_sub_collision_mask()
+	var gd_jerr: float = 0.0
+	var gd_bext: float = 0.0
+	for _i in range(30):
+		await physics_frame
+		gd_jerr = maxf(gd_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+		var gf: float = wrapf(main.p1.front_leg.rotation - main.p1.torso.rotation, -PI, PI) * float(main.p1.facing)
+		var gb: float = wrapf(main.p1.back_leg.rotation - main.p1.torso.rotation, -PI, PI) * float(main.p1.facing)
+		gd_bext = maxf(gd_bext, maxf(gf, gb))
+	var gd_head_d: float = main.p1.torso.global_position.distance_to(main.p2.head.global_position)
+	_assert(gd_head_d >= 34.0 and main.p1.torso.global_position.y > -64.0 and gd_bext <= 0.55, "Guard geometry invalid (hd=%.1f y=%.1f bext=%.2f)" % [gd_head_d, main.p1.torso.global_position.y, gd_bext])
+	_assert(gd_jerr < MAX_JOINT_ERR_PX, "Guard joint drift exceeded limit: %.3f px" % gd_jerr)
+	main.ground_judge.current_pos = GroundJudge.POS_SCRAMBLE
+	await physics_frame
+	_assert(main.p1.torso.collision_mask == 5 and main.p2.torso.collision_mask == 3, "Exiting Guard did not restore collision masks (got %d/%d)" % [main.p1.torso.collision_mask, main.p2.torso.collision_mask])
+
+	# Realistic Back Control check: both low, same facing, clean mask restore
+	main.start_match(false, 0, "grappling", "nogi", true)
+	await physics_frame
+	main.p1.facing = 1
+	main.p2.facing = 1
+	main.p1.place_in_pose(Vector2(-16.0, -34.0), -0.42, -1.06)
+	main.p2.place_in_pose(Vector2(10.0, -34.0), -0.30, -1.12)
+	main.ground_judge.active = true
+	main.ground_judge.current_pos = GroundJudge.POS_BACK_CONTROL
+	main.ground_judge.top_id = 1
+	main.ground_judge.bottom_id = 2
+	main.p1.in_ground_exchange = true
+	main.p2.in_ground_exchange = true
+	main.p1.ground_pos_label = "ESPALDA"
+	main.p2.ground_pos_label = "ESPALDA"
+	main.p1._sync_sub_collision_mask()
+	main.p2._sync_sub_collision_mask()
+	var bc_jerr: float = 0.0
+	for _i in range(30):
+		await physics_frame
+		bc_jerr = maxf(bc_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+	_assert(main.p1.torso.global_position.y > -58.0 and main.p2.torso.global_position.y > -58.0 and main.p1.facing == main.p2.facing, "Back Control invalid (y1=%.1f y2=%.1f f=%d/%d)" % [main.p1.torso.global_position.y, main.p2.torso.global_position.y, main.p1.facing, main.p2.facing])
+	_assert(bc_jerr < MAX_JOINT_ERR_PX, "Back Control joint drift exceeded limit: %.3f px" % bc_jerr)
+	main.ground_judge.current_pos = GroundJudge.POS_SCRAMBLE
+	await physics_frame
+	_assert(main.p1.torso.collision_mask == 5 and main.p2.torso.collision_mask == 3, "Exiting Back Control did not restore collision masks (got %d/%d)" % [main.p1.torso.collision_mask, main.p2.torso.collision_mask])
+
+	# Anti-surf check: top fighter advancing over downed P2 in SCRAMBLE must not stay standing vertically atop chest
+	main.start_match(false, 0, "grappling", "nogi", true)
+	await physics_frame
+	main.p1.facing = 1
+	main.p2.facing = -1
+	main.p2.place_in_pose(Vector2(0.0, -20.0), PI * 0.5)
+	main.p1.place_in_pose(Vector2(-10.0, -90.0), 0.0)
+	main.ground_judge.active = true
+	main.ground_judge.current_pos = GroundJudge.POS_SCRAMBLE
+	main.ground_judge.top_id = 1
+	main.ground_judge.bottom_id = 2
+	main.p1.in_ground_exchange = true
+	main.p2.in_ground_exchange = true
+	main.p1.ground_pos_label = "SCRAMBLE"
+	main.p2.ground_pos_label = "SCRAMBLE"
+	Input.action_press("p1_right")
+	for _i in range(35):
+		await physics_frame
+	Input.action_release("p1_right")
+	var is_surfing: bool = absf(main.p1.torso.global_position.x - main.p2.torso.global_position.x) < 42.0 and main.p1.torso.global_position.y < -76.0
+	_assert(not is_surfing, "Anti-surf failed: P1 stayed standing upright atop downed P2 (dx=%.1f y=%.1f)" % [absf(main.p1.torso.global_position.x - main.p2.torso.global_position.x), main.p1.torso.global_position.y])
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()
