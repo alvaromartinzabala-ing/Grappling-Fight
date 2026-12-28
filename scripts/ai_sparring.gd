@@ -29,6 +29,10 @@ var _ukemi_do: bool = false
 var _ground_cd: float = 0.4
 var _ground_frame_rolled: bool = false
 var _ground_framing: bool = false
+var _stall_timer: float = 0.0
+var _stall_ref_x: float = 0.0
+var _stall_ref_dist: float = 0.0
+var _stall_break_timer: float = 0.0
 
 
 func _init() -> void:
@@ -128,9 +132,13 @@ func reset() -> void:
 	_ground_cd = 0.35
 	_ground_frame_rolled = false
 	_ground_framing = false
+	_stall_timer = 0.0
+	_stall_ref_x = 0.0
+	_stall_ref_dist = 0.0
+	_stall_break_timer = 0.0
 
 
-func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bool = false) -> void:
+func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bool = false, is_sub_only: bool = false) -> void:
 	if practice_mode == "idle":
 		self_j.set_input(0.0, 0.0, false, false, false, false)
 		return
@@ -172,8 +180,43 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 		_ukemi_rolled = false
 		_ukemi_do = false
 
+	if _stall_break_timer > 0.0:
+		_stall_break_timer = maxf(0.0, _stall_break_timer - delta)
+	if self_j.stun_timer > 0.0 or self_j.getup_timer > 0.0 or self_j.tsukuri_timer > 0.0 or self_j.shoot_timer > 0.0:
+		_stall_timer = 0.0
+		_stall_ref_x = self_j.torso.global_position.x
+		_stall_ref_dist = dist
+	elif absf(self_j.torso.global_position.x - _stall_ref_x) < 18.0 and absf(dist - _stall_ref_dist) < 16.0:
+		_stall_timer += delta
+	else:
+		_stall_timer = 0.0
+		_stall_ref_x = self_j.torso.global_position.x
+		_stall_ref_dist = dist
+
 	if self_j.stun_timer > 0.0 or self_j.getup_timer > 0.0:
 		self_j.set_input(0.0, 0.0, false, false, false)
+		return
+
+	if _stall_timer >= 2.0 and _stall_break_timer <= 0.0:
+		_stall_timer = 0.0
+		_stall_break_timer = 0.45
+		if (self_j.is_gripping or opp.is_gripping) and self_j.grip_break_cooldown <= 0.0:
+			move_x = center_dir if near_edge else -dir_to_opp
+			grab = true
+		elif near_edge:
+			move_x = center_dir
+		elif self_j.leg_takedowns_allowed and dist <= Judoka.SHOOT_MAX_DIST - 6.0 and self_j.throw_cooldown <= 0.0 and self_j.stamina >= Judoka.SHOOT_COST:
+			shoot = true
+			_attack_cooldown = _rng.randf_range(_attack_cd_min * 0.7, _attack_cd_max * 0.85)
+		elif self_j.is_gripping and dist <= Judoka.THROW_MAX_DIST - 6.0 and self_j.throw_cooldown <= 0.0 and self_j.stamina >= Judoka.OSOTO_COST:
+			if opp.kuzushi >= 0.0 and self_j.stamina >= Judoka.SEOI_COST:
+				seoi = true
+			else:
+				osoto = true
+			_attack_cooldown = _rng.randf_range(_attack_cd_min * 0.7, _attack_cd_max * 0.85)
+		else:
+			move_x = center_dir if near_edge else dir_to_opp
+		self_j.set_input(move_x, 0.0, grab, seoi, osoto, shoot)
 		return
 
 	if opp.shoot_timer > 0.0:
@@ -215,7 +258,7 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 
 	var grab_dist: float = self_j.get_grab_range() - 8.0
 	if not self_j.is_gripping:
-		var shoot_prob: float = (0.03 if difficulty == 0 else (0.055 if difficulty == 1 else (0.085 if difficulty == 2 else 0.12))) * (2.2 if is_wrestling else 1.0)
+		var shoot_prob: float = (0.03 if difficulty == 0 else (0.055 if difficulty == 1 else (0.085 if difficulty == 2 else 0.12))) * (2.2 if is_wrestling else (1.35 if is_sub_only else 1.0))
 		if self_j.leg_takedowns_allowed and dist >= 88.0 and dist <= Judoka.SHOOT_MAX_DIST - 6.0 and not opp.is_low_posture() and _attack_cooldown <= 0.0 and self_j.throw_cooldown <= 0.0 and self_j.stamina >= Judoka.SHOOT_COST and _rng.randf() < shoot_prob:
 			shoot = true
 			_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
@@ -326,6 +369,8 @@ func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta:
 		if not self_j.is_gripping and dist <= self_j.get_grab_range() + 18.0:
 			grab = true
 		var top_sub_prob: float = 0.03 if difficulty == 0 else (0.06 if difficulty == 1 else (0.10 if difficulty == 2 else 0.15))
+		if gj.ruleset_mode == "sub_only":
+			top_sub_prob *= 1.85
 		if gj.pin_enabled and (gj.current_pos == GroundJudge.POS_MOUNT or gj.pin_active):
 			posture_y = 0.90
 		elif gj.can_attempt_submission(self_id, opp if self_id == 2 else self_j, self_j if self_id == 2 else opp) and _ground_cd <= 0.0 and _rng.randf() < top_sub_prob:
@@ -334,6 +379,8 @@ func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta:
 		elif _ground_cd <= 0.0 and stamina >= 34.0 and dist <= 115.0:
 			burst = true
 			_ground_cd = _rng.randf_range(_attack_cd_min * 0.8, _attack_cd_max * 0.9)
+		elif gj.stalling_timer > 3.5 and stamina >= Judoka.GROUND_STEP_COST:
+			burst = true
 	elif self_j.ground_role == "bottom":
 		move_x = -to_opp_x * 0.7
 		var upa_prob: float = 0.26 if difficulty == 0 else (0.42 if difficulty == 1 else (0.58 if difficulty == 2 else 0.74))

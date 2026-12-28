@@ -226,7 +226,7 @@ size_flags_horizontal = 3
 
 [node name="CenterCard" type="PanelContainer" parent="HUD/TopBar"]
 layout_mode = 2
-custom_minimum_size = Vector2(236, 0)
+custom_minimum_size = Vector2(276, 0)
 size_flags_vertical = 4
 theme_override_styles/panel = SubResource("SB_hud_center")
 
@@ -781,44 +781,64 @@ theme_override_colors/font_color = Color(0.949, 0.91, 0.816, 1)
 
 [node name="ModeHeading" type="Label" parent="HUD/SetupScreen/Panel/VBox"]
 layout_mode = 2
-text = "MODO OFICIAL"
+text = "DISCIPLINA"
 theme_override_fonts/font = ExtResource("4_bold")
 theme_override_font_sizes/font_size = 17
-theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+theme_override_colors/font_color = Color(0.898, 0.722, 0.341, 1)
 
 [node name="ModeGrid" type="GridContainer" parent="HUD/SetupScreen/Panel/VBox"]
 layout_mode = 2
-columns = 2
-theme_override_constants/h_separation = 10
+columns = 3
+theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 8
 
 [node name="RuleJudo" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeGrid"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(280, 82)
-clip_contents = true
-text = ""
-
-[node name="RuleSubOnly" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeGrid"]
-layout_mode = 2
-size_flags_horizontal = 3
-custom_minimum_size = Vector2(280, 82)
+custom_minimum_size = Vector2(214, 86)
 clip_contents = true
 text = ""
 
 [node name="RuleGrappling" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeGrid"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(280, 82)
+custom_minimum_size = Vector2(214, 86)
 clip_contents = true
 text = ""
 
 [node name="RuleWrestling" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeGrid"]
 layout_mode = 2
 size_flags_horizontal = 3
-custom_minimum_size = Vector2(280, 82)
+custom_minimum_size = Vector2(214, 86)
 clip_contents = true
 text = ""
+
+[node name="SubRuleRow" type="HBoxContainer" parent="HUD/SetupScreen/Panel/VBox"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="SubRuleLabel" type="Label" parent="HUD/SetupScreen/Panel/VBox/SubRuleRow"]
+layout_mode = 2
+vertical_alignment = 1
+text = "REGLAS:"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.898, 0.722, 0.341, 1)
+
+[node name="RuleClassic" type="Button" parent="HUD/SetupScreen/Panel/VBox/SubRuleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "CLÁSICO (Sub o Puntos)"
+theme_override_font_sizes/font_size = 14
+
+[node name="RuleSubOnly" type="Button" parent="HUD/SetupScreen/Panel/VBox/SubRuleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 36)
+text = "SUB ONLY"
+theme_override_font_sizes/font_size = 14
 
 [node name="AttireHeading" type="Label" parent="HUD/SetupScreen/Panel/VBox"]
 layout_mode = 2
@@ -1993,7 +2013,7 @@ theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 1)
 
 [node name="FreeModeRow" type="GridContainer" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox"]
 layout_mode = 2
-columns = 2
+columns = 3
 theme_override_constants/h_separation = 6
 theme_override_constants/v_separation = 6
 
@@ -2001,25 +2021,36 @@ theme_override_constants/v_separation = 6
 layout_mode = 2
 size_flags_horizontal = 3
 text = "JUDO"
-theme_override_font_sizes/font_size = 16
-
-[node name="FModeSub" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-text = "SUB ONLY"
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 14
 
 [node name="FModeGrap" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "GRAPPLING"
-theme_override_font_sizes/font_size = 16
+text = "FULL GRAPPLING"
+theme_override_font_sizes/font_size = 13
 
 [node name="FModeWrest" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "WRESTLING"
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 14
+
+[node name="FreeSubRuleRow" type="HBoxContainer" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="FModeClassic" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeSubRuleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "CLÁSICO"
+theme_override_font_sizes/font_size = 14
+
+[node name="FModeSub" type="Button" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeSubRuleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "SUB ONLY"
+theme_override_font_sizes/font_size = 14
 
 [node name="FreeAttRow" type="HBoxContainer" parent="HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox"]
 layout_mode = 2

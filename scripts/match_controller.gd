@@ -95,7 +95,9 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 
 @onready var setup_screen: Control = $HUD/SetupScreen
 @onready var btn_rule_judo: Button = $HUD/SetupScreen/Panel/VBox/ModeGrid/RuleJudo
-@onready var btn_rule_sub: Button = $HUD/SetupScreen/Panel/VBox/ModeGrid/RuleSubOnly
+@onready var sub_rule_row: Control = $HUD/SetupScreen/Panel/VBox/SubRuleRow
+@onready var btn_rule_classic: Button = $HUD/SetupScreen/Panel/VBox/SubRuleRow/RuleClassic
+@onready var btn_rule_sub: Button = $HUD/SetupScreen/Panel/VBox/SubRuleRow/RuleSubOnly
 @onready var btn_rule_grappling: Button = $HUD/SetupScreen/Panel/VBox/ModeGrid/RuleGrappling
 @onready var btn_rule_wrestling: Button = $HUD/SetupScreen/Panel/VBox/ModeGrid/RuleWrestling
 @onready var btn_attire_gi: Button = $HUD/SetupScreen/Panel/VBox/AttireRow/AttireGi
@@ -186,7 +188,9 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var practice_overlay: Control = $HUD/PracticeOverlay
 @onready var btn_start_tutorial: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/TutorialCard/VBox/StartTutorialBtn
 @onready var btn_fmode_judo: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow/FModeJudo
-@onready var btn_fmode_sub: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow/FModeSub
+@onready var free_sub_rule_row: Control = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeSubRuleRow
+@onready var btn_fmode_classic: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeSubRuleRow/FModeClassic
+@onready var btn_fmode_sub: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeSubRuleRow/FModeSub
 @onready var btn_fmode_grap: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow/FModeGrap
 @onready var btn_fmode_wrest: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow/FModeWrest
 @onready var btn_fatt_gi: Button = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeAttRow/FAttGi
@@ -379,6 +383,7 @@ var _capture_pilar33: bool = false
 var _capture_pilar4: bool = false
 var _capture_pilar45: bool = false
 var _capture_pilar5: bool = false
+var _capture_pilar5_modes: bool = false
 var _capture_release_check: bool = false
 var _capture_frame: int = 0
 var _capture_phase: int = 0
@@ -387,12 +392,27 @@ var _capture_shot_timer: float = 0.0
 var _capture_saving: bool = false
 var _capture_placed_pin: bool = false
 
+const DEMO_ROTATION: Array[Dictionary] = [
+	{"ruleset": "judo", "attire": "gi"},
+	{"ruleset": "wrestling", "attire": "nogi"},
+	{"ruleset": "grappling", "attire": "gi"},
+	{"ruleset": "grappling", "attire": "nogi"},
+	{"ruleset": "sub_only", "attire": "nogi"},
+	{"ruleset": "sub_only", "attire": "gi"},
+]
+
 var title_demo_active: bool = false
 var _demo_ai_p1: AiSparring = AiSparring.new()
 var _demo_ai_p2: AiSparring = AiSparring.new()
 var _demo_elapsed: float = 0.0
 var _demo_reset_delay: float = 0.0
-var _demo_attire_toggle: bool = false
+var _demo_index: int = -1
+var _demo_stall_timer: float = 0.0
+var _demo_edge_timer: float = 0.0
+var _demo_anchor_p1: Vector2 = Vector2.ZERO
+var _demo_anchor_p2: Vector2 = Vector2.ZERO
+var _demo_last_sub_prog: float = 0.0
+var _demo_last_pin_t: float = 0.0
 var _demo_saved_ruleset: String = "judo"
 var _demo_saved_attire: String = "gi"
 var _match_elapsed_sec: float = 0.0
@@ -498,7 +518,19 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar5-menu" in uargs:
+	if "--capture-pilar5-modes" in uargs:
+		_capture_pilar5_modes = true
+		_capture_dir = "/tmp/gf_pilar5_modes"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+		progression.persistence_enabled = false
+		open_setup_screen()
+		_on_select_ruleset("grappling")
+		setup_screen.modulate.a = 1.0
+		setup_screen.position.y = 0.0
+	elif "--capture-pilar5-menu" in uargs:
 		_capture_pilar5_menu = true
 		_capture_dir = "/tmp/gf_pilar5_menu"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -753,10 +785,9 @@ func _update_ambient_motes(dt: float) -> void:
 
 func _build_mode_cards() -> void:
 	var cards: Array[Dictionary] = [
-		{"btn": btn_rule_judo, "id": "judo", "title": "JUDO", "desc": "Ippon o 2 Waza-ari · Sin piernas · 02:00"},
-		{"btn": btn_rule_sub, "id": "sub_only", "title": "SUB ONLY", "desc": "Solo victoria por sumisión · 03:00"},
-		{"btn": btn_rule_grappling, "id": "grappling", "title": "GRAPPLING", "desc": "Puntos, posición o sumisión · 03:00"},
-		{"btn": btn_rule_wrestling, "id": "wrestling", "title": "WRESTLING", "desc": "Pin 2.2 s, Tech Fall +10 o pts · 02:00"},
+		{"btn": btn_rule_judo, "id": "judo", "title": "JUDO", "desc": "Ippon / Waza-ari · 02:00"},
+		{"btn": btn_rule_grappling, "id": "grappling", "title": "FULL GRAPPLING", "desc": "Pie + Suelo + Sum. · 03:00"},
+		{"btn": btn_rule_wrestling, "id": "wrestling", "title": "WRESTLING", "desc": "Pin / Tech Fall · 02:00"},
 	]
 	for info: Dictionary in cards:
 		var btn: Button = info["btn"] as Button
@@ -769,7 +800,7 @@ func _build_mode_cards() -> void:
 		hbox.offset_right = -10.0
 		hbox.offset_bottom = -8.0
 		hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		hbox.add_theme_constant_override("separation", 10)
+		hbox.add_theme_constant_override("separation", 8)
 		var icon := UiGlyphs.ModeIcon.new(str(info["id"]))
 		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		hbox.add_child(icon)
@@ -782,14 +813,14 @@ func _build_mode_cards() -> void:
 		t_lbl.text = str(info["title"])
 		t_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		t_lbl.add_theme_font_override("font", UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH))
-		t_lbl.add_theme_font_size_override("font_size", 18)
+		t_lbl.add_theme_font_size_override("font_size", 15)
 		t_lbl.add_theme_color_override("font_color", UiThemeBuilder.WASHI)
 		vb.add_child(t_lbl)
 		var d_lbl := Label.new()
 		d_lbl.text = str(info["desc"])
 		d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		d_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		d_lbl.add_theme_font_size_override("font_size", 16)
+		d_lbl.add_theme_font_size_override("font_size", 13)
 		d_lbl.add_theme_color_override("font_color", UiThemeBuilder.MUTED)
 		vb.add_child(d_lbl)
 		hbox.add_child(vb)
@@ -1102,16 +1133,14 @@ func _wire_focus_neighbors() -> void:
 	btn_records_open.focus_neighbor_bottom = btn_title_guide.get_path()
 	btn_records_open.focus_neighbor_left = btn_play.get_path()
 
-	btn_rule_judo.focus_neighbor_right = btn_rule_sub.get_path()
-	btn_rule_sub.focus_neighbor_left = btn_rule_judo.get_path()
-	btn_rule_judo.focus_neighbor_bottom = btn_rule_grappling.get_path()
-	btn_rule_sub.focus_neighbor_bottom = btn_rule_wrestling.get_path()
-	btn_rule_grappling.focus_neighbor_top = btn_rule_judo.get_path()
+	btn_rule_judo.focus_neighbor_right = btn_rule_grappling.get_path()
+	btn_rule_grappling.focus_neighbor_left = btn_rule_judo.get_path()
 	btn_rule_grappling.focus_neighbor_right = btn_rule_wrestling.get_path()
-	btn_rule_grappling.focus_neighbor_bottom = btn_attire_gi.get_path()
-	btn_rule_wrestling.focus_neighbor_top = btn_rule_sub.get_path()
 	btn_rule_wrestling.focus_neighbor_left = btn_rule_grappling.get_path()
-	btn_rule_wrestling.focus_neighbor_bottom = btn_attire_nogi.get_path()
+	btn_rule_classic.focus_neighbor_top = btn_rule_grappling.get_path()
+	btn_rule_classic.focus_neighbor_right = btn_rule_sub.get_path()
+	btn_rule_sub.focus_neighbor_top = btn_rule_grappling.get_path()
+	btn_rule_sub.focus_neighbor_left = btn_rule_classic.get_path()
 	btn_attire_gi.focus_neighbor_right = btn_attire_nogi.get_path()
 	btn_attire_nogi.focus_neighbor_left = btn_attire_gi.get_path()
 	btn_mode_ai.focus_neighbor_right = btn_mode_2p.get_path()
@@ -1151,22 +1180,23 @@ func _wire_ui() -> void:
 	for nav_btn: Button in [btn_practice, btn_title_wardrobe, btn_title_ach, btn_title_options, btn_quit]:
 		UiThemeBuilder.apply_nav_button(nav_btn)
 
-	_wire_button_fx(btn_play, "confirm", "COMBATE OFICIAL · 4 MODOS", 10.0, UiThemeBuilder.GOLD_BRIGHT)
+	_wire_button_fx(btn_play, "confirm", "COMBATE OFICIAL · 3 DISCIPLINAS", 10.0, UiThemeBuilder.GOLD_BRIGHT)
 	_wire_button_fx(btn_practice, "confirm", "DOJO DE ENTRENAMIENTO · 6 LECCIONES", 10.0, UiThemeBuilder.GOLD_BRIGHT)
 	_wire_button_fx(btn_title_wardrobe, "confirm", "CINTURÓN, INDUMENTARIA Y TATAMI", 10.0, Color("6EA8FF"))
 	_wire_button_fx(btn_title_ach, "confirm", "HAZAÑAS Y PROGRESO", 10.0, UiThemeBuilder.GOLD_BRIGHT)
 	_wire_button_fx(btn_title_options, "confirm", "VIDEO, AUDIO Y CONTROLES", 10.0, Color("A4AFC2"))
 	_wire_button_fx(btn_quit, "back", "SALIR DEL DOJO", 10.0, UiThemeBuilder.CRIMSON_HOVER)
 
-	for b: Button in [btn_records_open, btn_title_guide, btn_prev_gi, btn_prev_nogi, btn_prev_singlet, btn_belt_auto, btn_belt_white, btn_belt_blue, btn_belt_purple, btn_belt_black, btn_ward_cos_ivory, btn_ward_cos_charcoal, btn_ward_cos_crimson, btn_ward_cos_gold, btn_ward_theme_trad, btn_ward_theme_tourn, btn_ward_theme_night, guide_tab_controls, guide_tab_throws, guide_tab_ground, guide_tab_subs, btn_rule_judo, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_cos_ivory, btn_cos_charcoal, btn_cos_crimson, btn_cos_gold, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3, btn_start, tab_video_btn, tab_audio_btn, tab_controls_btn, btn_res_1280, btn_res_1600, btn_res_1920, btn_fps_30, btn_fps_60, btn_fps_120, btn_fps_0, btn_part_0, btn_part_1, btn_part_2, btn_part_3, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
+	for b: Button in [btn_records_open, btn_title_guide, btn_prev_gi, btn_prev_nogi, btn_prev_singlet, btn_belt_auto, btn_belt_white, btn_belt_blue, btn_belt_purple, btn_belt_black, btn_ward_cos_ivory, btn_ward_cos_charcoal, btn_ward_cos_crimson, btn_ward_cos_gold, btn_ward_theme_trad, btn_ward_theme_tourn, btn_ward_theme_night, guide_tab_controls, guide_tab_throws, guide_tab_ground, guide_tab_subs, btn_rule_judo, btn_rule_classic, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_cos_ivory, btn_cos_charcoal, btn_cos_crimson, btn_cos_gold, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3, btn_start, tab_video_btn, tab_audio_btn, tab_controls_btn, btn_res_1280, btn_res_1600, btn_res_1920, btn_fps_30, btn_fps_60, btn_fps_120, btn_fps_0, btn_part_0, btn_part_1, btn_part_2, btn_part_3, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_classic, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
 		_wire_button_fx(b, "confirm")
 	for b: Button in [btn_setup_back, btn_ward_back, btn_rec_close, btn_rec_reset, btn_opt_reset, btn_opt_back, btn_reset_binds, btn_ach_close, btn_menu, btn_over_menu, btn_close_guide, btn_practice_back, btn_tut_exit]:
 		_wire_button_fx(b, "back")
 
 	btn_start_tutorial.pressed.connect(start_tutorial)
 	btn_fmode_judo.pressed.connect(_on_select_free_mode.bind("judo"))
+	btn_fmode_classic.pressed.connect(_on_select_free_mode.bind("grappling"))
 	btn_fmode_sub.pressed.connect(_on_select_free_mode.bind("sub_only"))
-	btn_fmode_grap.pressed.connect(_on_select_free_mode.bind("grappling"))
+	btn_fmode_grap.pressed.connect(_on_select_free_full_grappling)
 	btn_fmode_wrest.pressed.connect(_on_select_free_mode.bind("wrestling"))
 	btn_fatt_gi.pressed.connect(_on_select_free_attire.bind("gi"))
 	btn_fatt_nogi.pressed.connect(_on_select_free_attire.bind("nogi"))
@@ -1240,8 +1270,9 @@ func _wire_ui() -> void:
 	btn_ach_close.pressed.connect(set_achievements_open.bind(false))
 
 	btn_rule_judo.pressed.connect(_on_select_ruleset.bind("judo"))
+	btn_rule_classic.pressed.connect(_on_select_ruleset.bind("grappling"))
 	btn_rule_sub.pressed.connect(_on_select_ruleset.bind("sub_only"))
-	btn_rule_grappling.pressed.connect(_on_select_ruleset.bind("grappling"))
+	btn_rule_grappling.pressed.connect(_on_select_full_grappling)
 	btn_rule_wrestling.pressed.connect(_on_select_ruleset.bind("wrestling"))
 	btn_attire_gi.pressed.connect(_on_select_attire.bind("gi"))
 	btn_attire_nogi.pressed.connect(_on_select_attire.bind("nogi"))
@@ -1411,7 +1442,7 @@ func open_vs_screen() -> void:
 	top_bar.visible = false
 	_vs_remaining = VS_DURATION_REAL_SEC
 	_vs_grace = 0.16
-	var rule_tag: String = "JUDO" if ruleset_mode == "judo" else ("SUB ONLY" if ruleset_mode == "sub_only" else ("WRESTLING" if ruleset_mode == "wrestling" else "GRAPPLING"))
+	var rule_tag: String = get_mode_display_label(ruleset_mode)
 	var att_tag: String = "NO-GI" if attire_mode == "nogi" else "GI"
 	var rival_tag: String = BELT_NAMES[clampi(ai_difficulty, 0, 3)] if vs_ai else "2P LOCAL"
 	vs_meta_label.text = "%s · %s · %s" % [rule_tag, att_tag, rival_tag]
@@ -1570,7 +1601,7 @@ func _rebuild_records_modal() -> void:
 	]
 	for c: Node in disc_stats_list.get_children():
 		c.queue_free()
-	var mode_names: Dictionary = {"judo": "Judo", "sub_only": "Sub Only", "grappling": "Grappling", "wrestling": "Wrestling"}
+	var mode_names: Dictionary = {"judo": "Judo", "grappling": "Full Grappling · Clásico", "sub_only": "Full Grappling · Sub Only", "wrestling": "Wrestling"}
 	for mid: String in ProgressionManager.MODE_IDS:
 		var played: int = int(progression.matches_by_mode.get(mid, 0))
 		var won_m: int = int(progression.wins_by_mode.get(mid, 0))
@@ -2104,6 +2135,22 @@ func _refresh_preview_fighters() -> void:
 		p2.visible = match_state != "wardrobe"
 
 
+static func get_mode_display_label(mode: String) -> String:
+	match mode:
+		"judo": return "JUDO"
+		"grappling": return "FULL GRAPPLING · CLÁSICO"
+		"sub_only": return "FULL GRAPPLING · SUB ONLY"
+		"wrestling": return "WRESTLING"
+		_: return "JUDO"
+
+
+func _on_select_full_grappling() -> void:
+	if ruleset_mode != "grappling" and ruleset_mode != "sub_only":
+		ruleset_mode = "grappling"
+	_refresh_setup_buttons()
+	_refresh_preview_fighters()
+
+
 func _on_select_ruleset(mode: String) -> void:
 	ruleset_mode = mode
 	if mode == "wrestling":
@@ -2115,7 +2162,10 @@ func _on_select_ruleset(mode: String) -> void:
 
 
 func _on_select_attire(attire: String) -> void:
-	attire_mode = attire
+	if ruleset_mode == "wrestling":
+		attire_mode = "nogi"
+	else:
+		attire_mode = "nogi" if attire == "nogi" else "gi"
 	_refresh_setup_buttons()
 	_refresh_preview_fighters()
 
@@ -2149,6 +2199,12 @@ func open_practice_overlay() -> void:
 	btn_start_tutorial.grab_focus()
 
 
+func _on_select_free_full_grappling() -> void:
+	if _free_ruleset != "grappling" and _free_ruleset != "sub_only":
+		_free_ruleset = "grappling"
+	_refresh_practice_buttons()
+
+
 func _on_select_free_mode(mode: String) -> void:
 	_free_ruleset = mode
 	if mode == "wrestling":
@@ -2159,7 +2215,7 @@ func _on_select_free_mode(mode: String) -> void:
 
 
 func _on_select_free_attire(attire: String) -> void:
-	_free_attire = attire
+	_free_attire = "nogi" if _free_ruleset == "wrestling" else ("nogi" if attire == "nogi" else "gi")
 	_refresh_practice_buttons()
 
 
@@ -2169,20 +2225,33 @@ func _on_select_free_dummy(mode: String) -> void:
 
 
 func _refresh_practice_buttons() -> void:
+	var free_full: bool = _free_ruleset == "grappling" or _free_ruleset == "sub_only"
+	var free_wrest: bool = _free_ruleset == "wrestling"
+	if free_wrest:
+		_free_attire = "nogi"
 	UiThemeBuilder.apply_toggle_button(btn_fmode_judo, _free_ruleset == "judo")
+	UiThemeBuilder.apply_toggle_button(btn_fmode_grap, free_full)
+	UiThemeBuilder.apply_toggle_button(btn_fmode_wrest, free_wrest)
+	free_sub_rule_row.visible = free_full
+	UiThemeBuilder.apply_toggle_button(btn_fmode_classic, _free_ruleset == "grappling")
 	UiThemeBuilder.apply_toggle_button(btn_fmode_sub, _free_ruleset == "sub_only")
-	UiThemeBuilder.apply_toggle_button(btn_fmode_grap, _free_ruleset == "grappling")
-	UiThemeBuilder.apply_toggle_button(btn_fmode_wrest, _free_ruleset == "wrestling")
-	UiThemeBuilder.apply_toggle_button(btn_fatt_gi, _free_attire == "gi")
-	UiThemeBuilder.apply_toggle_button(btn_fatt_nogi, _free_attire == "nogi")
+	btn_fatt_gi.visible = not free_wrest
+	btn_fatt_gi.disabled = free_wrest
+	btn_fatt_nogi.text = "NO-GI (SINGLET)" if free_wrest else "NO-GI"
+	UiThemeBuilder.apply_toggle_button(btn_fatt_gi, _free_attire == "gi" and not free_wrest)
+	UiThemeBuilder.apply_toggle_button(btn_fatt_nogi, _free_attire == "nogi" or free_wrest)
 	UiThemeBuilder.apply_toggle_button(btn_fdummy_idle, _free_dummy_mode == "idle")
 	UiThemeBuilder.apply_toggle_button(btn_fdummy_def, _free_dummy_mode == "defensive")
 	UiThemeBuilder.apply_toggle_button(btn_fdummy_spar, _free_dummy_mode == "light_sparring")
 	UiThemeBuilder.apply_toggle_button(btn_dummy_idle, ai.practice_mode == "idle")
 	UiThemeBuilder.apply_toggle_button(btn_dummy_def, ai.practice_mode == "defensive")
 	UiThemeBuilder.apply_toggle_button(btn_dummy_spar, ai.practice_mode == "light_sparring")
-	UiThemeBuilder.apply_toggle_button(btn_live_gi, attire_mode == "gi")
-	UiThemeBuilder.apply_toggle_button(btn_live_nogi, attire_mode == "nogi")
+	var live_wrest: bool = ruleset_mode == "wrestling"
+	btn_live_gi.visible = not live_wrest
+	btn_live_gi.disabled = live_wrest
+	btn_live_nogi.text = "NO-GI (SINGLET)" if live_wrest else "NO-GI"
+	UiThemeBuilder.apply_toggle_button(btn_live_gi, attire_mode == "gi" and not live_wrest)
+	UiThemeBuilder.apply_toggle_button(btn_live_nogi, attire_mode == "nogi" or live_wrest)
 
 
 func start_tutorial() -> void:
@@ -2215,7 +2284,7 @@ func set_practice_dummy(mode: String) -> void:
 
 
 func set_practice_attire(attire: String) -> void:
-	attire_mode = "nogi" if attire == "nogi" else "gi"
+	attire_mode = "nogi" if (ruleset_mode == "wrestling" or attire == "nogi") else "gi"
 	if p1 != null and p2 != null:
 		ground_judge.cancel_submission(p1, p2)
 		_clear_all_grips()
@@ -2326,20 +2395,30 @@ func _on_quit_pressed() -> void:
 
 
 func _refresh_setup_buttons() -> void:
-	var mode_map: Dictionary = {
-		"judo": btn_rule_judo,
-		"sub_only": btn_rule_sub,
-		"grappling": btn_rule_grappling,
-		"wrestling": btn_rule_wrestling,
-	}
-	for k: String in mode_map.keys():
-		var b: Button = mode_map[k] as Button
-		var sel: bool = ruleset_mode == k
-		b.add_theme_stylebox_override("normal", UiThemeBuilder.make_card_style(sel))
-		b.add_theme_stylebox_override("hover", UiThemeBuilder.make_card_style(true))
+	var is_full_grap: bool = ruleset_mode == "grappling" or ruleset_mode == "sub_only"
+	var is_wrest: bool = ruleset_mode == "wrestling"
+	if is_wrest:
+		attire_mode = "nogi"
+	btn_rule_judo.add_theme_stylebox_override("normal", UiThemeBuilder.make_card_style(ruleset_mode == "judo"))
+	btn_rule_judo.add_theme_stylebox_override("hover", UiThemeBuilder.make_card_style(true))
+	btn_rule_grappling.add_theme_stylebox_override("normal", UiThemeBuilder.make_card_style(is_full_grap))
+	btn_rule_grappling.add_theme_stylebox_override("hover", UiThemeBuilder.make_card_style(true))
+	btn_rule_wrestling.add_theme_stylebox_override("normal", UiThemeBuilder.make_card_style(is_wrest))
+	btn_rule_wrestling.add_theme_stylebox_override("hover", UiThemeBuilder.make_card_style(true))
 
-	UiThemeBuilder.apply_toggle_button(btn_attire_gi, attire_mode == "gi")
-	UiThemeBuilder.apply_toggle_button(btn_attire_nogi, attire_mode == "nogi")
+	sub_rule_row.visible = is_full_grap
+	UiThemeBuilder.apply_toggle_button(btn_rule_classic, ruleset_mode == "grappling")
+	UiThemeBuilder.apply_toggle_button(btn_rule_sub, ruleset_mode == "sub_only")
+	var bottom_target: NodePath = btn_rule_classic.get_path() if is_full_grap else (btn_attire_nogi.get_path() if is_wrest else btn_attire_gi.get_path())
+	btn_rule_judo.focus_neighbor_bottom = bottom_target
+	btn_rule_grappling.focus_neighbor_bottom = bottom_target
+	btn_rule_wrestling.focus_neighbor_bottom = btn_rule_sub.get_path() if is_full_grap else btn_attire_nogi.get_path()
+
+	btn_attire_gi.visible = not is_wrest
+	btn_attire_gi.disabled = is_wrest
+	btn_attire_nogi.text = "NO-GI (SINGLET)" if is_wrest else "NO-GI"
+	UiThemeBuilder.apply_toggle_button(btn_attire_gi, attire_mode == "gi" and not is_wrest)
+	UiThemeBuilder.apply_toggle_button(btn_attire_nogi, attire_mode == "nogi" or is_wrest)
 	var cos_map: Dictionary = {
 		"ivory": btn_cos_ivory,
 		"charcoal": btn_cos_charcoal,
@@ -2407,7 +2486,7 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 	ai_difficulty = clampi(ai_diff, 0, 3)
 	ai.set_difficulty(ai_difficulty)
 	ruleset_mode = ruleset if ruleset in ["judo", "sub_only", "grappling", "wrestling"] else "judo"
-	attire_mode = "nogi" if attire == "nogi" else "gi"
+	attire_mode = "nogi" if (ruleset_mode == "wrestling" or attire == "nogi") else "gi"
 	target_points = 3 if ruleset_mode == "judo" else 0
 	golden_score = false
 	draw_result = false
@@ -2438,12 +2517,12 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 func _is_static_capture_flag() -> bool:
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
 	for arg: String in uargs:
-		if arg.begins_with("--capture-") and arg != "--capture-pilar4-5" and arg != "--capture-pilar5-menu":
+		if arg.begins_with("--capture-") and arg != "--capture-pilar4-5" and arg != "--capture-pilar5-menu" and arg != "--capture-pilar5-modes":
 			return true
 	return false
 
 
-func start_title_demo() -> void:
+func start_title_demo(preset_idx: int = -1) -> void:
 	if match_state != "title":
 		return
 	if not title_demo_active:
@@ -2452,12 +2531,21 @@ func start_title_demo() -> void:
 	title_demo_active = true
 	_demo_elapsed = 0.0
 	_demo_reset_delay = 0.0
-	var demo_attire: String = "nogi" if _demo_attire_toggle else "gi"
-	_demo_attire_toggle = not _demo_attire_toggle
-	ruleset_mode = "grappling"
+	_demo_stall_timer = 0.0
+	_demo_edge_timer = 0.0
+	_demo_last_sub_prog = 0.0
+	_demo_last_pin_t = 0.0
+	if preset_idx >= 0:
+		_demo_index = preset_idx % DEMO_ROTATION.size()
+	else:
+		_demo_index = (_demo_index + 1) % DEMO_ROTATION.size()
+	var preset: Dictionary = DEMO_ROTATION[_demo_index]
+	var demo_ruleset: String = str(preset["ruleset"])
+	var demo_attire: String = "nogi" if demo_ruleset == "wrestling" else str(preset["attire"])
+	ruleset_mode = demo_ruleset
 	attire_mode = demo_attire
 	ground_judge.reset()
-	ground_judge.configure("grappling", demo_attire)
+	ground_judge.configure(demo_ruleset, demo_attire)
 	Engine.time_scale = 1.0
 	_hitstop_remaining = 0.0
 	_slowmo_remaining = 0.0
@@ -2474,6 +2562,8 @@ func start_title_demo() -> void:
 	p2.ambient_idle = false
 	p1.visible = true
 	p2.visible = true
+	_demo_anchor_p1 = p1.torso.global_position
+	_demo_anchor_p2 = p2.torso.global_position
 	_demo_ai_p1.set_difficulty(1)
 	_demo_ai_p2.set_difficulty(2)
 	_demo_ai_p1.reset()
@@ -2485,6 +2575,19 @@ func start_title_demo() -> void:
 	controls_bar.visible = false
 	banner_label.visible = false
 	sub_banner_label.visible = false
+
+
+func trigger_demo_anti_stall() -> void:
+	if not title_demo_active:
+		return
+	_demo_stall_timer = 0.0
+	_demo_edge_timer = 0.0
+	_demo_reset_delay = 0.45
+	if p1 != null and is_instance_valid(p1):
+		p1.set_controls_enabled(false)
+	if p2 != null and is_instance_valid(p2):
+		p2.set_controls_enabled(false)
+	_clear_all_grips()
 
 
 func stop_title_demo() -> void:
@@ -2578,11 +2681,13 @@ func return_to_title() -> void:
 	_fade_in_screen(title_screen)
 	_play_title_stagger()
 	btn_play.grab_focus()
+	if menu_fx_overlay != null:
+		menu_fx_overlay.clear_ribbon()
 	if settings.title_demo_enabled and DisplayServer.get_name() != "headless" and not _is_static_capture_flag():
 		start_title_demo()
 	if dojo_music != null:
 		dojo_music.set_intensity_mode("menu")
-	if update_manager != null and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -2990,7 +3095,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar5_menu:
+	if _capture_pilar5_modes:
+		_step_capture_pilar5_modes(real_dt)
+	elif _capture_pilar5_menu:
 		_step_capture_pilar5_menu(real_dt)
 	elif _capture_pilar5:
 		_step_capture_pilar5(real_dt)
@@ -3111,18 +3218,32 @@ func _physics_process(delta: float) -> void:
 				start_title_demo()
 			return
 		_demo_elapsed += delta
-		if _demo_elapsed >= 22.0 or absf(p1.torso.global_position.x) > SHIAI_JO_OUT_X or absf(p2.torso.global_position.x) > SHIAI_JO_OUT_X:
-			_demo_reset_delay = 0.85
-			p1.set_controls_enabled(false)
-			p2.set_controls_enabled(false)
-			_clear_all_grips()
+		var moved1: float = p1.torso.global_position.distance_to(_demo_anchor_p1)
+		var moved2: float = p2.torso.global_position.distance_to(_demo_anchor_p2)
+		var sub_prog_delta: float = absf(ground_judge.sub_progress - _demo_last_sub_prog)
+		var pin_delta: float = absf(ground_judge.pin_timer - _demo_last_pin_t)
+		_demo_last_sub_prog = ground_judge.sub_progress
+		_demo_last_pin_t = ground_judge.pin_timer
+		if moved1 < 20.0 and moved2 < 20.0 and sub_prog_delta < 0.02 and pin_delta < 0.05:
+			_demo_stall_timer += delta
+		else:
+			_demo_stall_timer = 0.0
+			_demo_anchor_p1 = p1.torso.global_position
+			_demo_anchor_p2 = p2.torso.global_position
+		if absf(p1.torso.global_position.x) > 330.0 or absf(p2.torso.global_position.x) > 330.0:
+			_demo_edge_timer += delta
+		else:
+			_demo_edge_timer = maxf(0.0, _demo_edge_timer - delta * 2.0)
+
+		if _demo_elapsed >= 24.0 or _demo_stall_timer >= 4.0 or _demo_edge_timer >= 1.8 or absf(p1.torso.global_position.x) > SHIAI_JO_OUT_X or absf(p2.torso.global_position.x) > SHIAI_JO_OUT_X:
+			trigger_demo_anti_stall()
 			return
 		if ground_judge.active:
 			_demo_ai_p1.update_ground_controls(p1, p2, ground_judge, delta)
 			_demo_ai_p2.update_ground_controls(p2, p1, ground_judge, delta)
 		else:
-			_demo_ai_p1.update_controls(p1, p2, delta, false)
-			_demo_ai_p2.update_controls(p2, p1, delta, false)
+			_demo_ai_p1.update_controls(p1, p2, delta, ruleset_mode == "wrestling", ruleset_mode == "sub_only")
+			_demo_ai_p2.update_controls(p2, p1, delta, ruleset_mode == "wrestling", ruleset_mode == "sub_only")
 		ground_judge.step(delta, p1, p2)
 		return
 	if match_state != "playing":
@@ -4081,7 +4202,7 @@ func _update_hud() -> void:
 	p1_waza_label.text = _format_waza_pips(p1_waza_ari)
 	p2_waza_label.text = _format_waza_pips(p2_waza_ari)
 
-	var rule_tag: String = "JUDO" if ruleset_mode == "judo" else ("SUB ONLY" if ruleset_mode == "sub_only" else ("WRESTLING" if ruleset_mode == "wrestling" else "GRAPPLING"))
+	var rule_tag: String = get_mode_display_label(ruleset_mode)
 	var att_tag: String = "NO-GI" if attire_mode == "nogi" else "GI"
 	mode_label.text = "%s · %s" % [rule_tag, att_tag]
 	round_label.visible = not ground_judge.active
@@ -4611,6 +4732,57 @@ func _apply_capture_pilar5_inputs() -> void:
 	else:
 		p1.set_input(0.0, 0.0, false, false, false, false)
 	p2.set_input(0.0, 0.0, false, false, false, false)
+
+
+func _step_capture_pilar5_modes(real_dt: float) -> void:
+	if _capture_saving:
+		return
+	_capture_shot_timer += real_dt
+	if _capture_phase == 0 and _capture_shot_timer >= 0.45:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img0: Image = get_viewport().get_texture().get_image()
+		if img0 != null:
+			img0.save_png("%s/01_setup_full_grappling.png" % _capture_dir)
+		print("CAP_P5MODES 01_setup_full_grappling.png mode=%s sub_row=%s" % [ruleset_mode, str(sub_rule_row.visible)])
+		_on_select_ruleset("wrestling")
+		_capture_phase = 1
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+	elif _capture_phase == 1 and _capture_shot_timer >= 0.45:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img1: Image = get_viewport().get_texture().get_image()
+		if img1 != null:
+			img1.save_png("%s/02_setup_wrestling_nogi.png" % _capture_dir)
+		print("CAP_P5MODES 02_setup_wrestling_nogi.png mode=%s att=%s gi_vis=%s sub_row=%s" % [ruleset_mode, attire_mode, str(btn_attire_gi.visible), str(sub_rule_row.visible)])
+		return_to_title()
+		_kill_title_stagger()
+		title_screen.modulate.a = 1.0
+		start_title_demo(1)
+		_capture_phase = 2
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+	elif _capture_phase == 2 and _capture_shot_timer >= 1.25:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img2: Image = get_viewport().get_texture().get_image()
+		if img2 != null:
+			img2.save_png("%s/03_title_demo_wrestling.png" % _capture_dir)
+		print("CAP_P5MODES 03_title_demo_wrestling.png mode=%s att=%s singlet=%s" % [ruleset_mode, attire_mode, str(p1.wrestling_singlet)])
+		start_title_demo(3)
+		_capture_phase = 3
+		_capture_shot_timer = 0.0
+		_capture_saving = false
+	elif _capture_phase == 3 and _capture_shot_timer >= 1.35:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img3: Image = get_viewport().get_texture().get_image()
+		if img3 != null:
+			img3.save_png("%s/04_title_demo_grappling_nogi.png" % _capture_dir)
+		print("CAP_P5MODES 04_title_demo_grappling_nogi.png mode=%s att=%s" % [ruleset_mode, attire_mode])
+		_capture_saving = false
+		request_quit()
 
 
 func _step_capture_pilar5_menu(real_dt: float) -> void:

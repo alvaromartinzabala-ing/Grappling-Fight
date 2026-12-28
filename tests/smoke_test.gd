@@ -731,7 +731,7 @@ func _run_checks() -> void:
 	main.start_match(true, 2, "wrestling", "gi")
 	gj = main.ground_judge
 	await physics_frame
-	_assert(not main.p1.wrestling_singlet and not main.p2.wrestling_singlet and main.p1.leg_takedowns_allowed, "Wrestling GI singlet flag mismatch")
+	_assert(main.attire_mode == "nogi" and main.p1.wrestling_singlet and main.p2.wrestling_singlet and main.p1.leg_takedowns_allowed, "Wrestling must enforce nogi singlet even if gi is passed")
 	main._place_pair_on_mat(0.0, 2, 1)
 	gj.mark_takedown_scored(2)
 	for diff: int in [0, 1, 2, 3]:
@@ -1246,8 +1246,45 @@ func _run_checks() -> void:
 	_assert(main.btn_play.visible and main.btn_career.disabled and main.btn_title_wardrobe.visible and main.btn_records_open.visible and main.btn_title_guide.visible and main.btn_update.visible, "Pilar 5.3 Title controls missing or broken")
 	main.menu_fx_overlay.clear_ribbon()
 
+	# (16c) Pilar 5.4: Full Grappling sub-rules, Wrestling strict NO-GI singlet, rotating title demo + anti-stall
+	main.open_setup_screen()
+	main._on_select_ruleset("wrestling")
+	_assert(main.attire_mode == "nogi" and not main.btn_attire_gi.visible and main.btn_attire_gi.disabled and not main.sub_rule_row.visible, "Wrestling setup must hide/disable GI and hide sub-rule row")
+	main._on_select_full_grappling()
+	_assert(main.ruleset_mode == "grappling" and main.sub_rule_row.visible and main.btn_attire_gi.visible and not main.btn_attire_gi.disabled, "Full Grappling must show sub-rules and re-enable GI")
+	main._on_select_ruleset("sub_only")
+	_assert(main.ruleset_mode == "sub_only" and main.sub_rule_row.visible, "Sub Only must keep Full Grappling sub-rule row visible")
+	main._on_select_ruleset("judo")
+	_assert(not main.sub_rule_row.visible and main.attire_mode == "gi" and main.btn_attire_gi.visible, "Judo must hide sub-rule row and allow GI")
+	main._on_select_free_mode("wrestling")
+	_assert(main._free_attire == "nogi" and not main.btn_fatt_gi.visible and main.btn_fatt_gi.disabled and not main.free_sub_rule_row.visible, "Practice Wrestling must enforce nogi and hide GI")
+	main._on_select_free_full_grappling()
+	_assert(main._free_ruleset == "grappling" and main.free_sub_rule_row.visible and main.btn_fatt_gi.visible, "Practice Full Grappling must show sub-rules and GI")
+	main.start_match(false, 1, "wrestling", "gi")
+	await physics_frame
+	_assert(main.attire_mode == "nogi" and main.p1.wrestling_singlet and main.p2.wrestling_singlet, "start_match(wrestling, gi) must normalize to nogi singlet")
+	main.set_practice_attire("gi")
+	_assert(main.attire_mode == "nogi" and main.p1.wrestling_singlet, "set_practice_attire(gi) in wrestling must stay nogi singlet")
+
+	# Rotating multi-discipline title demo covers Judo, Wrestling nogi, and Full Grappling gi/nogi + anti-stall
+	main.return_to_title()
+	var seen_combos: Array[String] = []
+	for step_d in range(MatchController.DEMO_ROTATION.size()):
+		main.start_title_demo()
+		var combo: String = "%s:%s" % [main.ruleset_mode, main.attire_mode]
+		seen_combos.append(combo)
+		if main.ruleset_mode == "wrestling":
+			_assert(main.attire_mode == "nogi" and main.p1.wrestling_singlet, "Title demo Wrestling must use nogi singlet")
+	_assert("judo:gi" in seen_combos and "wrestling:nogi" in seen_combos and "grappling:gi" in seen_combos and "grappling:nogi" in seen_combos and "sub_only:gi" in seen_combos and "sub_only:nogi" in seen_combos, "DEMO_ROTATION missing preset combos: %s" % str(seen_combos))
+	var idx_before_stall: int = main._demo_index
+	main.trigger_demo_anti_stall()
+	for _i in range(36):
+		await physics_frame
+	_assert(main._demo_index != idx_before_stall, "Title demo anti-stall watchdog did not rotate to next preset")
+	main.stop_title_demo()
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 

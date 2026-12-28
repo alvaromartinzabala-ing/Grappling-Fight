@@ -53,7 +53,7 @@ func trigger_hover_fx(btn: Control, context_tag: String = "", accent: Color = GO
 		"dur": 0.28,
 		"color": accent,
 	})
-	if context_tag != "":
+	if context_tag != "" and rect.position.y > 8.0:
 		_ribbon_text = context_tag
 		_ribbon_anchor = Vector2(rect.end.x + 18.0, rect.get_center().y)
 		_ribbon_accent = accent
