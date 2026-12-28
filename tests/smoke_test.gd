@@ -1,6 +1,6 @@
 extends SceneTree
 
-const MAX_JOINT_ERR_PX: float = 13.0
+const MAX_JOINT_ERR_PX: float = 8.0
 
 var _failures: Array[String] = []
 var _blocked_count: int = 0

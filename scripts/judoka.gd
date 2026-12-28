@@ -798,12 +798,12 @@ func _tick_timers(delta: float) -> void:
 		_double_leg_follow_timer = maxf(0.0, _double_leg_follow_timer - delta)
 		if opponent != null and not round_ended:
 			var dx_f: float = opponent.torso.global_position.x - torso.global_position.x
-			var ax_f: float = clampf(dx_f * 16.0, -720.0, 720.0)
+			var ax_f: float = clampf(dx_f * 13.0, -560.0, 560.0)
 			for ap_f: RigidBody2D in _get_all_parts():
 				ap_f.apply_central_force(Vector2(ax_f * ap_f.mass, 0.0))
 			var tgt_ang: float = float(facing) * 0.72
 			var a_err_f: float = wrapf(tgt_ang - torso.rotation, -PI, PI)
-			torso.apply_torque(clampf(a_err_f * 65000.0 - torso.angular_velocity * 14000.0, -90000.0, 90000.0))
+			torso.apply_torque(clampf(a_err_f * 48000.0 - torso.angular_velocity * 12000.0, -68000.0, 68000.0))
 	if _throw_pass_timer > 0.0:
 		var pass_dt: float = minf(delta, _throw_pass_timer)
 		_throw_pass_elapsed = minf(0.45, _throw_pass_elapsed + pass_dt)
@@ -1280,7 +1280,8 @@ func _tick_shoot(delta: float) -> void:
 		opponent._get_trail_leg().apply_central_force(Vector2(0.0, 4200.0))
 		var sep_s: float = absf(opponent.torso.global_position.x - torso.global_position.x)
 		if sep_s < 42.0:
-			torso.apply_central_force(Vector2(-float(facing) * 1800.0, 0.0))
+			for sp_p: RigidBody2D in _get_all_parts():
+				sp_p.apply_central_force(Vector2(-float(facing) * 140.0 * sp_p.mass, 0.0))
 	elif opponent != null and not _opp_sprawled_during_shoot and shoot_technique == "double_leg":
 		opponent._get_lead_leg().apply_central_force(Vector2(float(facing) * 650.0, -1800.0))
 		opponent._get_trail_leg().apply_central_force(Vector2(float(facing) * 650.0, -1800.0))
@@ -1333,8 +1334,8 @@ func _execute_leg_kake(target: Judoka, tech: String) -> void:
 	var trail_l: RigidBody2D = target._get_trail_leg()
 	if tech == "double_leg":
 		var base_dv := Vector2(f * 155.0, -25.0) * power
-		var torso_dv := base_dv + Vector2(f * 45.0, 50.0) * power
-		var leg_dv := base_dv + Vector2(-f * 45.0, -80.0) * power
+		var torso_dv := base_dv + Vector2(f * 45.0, 42.0) * power
+		var leg_dv := base_dv + Vector2(-f * 45.0, -72.0) * power
 		var torque_imp: float = clampf(f * 6000.0 * power, -6000.0, 6000.0)
 		target.torso.apply_central_impulse(torso_dv * target.torso.mass)
 		target.head.apply_central_impulse(torso_dv * target.head.mass)
@@ -1343,17 +1344,18 @@ func _execute_leg_kake(target: Judoka, tech: String) -> void:
 		lead_l.apply_central_impulse(leg_dv * lead_l.mass)
 		trail_l.apply_central_impulse((leg_dv + Vector2(f * 8.0, 8.0)) * trail_l.mass)
 		target.torso.apply_torque_impulse(torque_imp)
-		target.head.apply_torque_impulse(clampf(torque_imp * 0.04, -350.0, 350.0))
-		lead_l.apply_torque_impulse(clampf(torque_imp * 0.24, -2600.0, 2600.0))
-		trail_l.apply_torque_impulse(clampf(torque_imp * 0.22, -2400.0, 2400.0))
+		target.head.apply_torque_impulse(clampf(torque_imp * 0.14, -840.0, 840.0))
+		lead_l.apply_torque_impulse(clampf(torque_imp * 0.24, -1800.0, 1800.0))
+		trail_l.apply_torque_impulse(clampf(torque_imp * 0.22, -1650.0, 1650.0))
 		# Drive attacker cleanly forward ABOVE opponent's falling waist so attacker lands ON TOP
-		_set_throw_passthrough(0.38)
+		_set_throw_passthrough(0.45)
 		_double_leg_follow_timer = 0.72
 		var att_dv := Vector2(f * 235.0, -105.0)
 		for ap: RigidBody2D in _get_all_parts():
 			ap.linear_velocity.y = minf(ap.linear_velocity.y, -10.0)
 			ap.apply_central_impulse(att_dv * ap.mass)
-		torso.apply_torque_impulse(f * 500.0)
+		torso.apply_torque_impulse(f * 1200.0)
+		head.apply_torque_impulse(f * 160.0)
 	else:
 		var base_dv := Vector2(f * 260.0, -140.0) * power
 		var torque_imp: float = clampf(f * 5400.0 * power, -9400.0, 9400.0)
@@ -1365,8 +1367,8 @@ func _execute_leg_kake(target: Judoka, tech: String) -> void:
 		trail_l.apply_central_impulse(Vector2(-f * 130.0, -155.0) * power * trail_l.mass)
 		target.torso.apply_torque_impulse(torque_imp)
 		target.head.apply_torque_impulse(clampf(torque_imp * 0.12, -1100.0, 1100.0))
-		_set_throw_passthrough(0.38)
-		var att_dv_s := Vector2(f * 195.0, 145.0)
+		_set_throw_passthrough(0.45)
+		var att_dv_s := Vector2(f * 195.0, 95.0)
 		for ap: RigidBody2D in _get_all_parts():
 			ap.linear_velocity.y = maxf(ap.linear_velocity.y, 0.0)
 			ap.apply_central_impulse(att_dv_s * ap.mass)

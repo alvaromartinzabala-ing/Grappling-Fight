@@ -617,15 +617,15 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		var def_flat_at: float = PI * 0.5 if def_f_at < 0.0 else -PI * 0.5
 		var d_err_at: float = wrapf(def_flat_at - def_j.torso.rotation, -PI, PI)
 		def_j.torso.apply_torque(clampf(d_err_at * 240000.0 - def_j.torso.angular_velocity * 46000.0, -300000.0, 300000.0))
-		var def_fy_at: float = clampf((-20.0 - def_j.torso.global_position.y) * 260.0 - def_j.torso.linear_velocity.y * 85.0, -1400.0, 8800.0)
+		var def_fy_at: float = clampf((-18.0 - def_j.torso.global_position.y) * 260.0 - def_j.torso.linear_velocity.y * 85.0, -1400.0, 8800.0)
 		def_j.torso.apply_central_force(Vector2(-def_j.torso.linear_velocity.x * 160.0, def_fy_at))
 		def_j.front_leg.apply_central_force(Vector2(0.0, 2600.0))
 		def_j.back_leg.apply_central_force(Vector2(0.0, 2600.0))
 		var top_x_at: float = def_j.torso.global_position.x - att_f_at * 4.0
 		var att_fx_at: float = clampf((top_x_at - att_j.torso.global_position.x) * 260.0 - att_j.torso.linear_velocity.x * 90.0, -6800.0, 6800.0)
-		var att_fy_at: float = clampf((-18.0 - att_j.torso.global_position.y) * 320.0 - att_j.torso.linear_velocity.y * 85.0, -1200.0, 9600.0)
+		var att_fy_at: float = clampf((-42.0 - att_j.torso.global_position.y) * 320.0 - att_j.torso.linear_velocity.y * 85.0, -1200.0, 9600.0)
 		att_j.torso.apply_central_force(Vector2(att_fx_at, att_fy_at))
-		var att_lean_at: float = att_f_at * 1.65
+		var att_lean_at: float = att_f_at * 1.05
 		var a_err_at: float = wrapf(att_lean_at - att_j.torso.rotation, -PI, PI)
 		att_j.torso.apply_torque(clampf(a_err_at * 160000.0 - att_j.torso.angular_velocity * 32000.0, -240000.0, 240000.0))
 	elif sub_id == SUB_ANKLE_LOCK:

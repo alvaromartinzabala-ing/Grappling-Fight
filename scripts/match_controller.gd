@@ -3118,8 +3118,8 @@ func _step_capture_pilar33(real_dt: float) -> void:
 			_banner_remaining = 0.0
 			banner_label.visible = false
 			sub_banner_label.visible = false
-			p2.place_in_pose(Vector2(22.0, -20.0), PI * 0.5)
-			p1.place_in_pose(Vector2(0.0, -24.0), 1.65)
+			p2.place_in_pose(Vector2(22.0, -18.0), PI * 0.5)
+			p1.place_in_pose(Vector2(10.0, -48.0), 1.05)
 			ground_judge.force_start_submission(1, p1, p2, GroundJudge.POS_MOUNT, GroundJudge.SUB_ARM_TRIANGLE)
 			ground_judge.sub_progress = 0.62
 			ground_judge.sub_sweet_pos = 0.04
