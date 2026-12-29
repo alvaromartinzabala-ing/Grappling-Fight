@@ -47,6 +47,7 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var controls_bar: Control = $HUD/ControlsBar
 @onready var controls_guide_label: Label = $HUD/ControlsBar/GuideLabel
 @onready var p1_score_label: Label = $HUD/TopBar/P1Card/P1Row/P1Panel/HBox/ScoreValue
+@onready var p2_name_label: Label = $HUD/TopBar/P2Card/P2Row/P2Panel/HBox/NameLabel
 @onready var p2_score_label: Label = $HUD/TopBar/P2Card/P2Row/P2Panel/HBox/ScoreValue
 @onready var p1_waza_label: Label = $HUD/TopBar/P1Card/P1Row/P1Panel/HBox/WazaPips
 @onready var p2_waza_label: Label = $HUD/TopBar/P2Card/P2Row/P2Panel/HBox/WazaPips
@@ -108,6 +109,10 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var btn_cos_gold: Button = $HUD/SetupScreen/Panel/VBox/CosmeticRow/CosGold
 @onready var btn_mode_ai: Button = $HUD/SetupScreen/Panel/VBox/ModeRow/ModeVSAI
 @onready var btn_mode_2p: Button = $HUD/SetupScreen/Panel/VBox/ModeRow/Mode2P
+@onready var btn_mode_tournament: Button = $HUD/SetupScreen/Panel/VBox/ModeRow/ModeTournament
+@onready var tournament_section: Control = $HUD/SetupScreen/Panel/VBox/TournamentSection
+@onready var btn_tour_4: Button = $HUD/SetupScreen/Panel/VBox/TournamentSection/TourRow/TourSize4
+@onready var btn_tour_8: Button = $HUD/SetupScreen/Panel/VBox/TournamentSection/TourRow/TourSize8
 @onready var diff_section: Control = $HUD/SetupScreen/Panel/VBox/DiffSection
 @onready var btn_diff_0: Button = $HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow/Diff0
 @onready var btn_diff_1: Button = $HUD/SetupScreen/Panel/VBox/DiffSection/DiffRow/Diff1
@@ -118,6 +123,7 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 
 @onready var vs_screen: Control = $HUD/VsScreen
 @onready var vs_sash: ColorRect = $HUD/VsScreen/Sash
+@onready var vs_p2_name_label: Label = $HUD/VsScreen/Center/VBox/MatchRow/P2Name
 @onready var vs_meta_label: Label = $HUD/VsScreen/Center/VBox/VsMetaLabel
 
 @onready var options_screen: Control = $HUD/OptionsScreen
@@ -274,8 +280,21 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 var settings: SettingsManager = SettingsManager.new()
 var progression: ProgressionManager = ProgressionManager.new()
 var tutorial: TutorialController = TutorialController.new()
+var tournament: TournamentManager = TournamentManager.new()
 var update_manager: UpdateManager
 var practice_free_active: bool = false
+var _setup_tournament_mode: bool = false
+var _setup_tournament_size: int = 8
+var _active_tour_round_label: String = ""
+var _active_tour_opp_name: String = ""
+var _tournament_overlay: Control
+var _tour_title_label: Label
+var _tour_round_label: Label
+var _tour_status_label: Label
+var _tour_bracket_row: HBoxContainer
+var _tour_history_row: HBoxContainer
+var _btn_tour_primary: Button
+var _btn_tour_exit: Button
 var _free_ruleset: String = "grappling"
 var _free_attire: String = "nogi"
 var _free_dummy_mode: String = "idle"
@@ -398,6 +417,7 @@ var _capture_pilar6_4: bool = false
 var _capture_pilar6_5: bool = false
 var _capture_pilar6_6: bool = false
 var _capture_pilar6_7: bool = false
+var _capture_pilar6_8: bool = false
 var _last_sub_prog_seen: float = 0.0
 const DRILL_ORDER: Array[String] = [
 	"free",
@@ -562,6 +582,7 @@ func _ready() -> void:
 	_build_match_stats_card()
 	_build_drill_selectors()
 	_build_drill_pill()
+	_build_tournament_overlay()
 	_wire_ground_signals()
 	tutorial.lesson_started.connect(_on_tutorial_lesson_started)
 	tutorial.lesson_completed.connect(_on_tutorial_lesson_completed)
@@ -575,7 +596,17 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar6-7" in uargs:
+	if "--capture-pilar6-8" in uargs:
+		_capture_pilar6_8 = true
+		_capture_dir = "/tmp/gf_pilar6_8"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_frame = 0
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+		progression.persistence_enabled = false
+	elif "--capture-pilar6-7" in uargs:
 		_capture_pilar6_7 = true
 		_capture_dir = "/tmp/gf_pilar6_7"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -1725,6 +1756,10 @@ func _wire_focus_neighbors() -> void:
 	btn_attire_nogi.focus_neighbor_left = btn_attire_gi.get_path()
 	btn_mode_ai.focus_neighbor_right = btn_mode_2p.get_path()
 	btn_mode_2p.focus_neighbor_left = btn_mode_ai.get_path()
+	btn_mode_2p.focus_neighbor_right = btn_mode_tournament.get_path()
+	btn_mode_tournament.focus_neighbor_left = btn_mode_2p.get_path()
+	btn_tour_4.focus_neighbor_right = btn_tour_8.get_path()
+	btn_tour_8.focus_neighbor_left = btn_tour_4.get_path()
 	btn_diff_0.focus_neighbor_right = btn_diff_1.get_path()
 	btn_diff_1.focus_neighbor_left = btn_diff_0.get_path()
 	btn_diff_1.focus_neighbor_right = btn_diff_2.get_path()
@@ -1767,7 +1802,7 @@ func _wire_ui() -> void:
 	_wire_button_fx(btn_title_options, "confirm", "VIDEO, AUDIO Y CONTROLES", 10.0, Color("A4AFC2"))
 	_wire_button_fx(btn_quit, "back", "SALIR DEL DOJO", 10.0, UiThemeBuilder.CRIMSON_HOVER)
 
-	for b: Button in [btn_records_open, btn_title_guide, btn_prev_gi, btn_prev_nogi, btn_prev_singlet, btn_belt_auto, btn_belt_white, btn_belt_blue, btn_belt_purple, btn_belt_black, btn_ward_cos_ivory, btn_ward_cos_charcoal, btn_ward_cos_crimson, btn_ward_cos_gold, btn_ward_theme_trad, btn_ward_theme_tourn, btn_ward_theme_night, guide_tab_controls, guide_tab_throws, guide_tab_ground, guide_tab_subs, btn_rule_judo, btn_rule_classic, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_cos_ivory, btn_cos_charcoal, btn_cos_crimson, btn_cos_gold, btn_mode_ai, btn_mode_2p, btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3, btn_start, tab_video_btn, tab_audio_btn, tab_controls_btn, btn_res_1280, btn_res_1600, btn_res_1920, btn_fps_30, btn_fps_60, btn_fps_120, btn_fps_0, btn_part_0, btn_part_1, btn_part_2, btn_part_3, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_classic, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
+	for b: Button in [btn_records_open, btn_title_guide, btn_prev_gi, btn_prev_nogi, btn_prev_singlet, btn_belt_auto, btn_belt_white, btn_belt_blue, btn_belt_purple, btn_belt_black, btn_ward_cos_ivory, btn_ward_cos_charcoal, btn_ward_cos_crimson, btn_ward_cos_gold, btn_ward_theme_trad, btn_ward_theme_tourn, btn_ward_theme_night, guide_tab_controls, guide_tab_throws, guide_tab_ground, guide_tab_subs, btn_rule_judo, btn_rule_classic, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_cos_ivory, btn_cos_charcoal, btn_cos_crimson, btn_cos_gold, btn_mode_ai, btn_mode_2p, btn_mode_tournament, btn_tour_4, btn_tour_8, btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3, btn_start, tab_video_btn, tab_audio_btn, tab_controls_btn, btn_res_1280, btn_res_1600, btn_res_1920, btn_fps_30, btn_fps_60, btn_fps_120, btn_fps_0, btn_part_0, btn_part_1, btn_part_2, btn_part_3, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_classic, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
 		_wire_button_fx(b, "confirm")
 	for b: Button in [btn_setup_back, btn_ward_back, btn_rec_close, btn_rec_reset, btn_opt_reset, btn_opt_back, btn_reset_binds, btn_ach_close, btn_menu, btn_over_menu, btn_close_guide, btn_practice_back, btn_tut_exit]:
 		_wire_button_fx(b, "back")
@@ -1862,6 +1897,9 @@ func _wire_ui() -> void:
 	btn_cos_gold.pressed.connect(_on_select_cosmetic.bind("gold_master"))
 	btn_mode_ai.pressed.connect(_on_select_mode.bind(true))
 	btn_mode_2p.pressed.connect(_on_select_mode.bind(false))
+	btn_mode_tournament.pressed.connect(_on_select_tournament_mode)
+	btn_tour_4.pressed.connect(_on_select_tournament_size.bind(4))
+	btn_tour_8.pressed.connect(_on_select_tournament_size.bind(8))
 	btn_diff_0.pressed.connect(_on_select_diff.bind(0))
 	btn_diff_1.pressed.connect(_on_select_diff.bind(1))
 	btn_diff_2.pressed.connect(_on_select_diff.bind(2))
@@ -1916,8 +1954,8 @@ func _wire_ui() -> void:
 	btn_pause_guide.pressed.connect(set_guide_open.bind(true))
 	btn_menu.pressed.connect(return_to_title)
 
-	btn_rematch.pressed.connect(_on_start_pressed)
-	btn_over_menu.pressed.connect(return_to_title)
+	btn_rematch.pressed.connect(_on_rematch_or_tournament_next)
+	btn_over_menu.pressed.connect(_on_over_menu_pressed)
 	btn_close_guide.pressed.connect(set_guide_open.bind(false))
 
 
@@ -2021,6 +2059,9 @@ func set_achievements_open(open: bool) -> void:
 
 
 func open_vs_screen() -> void:
+	if _setup_tournament_mode and tournament.state != "in_match":
+		start_tournament(_setup_tournament_size, ruleset_mode, attire_mode, ai_difficulty)
+		return
 	match_state = "vs"
 	if menu_fx_overlay != null:
 		menu_fx_overlay.clear_ribbon()
@@ -2030,13 +2071,27 @@ func open_vs_screen() -> void:
 	guide_overlay.visible = false
 	pause_overlay.visible = false
 	over_overlay.visible = false
+	if _tournament_overlay != null:
+		_tournament_overlay.visible = false
 	top_bar.visible = false
 	_vs_remaining = VS_DURATION_REAL_SEC
 	_vs_grace = 0.16
 	var rule_tag: String = get_mode_display_label(ruleset_mode)
 	var att_tag: String = "NO-GI" if attire_mode == "nogi" else "GI"
-	var rival_tag: String = BELT_NAMES[clampi(ai_difficulty, 0, 3)] if vs_ai else "2P LOCAL"
-	vs_meta_label.text = "%s · %s · %s" % [rule_tag, att_tag, rival_tag]
+	if tournament.state == "in_match":
+		var opp_vs: Dictionary = tournament.get_current_opponent()
+		var opp_name_vs: String = str(opp_vs.get("name", "AZUL")).to_upper()
+		vs_p2_name_label.text = opp_name_vs
+		vs_meta_label.text = "%s · %s · %s · %s" % [
+			tournament.get_round_short_label(),
+			rule_tag,
+			att_tag,
+			TournamentManager.get_archetype_label(ai.archetype).to_upper(),
+		]
+	else:
+		vs_p2_name_label.text = "AZUL"
+		var rival_tag: String = BELT_NAMES[clampi(ai_difficulty, 0, 3)] if vs_ai else "2P LOCAL"
+		vs_meta_label.text = "%s · %s · %s" % [rule_tag, att_tag, rival_tag]
 	vs_sash.scale = Vector2(1.0, 0.2)
 	vs_sash.pivot_offset = vs_sash.size * 0.5
 	_fade_in_screen(vs_screen)
@@ -2052,7 +2107,7 @@ func skip_vs_screen() -> void:
 	if match_state != "vs":
 		return
 	vs_screen.visible = false
-	start_match(vs_ai, ai_difficulty, ruleset_mode, attire_mode)
+	start_match(vs_ai, ai_difficulty, ruleset_mode, attire_mode, false, tournament.state == "in_match")
 
 
 func set_guide_open(open: bool) -> void:
@@ -2793,7 +2848,19 @@ func _on_select_attire(attire: String) -> void:
 
 
 func _on_select_mode(use_ai: bool) -> void:
+	_setup_tournament_mode = false
 	vs_ai = use_ai
+	_refresh_setup_buttons()
+
+
+func _on_select_tournament_mode() -> void:
+	_setup_tournament_mode = true
+	vs_ai = true
+	_refresh_setup_buttons()
+
+
+func _on_select_tournament_size(sz: int) -> void:
+	_setup_tournament_size = 4 if sz == 4 else 8
 	_refresh_setup_buttons()
 
 
@@ -2893,6 +2960,7 @@ func _refresh_practice_buttons() -> void:
 
 
 func start_tutorial() -> void:
+	_clear_tournament_state()
 	practice_free_active = false
 	_practice_drill = "free"
 	ai.practice_drill = ""
@@ -2905,6 +2973,7 @@ func start_tutorial() -> void:
 
 
 func start_practice_free(ruleset: String = "grappling", attire: String = "nogi", dummy_mode: String = "idle", drill: String = "free") -> void:
+	_clear_tournament_state()
 	tutorial.stop()
 	tutorial_banner.visible = false
 	tutorial_done_overlay.visible = false
@@ -3035,6 +3104,8 @@ func _on_tutorial_finished() -> void:
 
 
 func _on_start_pressed() -> void:
+	if tournament.state == "in_match":
+		return
 	if practice_free_active:
 		start_practice_free(_free_ruleset, _free_attire, _free_dummy_mode)
 		return
@@ -3042,6 +3113,18 @@ func _on_start_pressed() -> void:
 		start_tutorial()
 		return
 	start_match(vs_ai, ai_difficulty, ruleset_mode, attire_mode)
+
+
+func _on_rematch_or_tournament_next() -> void:
+	if tournament.state == "bracket" or tournament.state == "champion" or tournament.state == "eliminated":
+		over_overlay.visible = false
+		open_tournament_overlay()
+		return
+	_on_start_pressed()
+
+
+func _on_over_menu_pressed() -> void:
+	return_to_title()
 
 
 func _on_resume_pressed() -> void:
@@ -3090,9 +3173,14 @@ func _refresh_setup_buttons() -> void:
 		cb.disabled = not unlocked
 		cb.text = str(info["label"]).to_upper() if unlocked else ("🔒 " + str(info["label"]).to_upper())
 		UiThemeBuilder.apply_toggle_button(cb, progression.selected_p1_cosmetic == cid and unlocked)
-	UiThemeBuilder.apply_toggle_button(btn_mode_ai, vs_ai)
-	UiThemeBuilder.apply_toggle_button(btn_mode_2p, not vs_ai)
-	diff_section.visible = vs_ai
+	UiThemeBuilder.apply_toggle_button(btn_mode_ai, vs_ai and not _setup_tournament_mode)
+	UiThemeBuilder.apply_toggle_button(btn_mode_2p, not vs_ai and not _setup_tournament_mode)
+	UiThemeBuilder.apply_toggle_button(btn_mode_tournament, _setup_tournament_mode)
+	tournament_section.visible = _setup_tournament_mode
+	UiThemeBuilder.apply_toggle_button(btn_tour_4, _setup_tournament_size == 4)
+	UiThemeBuilder.apply_toggle_button(btn_tour_8, _setup_tournament_size == 8)
+	diff_section.visible = vs_ai or _setup_tournament_mode
+	btn_start.text = "INICIAR TORNEO" if _setup_tournament_mode else "COMENZAR COMBATE"
 	var belt_btns: Array[Button] = [btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3]
 	for i in range(4):
 		var sel_b: bool = ai_difficulty == i
@@ -3115,10 +3203,14 @@ func _reset_stats() -> void:
 	}
 
 
-func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: String = "gi", keep_training: bool = false) -> void:
+func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: String = "gi", keep_training: bool = false, keep_tournament: bool = false) -> void:
 	stop_title_demo()
 	wardrobe_screen.visible = false
 	records_overlay.visible = false
+	if _tournament_overlay != null:
+		_tournament_overlay.visible = false
+	if not keep_tournament:
+		_clear_tournament_state()
 	_match_elapsed_sec = 0.0
 	_last_sub_id_completed = ""
 	if not keep_training:
@@ -3327,6 +3419,7 @@ func return_to_title() -> void:
 	tutorial.stop()
 	ai.practice_mode = ""
 	ai.practice_drill = ""
+	_clear_tournament_state()
 	_update_drill_pill()
 	if sound_fx != null:
 		sound_fx.set_atmosphere_active(false)
@@ -3368,7 +3461,7 @@ func return_to_title() -> void:
 	if not _boot_pending_cleared and DisplayServer.get_name() != "headless":
 		_boot_pending_cleared = true
 		BootLoader.clear_boot_pending()
-	if update_manager != null and not _capture_pilar6_7 and not _capture_pilar6_6 and not _capture_pilar6_5 and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar6_8 and not _capture_pilar6_7 and not _capture_pilar6_6 and not _capture_pilar6_5 and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -3387,6 +3480,7 @@ func set_paused(paused: bool) -> void:
 		if _focus_bar_wrap != null:
 			_focus_bar_wrap.visible = false
 		practice_pause_section.visible = practice_free_active
+		btn_restart_match.disabled = tournament.state == "in_match"
 		if practice_free_active:
 			_refresh_practice_buttons()
 		_rebuild_pause_tech_list()
@@ -3641,7 +3735,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			sound_fx.play_ui_back()
 			close_options_screen()
 			return
-		if match_state == "setup" or match_state == "wardrobe" or match_state == "practice_select" or match_state == "tutorial_done":
+		if match_state == "setup" or match_state == "wardrobe" or match_state == "practice_select" or match_state == "tutorial_done" or match_state == "tournament":
 			sound_fx.play_ui_back()
 			return_to_title()
 			return
@@ -3816,7 +3910,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar6_7:
+	if _capture_pilar6_8:
+		_step_capture_pilar6_8(real_dt)
+	elif _capture_pilar6_7:
 		_step_capture_pilar6_7(real_dt)
 	elif _capture_pilar6_6:
 		_step_capture_pilar6_6(real_dt)
@@ -4921,6 +5017,11 @@ func _award_ippon(winner_id: int, title: String) -> void:
 func _finish_draw() -> void:
 	if match_state == "match_over":
 		return
+	if tournament.state == "in_match":
+		var p1_s: float = p1.stamina if p1 != null else 0.0
+		var p2_s: float = p2.stamina if p2 != null else 0.0
+		_finish_match(1 if p1_s >= p2_s else 2, "DECISIÓN")
+		return
 	ground_judge.reset()
 	ground_hud.visible = false
 	round_active = false
@@ -4976,7 +5077,7 @@ func _finish_match(win_id: int, reason: String) -> void:
 	_clear_all_grips()
 	_vfx_callouts.clear()
 
-	var win_name: String = "BLANCO" if win_id == 1 else "AZUL"
+	var win_name: String = "BLANCO" if win_id == 1 else (_active_tour_opp_name if _active_tour_opp_name != "" else "AZUL")
 	if reason.begins_with("SUMISIÓN"):
 		winner_label.text = "VICTORIA POR SUMISIÓN — %s" % win_name
 		final_score_label.text = reason
@@ -4994,6 +5095,33 @@ func _finish_match(win_id: int, reason: String) -> void:
 		elif golden_score:
 			score_line += "  ·  GOLDEN SCORE"
 		final_score_label.text = score_line
+	if tournament.state == "in_match":
+		var rem_stam_ratio: float = clampf(p1.stamina / Judoka.MAX_STAMINA, 0.0, 1.0) if p1 != null else 0.5
+		var dmg_taken: float = float((_match_stats.get(2, {}) as Dictionary).get("impact_damage", 0.0))
+		var method_str: String = _map_reason_to_method(reason)
+		tournament.report_p1_result(win_id == 1, method_str, rem_stam_ratio, dmg_taken)
+		if tournament.state == "champion":
+			if not practice_free_active and not tutorial.active:
+				progression.record_tournament_win(true, ProgressionManager.DEFAULT_PATH)
+			winner_label.text = "CAMPEÓN DEL TORNEO"
+			final_score_label.text = "%s · %s" % [get_mode_display_label(ruleset_mode), method_str]
+			btn_rematch.text = "VER TROFEO / LLAVE"
+			btn_over_menu.text = "MENÚ PRINCIPAL"
+		elif tournament.state == "bracket":
+			winner_label.text = "SIGUIENTE RONDA · %s" % tournament.get_round_title()
+			final_score_label.text = "%s · Energía: %d%%" % [method_str, int(round(tournament.p1_stamina_carry * 100.0))]
+			btn_rematch.text = "VER LLAVE"
+			btn_over_menu.text = "ABANDONAR TORNEO"
+		elif tournament.state == "eliminated":
+			var hist: Array[Dictionary] = tournament.get_p1_history()
+			var elim_round: String = str(hist.back().get("round", "TORNEO")) if not hist.is_empty() else "TORNEO"
+			winner_label.text = "ELIMINADO EN %s" % elim_round
+			final_score_label.text = "Derrota por %s" % method_str
+			btn_rematch.text = "VER LLAVE"
+			btn_over_menu.text = "MENÚ PRINCIPAL"
+	else:
+		btn_rematch.text = "REVANCHA"
+		btn_over_menu.text = "MENÚ PRINCIPAL"
 	_write_stats_text()
 	if not practice_free_active and not tutorial.active:
 		var unlocked_ids: Array[String] = progression.record_match(win_id == 1, false, ruleset_mode, reason, vs_ai, ai_difficulty, true, ProgressionManager.DEFAULT_PATH, attire_mode, _match_elapsed_sec, _last_sub_id_completed)
@@ -5087,6 +5215,11 @@ func reset_round() -> void:
 	round_active = true
 	_destroy_judokas()
 	_spawn_judokas()
+	if tournament.state == "in_match":
+		p1.stamina = Judoka.MAX_STAMINA * clampf(tournament.p1_stamina_carry, TournamentManager.FATIGUE_MIN, 1.0)
+		var opp_r: Dictionary = tournament.get_current_opponent()
+		var opp_carry_r: float = float(opp_r.get("stamina_carry", 1.0)) if not opp_r.is_empty() else 1.0
+		p2.stamina = Judoka.MAX_STAMINA * clampf(opp_carry_r, TournamentManager.FATIGUE_MIN, 1.0)
 	_prev_stamina = {1: p1.stamina, 2: p2.stamina}
 	ai.reset()
 	if practice_free_active:
@@ -5189,10 +5322,13 @@ func _update_hud() -> void:
 	var rule_tag: String = get_mode_display_label(ruleset_mode)
 	var att_tag: String = "NO-GI" if attire_mode == "nogi" else "GI"
 	mode_label.text = "%s · %s" % [rule_tag, att_tag]
+	p2_name_label.text = _active_tour_opp_name if _active_tour_opp_name != "" else "AZUL"
 	round_label.visible = not ground_judge.active
 	if match_state == "match_over" and (win_reason.begins_with("SUMISIÓN") or win_reason.begins_with("PIN") or win_reason.begins_with("TECH FALL")):
 		var fin_tag: String = "SUMISIÓN" if win_reason.begins_with("SUMISIÓN") else ("PIN" if win_reason.begins_with("PIN") else "TECH FALL")
 		round_label.text = "FINAL · %s" % fin_tag
+	elif _active_tour_round_label != "":
+		round_label.text = "%s · DE PIE" % _active_tour_round_label
 	else:
 		round_label.text = "R%d · DE PIE" % round_number
 
@@ -6944,6 +7080,455 @@ func _setup_pilar6_sub_case(phase: int) -> void:
 		p1.stamina = 100.0
 		p2.stamina = 100.0
 		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+
+
+func _clear_tournament_state() -> void:
+	tournament.reset()
+	ai.archetype = "balanced"
+	_active_tour_round_label = ""
+	_active_tour_opp_name = ""
+	if p2_name_label != null:
+		p2_name_label.text = "AZUL"
+	if vs_p2_name_label != null:
+		vs_p2_name_label.text = "AZUL"
+	if btn_rematch != null:
+		btn_rematch.text = "REVANCHA"
+	if btn_over_menu != null:
+		btn_over_menu.text = "MENÚ PRINCIPAL"
+	if btn_restart_match != null:
+		btn_restart_match.disabled = false
+	if _tournament_overlay != null:
+		_tournament_overlay.visible = false
+
+
+func _map_reason_to_method(reason: String) -> String:
+	if reason.begins_with("SUMISIÓN"):
+		return "Sumisión"
+	if reason.begins_with("PIN"):
+		return "Pin"
+	if reason.begins_with("TECH FALL"):
+		return "Tech Fall"
+	if reason.begins_with("IPPON"):
+		return "Ippon"
+	if reason.begins_with("WAZA-ARI"):
+		return "Waza-ari"
+	return "Puntos"
+
+
+func _build_tournament_overlay() -> void:
+	var hud: CanvasLayer = $HUD as CanvasLayer
+	if hud == null:
+		return
+	var bold_font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
+	_tournament_overlay = Control.new()
+	_tournament_overlay.name = "TournamentOverlay"
+	_tournament_overlay.visible = false
+	_tournament_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_tournament_overlay.theme = UiThemeBuilder.get_dojo_theme()
+	hud.add_child(_tournament_overlay)
+
+	var dimmer := ColorRect.new()
+	dimmer.color = Color(0.03, 0.04, 0.06, 0.88)
+	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dimmer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tournament_overlay.add_child(dimmer)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_tournament_overlay.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(1140.0, 620.0)
+	center.add_child(card)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	card.add_child(vb)
+
+	var hdr := HBoxContainer.new()
+	vb.add_child(hdr)
+	_tour_title_label = Label.new()
+	_tour_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tour_title_label.add_theme_font_override("font", bold_font)
+	_tour_title_label.add_theme_font_size_override("font_size", 24)
+	_tour_title_label.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT)
+	hdr.add_child(_tour_title_label)
+
+	_tour_round_label = Label.new()
+	_tour_round_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_tour_round_label.add_theme_font_override("font", bold_font)
+	_tour_round_label.add_theme_font_size_override("font_size", 16)
+	_tour_round_label.add_theme_color_override("font_color", UiThemeBuilder.WASHI)
+	hdr.add_child(_tour_round_label)
+
+	vb.add_child(HSeparator.new())
+
+	_tour_status_label = Label.new()
+	_tour_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tour_status_label.add_theme_font_override("font", bold_font)
+	_tour_status_label.add_theme_font_size_override("font_size", 15)
+	_tour_status_label.add_theme_color_override("font_color", UiThemeBuilder.GOLD)
+	vb.add_child(_tour_status_label)
+
+	_tour_bracket_row = HBoxContainer.new()
+	_tour_bracket_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_tour_bracket_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_tour_bracket_row.add_theme_constant_override("separation", 18)
+	vb.add_child(_tour_bracket_row)
+
+	_tour_history_row = HBoxContainer.new()
+	_tour_history_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_tour_history_row.add_theme_constant_override("separation", 10)
+	_tour_history_row.visible = false
+	vb.add_child(_tour_history_row)
+
+	vb.add_child(HSeparator.new())
+
+	var footer := HBoxContainer.new()
+	footer.alignment = BoxContainer.ALIGNMENT_CENTER
+	footer.add_theme_constant_override("separation", 16)
+	vb.add_child(footer)
+
+	_btn_tour_exit = Button.new()
+	_btn_tour_exit.custom_minimum_size = Vector2(230.0, 46.0)
+	_btn_tour_exit.text = "ABANDONAR TORNEO"
+	_btn_tour_exit.pressed.connect(return_to_title)
+	_wire_button_fx(_btn_tour_exit, "back")
+	footer.add_child(_btn_tour_exit)
+
+	_btn_tour_primary = Button.new()
+	_btn_tour_primary.custom_minimum_size = Vector2(280.0, 46.0)
+	_btn_tour_primary.text = "PELEAR RONDA"
+	UiThemeBuilder.apply_primary_button(_btn_tour_primary)
+	_btn_tour_primary.pressed.connect(_on_tour_primary_pressed)
+	_wire_button_fx(_btn_tour_primary, "confirm")
+	footer.add_child(_btn_tour_primary)
+
+	_btn_tour_exit.focus_neighbor_right = _btn_tour_primary.get_path()
+	_btn_tour_primary.focus_neighbor_left = _btn_tour_exit.get_path()
+
+
+func _on_tour_primary_pressed() -> void:
+	if tournament.state == "bracket":
+		start_next_tournament_match(false)
+	elif tournament.state == "champion" or tournament.state == "eliminated":
+		start_tournament(tournament.size, tournament.ruleset_mode, tournament.attire_mode, tournament.base_belt)
+
+
+func start_tournament(p_size: int, p_ruleset: String, p_attire: String, p_base_belt: int, seed_val: int = 0) -> void:
+	stop_title_demo()
+	practice_free_active = false
+	tutorial.stop()
+	ai.practice_mode = ""
+	ai.practice_drill = ""
+	ai.archetype = "balanced"
+	_active_tour_round_label = ""
+	_active_tour_opp_name = ""
+	ruleset_mode = p_ruleset if p_ruleset in ["judo", "sub_only", "grappling", "wrestling"] else "judo"
+	attire_mode = "nogi" if (ruleset_mode == "wrestling" or p_attire == "nogi") else "gi"
+	vs_ai = true
+	ai_difficulty = clampi(p_base_belt, 0, 3)
+	tournament.start_tournament(p_size, ruleset_mode, attire_mode, ai_difficulty, seed_val)
+	open_tournament_overlay()
+
+
+func open_tournament_overlay() -> void:
+	match_state = "tournament"
+	if menu_fx_overlay != null:
+		menu_fx_overlay.clear_ribbon()
+	title_screen.visible = false
+	setup_screen.visible = false
+	vs_screen.visible = false
+	options_screen.visible = false
+	guide_overlay.visible = false
+	pause_overlay.visible = false
+	over_overlay.visible = false
+	top_bar.visible = false
+	ground_hud.visible = false
+	action_dock.visible = false
+	controls_bar.visible = false
+	banner_label.visible = false
+	sub_banner_label.visible = false
+	_refresh_tournament_overlay()
+	_fade_in_screen(_tournament_overlay)
+	if _btn_tour_primary != null:
+		_btn_tour_primary.grab_focus()
+
+
+func _make_tour_fighter_row(f: Dictionary, is_winner: bool, is_loser: bool, bold_font: Font, show_p1_energy: bool = false, belt_override: int = -1) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var pip := ColorRect.new()
+	pip.custom_minimum_size = Vector2(7.0, 20.0)
+	if f.is_empty():
+		pip.color = Color(0.28, 0.32, 0.40, 0.45)
+	else:
+		var b_idx: int = belt_override if belt_override >= 0 else int(f.get("belt_level", 0))
+		pip.color = BELT_COLORS[clampi(b_idx, 0, 3)]
+	row.add_child(pip)
+
+	var name_l := Label.new()
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_l.clip_text = true
+	name_l.add_theme_font_override("font", bold_font)
+	name_l.add_theme_font_size_override("font_size", 13)
+	if f.is_empty():
+		name_l.text = "Por definir"
+		name_l.add_theme_color_override("font_color", UiThemeBuilder.MUTED)
+	else:
+		var is_p1: bool = bool(f.get("is_player", false))
+		var nm: String = str(f.get("name", ""))
+		if is_winner:
+			nm = "★ " + nm
+		name_l.text = nm
+		if is_p1:
+			name_l.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT if not is_loser else UiThemeBuilder.CRIMSON_HOVER)
+		elif is_loser:
+			name_l.add_theme_color_override("font_color", Color(0.55, 0.59, 0.67, 0.65))
+		else:
+			name_l.add_theme_color_override("font_color", UiThemeBuilder.WASHI)
+	row.add_child(name_l)
+
+	var arch_l := Label.new()
+	arch_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	arch_l.add_theme_font_size_override("font_size", 11)
+	if f.is_empty():
+		arch_l.text = ""
+	elif bool(f.get("is_player", false)):
+		arch_l.text = ("E:%d%%" % int(round(tournament.p1_stamina_carry * 100.0))) if show_p1_energy else ""
+		arch_l.add_theme_color_override("font_color", UiThemeBuilder.GOLD)
+	else:
+		arch_l.text = TournamentManager.get_archetype_label(str(f.get("archetype", "balanced")))
+		arch_l.add_theme_color_override("font_color", Color(0.65, 0.70, 0.79, 0.78 if not is_loser else 0.42))
+	row.add_child(arch_l)
+	return row
+
+
+func _clear_container_children(container: Node) -> void:
+	if container == null:
+		return
+	for ch: Node in container.get_children():
+		container.remove_child(ch)
+		ch.queue_free()
+
+
+func _refresh_tournament_overlay() -> void:
+	if _tournament_overlay == null:
+		return
+	var bold_font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
+	var rule_tag: String = get_mode_display_label(tournament.ruleset_mode)
+	var att_tag: String = "NO-GI" if tournament.attire_mode == "nogi" else "GI"
+	_tour_title_label.text = "TORNEO RÁPIDO · %d LUCHADORES" % tournament.size
+	_tour_round_label.text = "%s · %s · %s" % [
+		tournament.get_round_title() if tournament.state == "bracket" else ("CAMPEÓN" if tournament.state == "champion" else "FINALIZADO"),
+		rule_tag,
+		att_tag,
+	]
+
+	if tournament.state == "champion":
+		_tour_status_label.text = "CAMPEÓN DEL TORNEO · Títulos ganados: %d" % progression.tournaments_won
+		_tour_status_label.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT)
+		_btn_tour_primary.text = "NUEVO TORNEO"
+		_btn_tour_exit.text = "MENÚ PRINCIPAL"
+	elif tournament.state == "eliminated":
+		var hist_e: Array[Dictionary] = tournament.get_p1_history()
+		var elim_r: String = str(hist_e.back().get("round", "TORNEO")) if not hist_e.is_empty() else "TORNEO"
+		var elim_m: String = str(hist_e.back().get("method", "")) if not hist_e.is_empty() else ""
+		_tour_status_label.text = "ELIMINADO EN %s · %s" % [elim_r, elim_m]
+		_tour_status_label.add_theme_color_override("font_color", UiThemeBuilder.CRIMSON_HOVER)
+		_btn_tour_primary.text = "NUEVO TORNEO"
+		_btn_tour_exit.text = "MENÚ PRINCIPAL"
+	else:
+		var opp: Dictionary = tournament.get_current_opponent()
+		var opp_belt: int = tournament.get_current_opponent_belt()
+		var opp_nm: String = str(opp.get("name", "Rival"))
+		var opp_arch: String = TournamentManager.get_archetype_label(str(opp.get("archetype", "balanced")))
+		var belt_nm: String = BELT_NAMES[opp_belt].replace("CINTURÓN ", "")
+		_tour_status_label.text = "PRÓXIMO: %s · %s · CINT. %s  |  TU ENERGÍA: %d%%" % [
+			opp_nm,
+			opp_arch,
+			belt_nm,
+			int(round(tournament.p1_stamina_carry * 100.0)),
+		]
+		_tour_status_label.add_theme_color_override("font_color", UiThemeBuilder.GOLD)
+		_btn_tour_primary.text = "PELEAR %s" % tournament.get_round_short_label()
+		_btn_tour_exit.text = "ABANDONAR TORNEO"
+
+	_clear_container_children(_tour_bracket_row)
+	for r_idx in range(tournament.rounds.size()):
+		var col := VBoxContainer.new()
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		col.add_theme_constant_override("separation", 10)
+		_tour_bracket_row.add_child(col)
+
+		var col_hdr := Label.new()
+		col_hdr.text = tournament.get_round_title(r_idx)
+		col_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col_hdr.add_theme_font_override("font", bold_font)
+		col_hdr.add_theme_font_size_override("font_size", 14)
+		col_hdr.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT if (tournament.state == "bracket" and r_idx == tournament.current_round_idx) else UiThemeBuilder.MUTED)
+		col.add_child(col_hdr)
+
+		var r_matches: Array = tournament.rounds[r_idx]
+		for m: Dictionary in r_matches:
+			var played: bool = bool(m.get("played", false))
+			var is_p1_m: bool = bool(m.get("is_p1_match", false))
+			var is_active_p1: bool = (tournament.state == "bracket" and r_idx == tournament.current_round_idx and is_p1_m and not played)
+			var m_card := PanelContainer.new()
+			var bg_c: Color = Color(0.18, 0.145, 0.07, 0.96) if is_active_p1 else (Color(0.10, 0.125, 0.175, 0.94) if is_p1_m else Color(0.075, 0.095, 0.135, 0.88))
+			var bd_c: Color = UiThemeBuilder.GOLD_BRIGHT if is_active_p1 else (UiThemeBuilder.GOLD if is_p1_m else Color(0.32, 0.37, 0.48, 0.52))
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = bg_c
+			sb.border_color = bd_c
+			sb.border_width_left = 4 if is_p1_m else 2
+			sb.border_width_top = 1
+			sb.border_width_right = 1
+			sb.border_width_bottom = 2
+			sb.corner_radius_top_left = 4
+			sb.corner_radius_top_right = 4
+			sb.corner_radius_bottom_right = 4
+			sb.corner_radius_bottom_left = 4
+			sb.content_margin_left = 10.0
+			sb.content_margin_top = 7.0
+			sb.content_margin_right = 10.0
+			sb.content_margin_bottom = 7.0
+			m_card.add_theme_stylebox_override("panel", sb)
+			col.add_child(m_card)
+
+			var mvb := VBoxContainer.new()
+			mvb.add_theme_constant_override("separation", 4)
+			m_card.add_child(mvb)
+
+			var fa: Dictionary = m["a"]
+			var fb: Dictionary = m["b"]
+			var wid: int = int(m.get("winner_id", -1))
+			var a_win: bool = played and not fa.is_empty() and int(fa.get("id", -2)) == wid
+			var b_win: bool = played and not fb.is_empty() and int(fb.get("id", -2)) == wid
+			var a_belt_ov: int = tournament.get_current_opponent_belt() if (is_active_p1 and not fa.is_empty() and not bool(fa.get("is_player", false))) else -1
+			var b_belt_ov: int = tournament.get_current_opponent_belt() if (is_active_p1 and not fb.is_empty() and not bool(fb.get("is_player", false))) else -1
+			mvb.add_child(_make_tour_fighter_row(fa, a_win, played and not a_win, bold_font, is_active_p1, a_belt_ov))
+			mvb.add_child(_make_tour_fighter_row(fb, b_win, played and not b_win, bold_font, is_active_p1, b_belt_ov))
+
+			var foot_l := Label.new()
+			foot_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			foot_l.add_theme_font_size_override("font_size", 11)
+			if played:
+				foot_l.text = "Gana %s · %s" % [str(m.get("winner_name", "")), str(m.get("method", ""))]
+				foot_l.add_theme_color_override("font_color", Color("72C79A") if (is_p1_m and wid == 0) else UiThemeBuilder.MUTED)
+			elif is_active_p1:
+				foot_l.text = "SIGUIENTE COMBATE"
+				foot_l.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT)
+			else:
+				foot_l.text = "En espera"
+				foot_l.add_theme_color_override("font_color", Color(0.45, 0.50, 0.60, 0.68))
+			mvb.add_child(foot_l)
+
+	_clear_container_children(_tour_history_row)
+	var hist: Array[Dictionary] = tournament.get_p1_history()
+	_tour_history_row.visible = not hist.is_empty()
+	for entry: Dictionary in hist:
+		var badge := PanelContainer.new()
+		var ok_e: bool = bool(entry.get("won", false))
+		var bsb := StyleBoxFlat.new()
+		bsb.bg_color = Color(0.10, 0.19, 0.14, 0.90) if ok_e else Color(0.22, 0.09, 0.09, 0.90)
+		bsb.border_color = Color("72C79A") if ok_e else UiThemeBuilder.CRIMSON_HOVER
+		bsb.border_width_left = 3
+		bsb.border_width_bottom = 1
+		bsb.corner_radius_top_left = 3
+		bsb.corner_radius_top_right = 3
+		bsb.corner_radius_bottom_right = 3
+		bsb.corner_radius_bottom_left = 3
+		bsb.content_margin_left = 10.0
+		bsb.content_margin_top = 4.0
+		bsb.content_margin_right = 10.0
+		bsb.content_margin_bottom = 4.0
+		badge.add_theme_stylebox_override("panel", bsb)
+		var bl := Label.new()
+		bl.add_theme_font_override("font", bold_font)
+		bl.add_theme_font_size_override("font_size", 12)
+		bl.text = "%s: %s vs %s (%s)" % [
+			str(entry.get("round", "")).replace(" DE FINAL", ""),
+			"✓" if ok_e else "✕",
+			str(entry.get("opponent", "")),
+			str(entry.get("method", "")),
+		]
+		bl.add_theme_color_override("font_color", Color("D7F5E3") if ok_e else Color("F7C6C2"))
+		badge.add_child(bl)
+		_tour_history_row.add_child(badge)
+
+
+func start_next_tournament_match(skip_vs: bool = false) -> void:
+	if tournament.state != "bracket":
+		return
+	var opp: Dictionary = tournament.get_current_opponent()
+	if opp.is_empty():
+		return
+	var opp_belt: int = tournament.get_current_opponent_belt()
+	vs_ai = true
+	ruleset_mode = tournament.ruleset_mode
+	attire_mode = tournament.attire_mode
+	ai_difficulty = opp_belt
+	ai.set_difficulty(opp_belt)
+	ai.archetype = str(opp.get("archetype", "balanced"))
+	_active_tour_round_label = tournament.get_round_short_label()
+	_active_tour_opp_name = str(opp.get("name", "AZUL")).to_upper()
+	p2_name_label.text = _active_tour_opp_name
+	vs_p2_name_label.text = _active_tour_opp_name
+	tournament.begin_current_p1_match()
+	if skip_vs:
+		start_match(true, opp_belt, ruleset_mode, attire_mode, false, true)
+	else:
+		open_vs_screen()
+
+
+func _step_capture_pilar6_8(_real_dt: float) -> void:
+	if _capture_saving:
+		return
+	var names: Array[String] = [
+		"01_tournament_setup.png",
+		"02_tournament_bracket_8.png",
+		"03_tournament_champion.png",
+	]
+	if _capture_phase >= names.size():
+		_capture_pilar6_8 = false
+		request_quit()
+		return
+	if not _capture_placed_pin:
+		_capture_placed_pin = true
+		_capture_frame = 0
+		if _capture_phase == 0:
+			_on_select_ruleset("grappling")
+			_on_select_tournament_mode()
+			_on_select_tournament_size(8)
+			open_setup_screen()
+		elif _capture_phase == 1:
+			start_tournament(8, "grappling", "gi", 1, 2026)
+			tournament.begin_current_p1_match()
+			tournament.report_p1_result(true, "Ippon", 0.68, 22.0)
+			open_tournament_overlay()
+		elif _capture_phase == 2:
+			tournament.begin_current_p1_match()
+			tournament.report_p1_result(true, "Sumisión", 0.56, 30.0)
+			tournament.begin_current_p1_match()
+			tournament.report_p1_result(true, "Puntos", 0.42, 40.0)
+			progression.record_tournament_win(false)
+			open_tournament_overlay()
+	_capture_frame += 1
+	if _capture_frame >= 10:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, names[_capture_phase]])
+		print("CAP_P68 %s state=%s round=%d carry=%.2f wins=%d" % [
+			names[_capture_phase], tournament.state, tournament.current_round_idx,
+			tournament.p1_stamina_carry, progression.tournaments_won,
+		])
+		_capture_phase += 1
+		_capture_placed_pin = false
+		_capture_frame = 0
+		_capture_saving = false
 
 
 func _step_capture_pilar6_7(_real_dt: float) -> void:

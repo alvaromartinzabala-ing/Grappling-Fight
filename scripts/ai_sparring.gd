@@ -2,6 +2,7 @@ class_name AiSparring
 extends RefCounted
 
 var difficulty: int = 1
+var archetype: String = "balanced"
 var practice_mode: String = ""
 var practice_drill: String = ""
 
@@ -398,8 +399,16 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 		_tactic = "pull" if _rng.randf() < 0.54 else "push"
 
 	var grab_dist: float = self_j.get_grab_range() - 8.0
+	var dom_grip_eff: float = minf(0.95, _dom_grip_chance + (0.12 if archetype == "thrower" else 0.0))
+	var sig_throw_eff: float = minf(0.95, _sig_throw_chance + (0.14 if archetype == "thrower" else (0.12 if (archetype == "wrestler" and self_j.leg_takedowns_allowed) else 0.0)))
 	if not self_j.is_gripping:
 		var shoot_prob: float = (0.03 if difficulty == 0 else (0.055 if difficulty == 1 else (0.085 if difficulty == 2 else 0.12))) * (2.2 if is_wrestling else (1.35 if is_sub_only else 1.0))
+		if archetype == "wrestler" and self_j.leg_takedowns_allowed:
+			shoot_prob *= 1.65
+		elif archetype == "ground" and self_j.leg_takedowns_allowed:
+			shoot_prob *= 1.35
+		elif archetype == "thrower":
+			shoot_prob *= 0.60
 		if self_j.leg_takedowns_allowed and dist >= 88.0 and dist <= Judoka.SHOOT_MAX_DIST - 6.0 and not opp.is_low_posture() and _attack_cooldown <= 0.0 and self_j.throw_cooldown <= 0.0 and self_j.stamina >= Judoka.SHOOT_COST and _rng.randf() < shoot_prob:
 			shoot = true
 			_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
@@ -422,7 +431,7 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 			move_x = -dir_to_opp
 			grab = true
 			_think_timer = _rng.randf_range(_think_min, _think_max)
-		elif self_j.grip_tier == 1 and self_j.can_upgrade_grip() and _think_timer <= 0.0 and _rng.randf() < _dom_grip_chance:
+		elif self_j.grip_tier == 1 and self_j.can_upgrade_grip() and _think_timer <= 0.0 and _rng.randf() < dom_grip_eff:
 			move_x = dir_to_opp * 0.45
 			grab = true
 			_think_timer = _rng.randf_range(_think_min, _think_max)
@@ -444,11 +453,11 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 			thresh = minf(thresh, 0.26)
 
 		if _attack_cooldown <= 0.0 and self_j.throw_cooldown <= 0.0 and dist <= Judoka.THROW_MAX_DIST - 6.0:
-			if self_j.can_suplex() and _rng.randf() < _sig_throw_chance:
+			if self_j.can_suplex() and _rng.randf() < sig_throw_eff:
 				move_x = -dir_to_opp
 				smart = true
 				_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
-			elif self_j.can_uchi_mata() and _rng.randf() < _sig_throw_chance:
+			elif self_j.can_uchi_mata() and _rng.randf() < sig_throw_eff:
 				move_x = dir_to_opp
 				smart = true
 				_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
@@ -542,18 +551,21 @@ func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta:
 	var dist: float = self_j.torso.global_position.distance_to(opp.torso.global_position)
 	var p1_ref: Judoka = opp if self_id == 2 else self_j
 	var p2_ref: Judoka = self_j if self_id == 2 else opp
+	var gt_eff: float = minf(0.95, _ground_tactics_chance + (0.15 if archetype == "ground" else 0.0))
 	if self_j.ground_role == "top":
 		move_x = to_opp_x * 0.85
 		if not self_j.is_gripping and dist <= self_j.get_grab_range() + 18.0:
 			grab = true
 		if gj.current_pos == GroundJudge.POS_GUARD and gj.guard_posture < GroundJudge.GUARD_POSTURE_HIGH:
-			if _guard_posture_hold <= 0.0 and _ground_cd <= 0.0 and _rng.randf() < _ground_tactics_chance:
+			if _guard_posture_hold <= 0.0 and _ground_cd <= 0.0 and _rng.randf() < gt_eff:
 				_guard_posture_hold = _rng.randf_range(0.45, 0.85)
 				_ground_cd = 0.65
 			if _guard_posture_hold > 0.0 and stamina > 10.0:
 				standup = true
 		var top_sub_prob: float = 0.03 if difficulty == 0 else (0.06 if difficulty == 1 else (0.10 if difficulty == 2 else 0.15))
 		if gj.ruleset_mode == "sub_only":
+			top_sub_prob *= 1.85
+		if archetype == "ground" and gj.submissions_allowed:
 			top_sub_prob *= 1.85
 		if gj.pin_enabled and (gj.current_pos == GroundJudge.POS_MOUNT or gj.current_pos == GroundJudge.POS_NORTH_SOUTH or gj.pin_active):
 			posture_y = 0.90
@@ -569,10 +581,10 @@ func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta:
 		move_x = -to_opp_x * 0.7
 		var upa_prob: float = 0.26 if difficulty == 0 else (0.42 if difficulty == 1 else (0.58 if difficulty == 2 else 0.74))
 		if gj.current_pos == GroundJudge.POS_GUARD and _ground_cd <= 0.0:
-			if gj.can_scissor_sweep(self_id, p1_ref, p2_ref) and _rng.randf() < _ground_tactics_chance:
+			if gj.can_scissor_sweep(self_id, p1_ref, p2_ref) and _rng.randf() < gt_eff:
 				if gj.try_guard_scissor_sweep(self_id, p1_ref, p2_ref):
 					_ground_cd = _rng.randf_range(0.85, 1.35)
-			elif gj.guard_posture > GroundJudge.GUARD_POSTURE_BROKEN and stamina >= GroundJudge.GUARD_POSTURE_BREAK_MIN_STAM and _rng.randf() < _ground_tactics_chance:
+			elif gj.guard_posture > GroundJudge.GUARD_POSTURE_BROKEN and stamina >= GroundJudge.GUARD_POSTURE_BREAK_MIN_STAM and _rng.randf() < gt_eff:
 				if gj.try_break_guard_posture(self_id, p1_ref, p2_ref):
 					_ground_cd = _rng.randf_range(0.55, 0.95)
 		if gj.pin_enabled and gj.pin_timer > 0.20:

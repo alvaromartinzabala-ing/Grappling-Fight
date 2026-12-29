@@ -2337,8 +2337,104 @@ func _run_checks() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_cfg_p67))
 	main.return_to_title()
 
+	# (26) Pilar 6.8 — Quick Tournament (4/8), partial fatigue, archetype legality, R/Tab block & persistence
+	var tm4 := TournamentManager.new()
+	tm4.start_tournament(4, "judo", "gi", 1, 101)
+	_assert(tm4.state == "bracket" and tm4.rounds.size() == 2, "P6.8 4-fighter bracket must have 2 rounds")
+	for m4: Dictionary in tm4.rounds[0]:
+		for k_f: String in ["a", "b"]:
+			var f4: Dictionary = m4[k_f]
+			if not bool(f4.get("is_player", false)):
+				_assert(str(f4["archetype"]) in ["thrower", "balanced"], "P6.8 judo illegal archetype: %s" % str(f4["archetype"]))
+	tm4.begin_current_p1_match()
+	tm4.report_p1_result(false, "Ippon", 0.35, 42.0)
+	_assert(tm4.state == "eliminated", "P6.8 losing SF must set state=eliminated")
+	_assert(tm4.get_p1_history().size() == 1 and not bool(tm4.get_p1_history()[0]["won"]), "P6.8 elimination history mismatch")
+
+	var tm8 := TournamentManager.new()
+	tm8.start_tournament(8, "wrestling", "gi", 2, 202)
+	_assert(tm8.size == 8 and tm8.rounds.size() == 3 and tm8.attire_mode == "nogi", "P6.8 wrestling tournament must force nogi & 3 rounds")
+	for m8: Dictionary in tm8.rounds[0]:
+		for k_f8: String in ["a", "b"]:
+			var f8: Dictionary = m8[k_f8]
+			if not bool(f8.get("is_player", false)):
+				_assert(str(f8["archetype"]) != "ground", "P6.8 wrestling must forbid ground archetype")
+	# Simulate full 8-fighter championship run
+	tm8.begin_current_p1_match()
+	tm8.report_p1_result(true, "Pin", 0.55, 28.0)
+	_assert(tm8.state == "bracket" and tm8.current_round_idx == 1, "P6.8 QF win must advance to SF")
+	_assert(tm8.p1_stamina_carry >= TournamentManager.FATIGUE_MIN and tm8.p1_stamina_carry <= TournamentManager.FATIGUE_MAX, "P6.8 fatigue out of bounds: %.3f" % tm8.p1_stamina_carry)
+	for m_qf: Dictionary in tm8.rounds[0]:
+		_assert(bool(m_qf["played"]) and str(m_qf["method"]) != "", "P6.8 AI vs AI QF matches must resolve")
+	tm8.begin_current_p1_match()
+	tm8.report_p1_result(true, "Tech Fall", 0.10, 95.0)
+	_assert(tm8.state == "bracket" and tm8.current_round_idx == 2, "P6.8 SF win must advance to Final")
+	_assert(tm8.p1_stamina_carry >= TournamentManager.FATIGUE_MIN and tm8.p1_stamina_carry <= TournamentManager.FATIGUE_MAX, "P6.8 heavy fatigue clamp failed: %.3f" % tm8.p1_stamina_carry)
+	_assert(tm8.get_current_opponent_belt() == 3, "P6.8 Final boss belt should scale to Black (3) when base_belt >= 2")
+	tm8.begin_current_p1_match()
+	tm8.report_p1_result(true, "Puntos", 1.0, 0.0)
+	_assert(tm8.state == "champion" and tm8.get_p1_history().size() == 3, "P6.8 Final win must set state=champion with 3 history entries")
+	_assert(tm8.p1_stamina_carry <= TournamentManager.FATIGUE_MAX, "P6.8 fresh fatigue upper clamp failed")
+
+	# Full MatchController integration: official R/Tab block, stamina carry, HUD name & cleanup
+	main.start_tournament(4, "grappling", "gi", 1, 303)
+	_assert(main.match_state == "tournament" and main.tournament.state == "bracket", "P6.8 start_tournament must enter tournament overlay")
+	var opp_t_info: Dictionary = main.tournament.get_current_opponent()
+	var opp_t_name: String = str(opp_t_info.get("name", "")).to_upper()
+	main.start_next_tournament_match(true)
+	_assert(main.match_state == "playing" and main.tournament.state == "in_match", "P6.8 start_next_tournament_match must start live match")
+	_assert(main.p2_name_label.text == opp_t_name, "P6.8 P2Card name mismatch: %s vs %s" % [main.p2_name_label.text, opp_t_name])
+	_assert(main.round_label.text.begins_with("SEMIFINAL"), "P6.8 round label should show SEMIFINAL, got %s" % main.round_label.text)
+	var pre_rn: int = main.round_number
+	var pre_ai: bool = main.vs_ai
+	var ev_r_t := InputEventAction.new()
+	ev_r_t.action = "restart_round"
+	ev_r_t.pressed = true
+	main._unhandled_input(ev_r_t)
+	var ev_tab_t := InputEventAction.new()
+	ev_tab_t.action = "toggle_ai"
+	ev_tab_t.pressed = true
+	main._unhandled_input(ev_tab_t)
+	_assert(main.round_number == pre_rn and main.vs_ai == pre_ai, "P6.8 R/Tab must remain strictly blocked during tournament match")
+	main.set_paused(true)
+	_assert(main.btn_restart_match.disabled, "P6.8 Pause RestartMatchBtn must be disabled during tournament match")
+	main.set_paused(false)
+
+	# Simulate winning SF -> carry fatigue to Final
+	main._finish_match(1, "SUMISIÓN — MATALEÓN")
+	main.flush_match_over_overlay()
+	_assert(main.tournament.state == "bracket" and main.btn_rematch.text == "VER LLAVE", "P6.8 SF win overlay must show VER LLAVE")
+	var carry_final: float = main.tournament.p1_stamina_carry
+	_assert(carry_final >= TournamentManager.FATIGUE_MIN and carry_final <= TournamentManager.FATIGUE_MAX, "P6.8 live SF carry out of bounds")
+	main.start_next_tournament_match(true)
+	_assert(absf(main.p1.stamina - Judoka.MAX_STAMINA * carry_final) < 1.5, "P6.8 Final must apply carried fatigue to P1 stamina")
+	# Simulate losing/winning Final check via champion + ProgressionManager temp file
+	main.progression.persistence_enabled = false
+	var tmp_rec_p68: String = "user://test_p68_records.json"
+	var f_old := FileAccess.open(tmp_rec_p68, FileAccess.WRITE)
+	_assert(f_old != null, "P6.8 failed creating legacy records file")
+	f_old.store_string("{\"total_matches\":3,\"wins\":2}")
+	f_old.close()
+	var pm_p68 := ProgressionManager.new()
+	pm_p68.persistence_enabled = true
+	pm_p68.load_records(tmp_rec_p68)
+	_assert(pm_p68.tournaments_won == 0, "P6.8 legacy records migration must default tournaments_won=0")
+	pm_p68.record_tournament_win(true, tmp_rec_p68)
+	var pm_p68_reload := ProgressionManager.new()
+	pm_p68_reload.persistence_enabled = true
+	pm_p68_reload.load_records(tmp_rec_p68)
+	_assert(pm_p68_reload.tournaments_won == 1, "P6.8 tournaments_won did not persist across reload")
+	if FileAccess.file_exists(tmp_rec_p68):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_rec_p68))
+
+	main._finish_match(1, "IPPON")
+	main.flush_match_over_overlay()
+	_assert(main.tournament.state == "champion" and main.winner_label.text == "CAMPEÓN DEL TORNEO", "P6.8 Final win must display CAMPEÓN DEL TORNEO")
+	main.return_to_title()
+	_assert(main.tournament.state == "inactive" and main.ai.archetype == "balanced" and main.p2_name_label.text == "AZUL" and main.vs_p2_name_label.text == "AZUL" and main.btn_rematch.text == "REVANCHA", "P6.8 return_to_title must fully clean tournament state")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DRILL_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 PILAR6_5_STATS_DRILLS_OK=1 PILAR6_6_AUDIO_ATMOS_OK=1 PILAR6_7_GAMEPAD_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DRILL_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 PILAR6_5_STATS_DRILLS_OK=1 PILAR6_6_AUDIO_ATMOS_OK=1 PILAR6_7_GAMEPAD_OK=1 PILAR6_8_TOURNAMENT_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, sweep_jerr, drill_jerr, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 

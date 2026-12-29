@@ -48,6 +48,7 @@ var matches_by_mode: Dictionary = {"judo": 0, "sub_only": 0, "grappling": 0, "wr
 var ippons: int = 0
 var submissions: int = 0
 var pins: int = 0
+var tournaments_won: int = 0
 var finishes: Dictionary = {"ippon": 0, "submission": 0, "pin": 0, "points": 0, "tech_fall": 0}
 var subs_used: Dictionary = {
 	"guillotine": 0,
@@ -79,6 +80,7 @@ func reset_records(save_now: bool = false, path: String = DEFAULT_PATH) -> void:
 	ippons = 0
 	submissions = 0
 	pins = 0
+	tournaments_won = 0
 	finishes = {"ippon": 0, "submission": 0, "pin": 0, "points": 0, "tech_fall": 0}
 	subs_used = {
 		"guillotine": 0,
@@ -186,6 +188,7 @@ func load_records(path: String = DEFAULT_PATH) -> void:
 	ippons = maxi(0, _safe_int(d.get("ippons", 0), 0))
 	submissions = maxi(0, _safe_int(d.get("submissions", 0), 0))
 	pins = maxi(0, _safe_int(d.get("pins", 0), 0))
+	tournaments_won = maxi(0, _safe_int(d.get("tournaments_won", 0), 0))
 
 	# Migration-safe finishes
 	var fin: Variant = d.get("finishes", null)
@@ -247,6 +250,7 @@ func save_records(path: String = DEFAULT_PATH) -> Error:
 		"ippons": ippons,
 		"submissions": submissions,
 		"pins": pins,
+		"tournaments_won": tournaments_won,
 		"finishes": finishes,
 		"subs_used": subs_used,
 		"total_match_seconds": total_match_seconds,
@@ -278,6 +282,12 @@ func save_records(path: String = DEFAULT_PATH) -> Error:
 	if ren_err != OK and FileAccess.file_exists(tmp_path):
 		DirAccess.remove_absolute(abs_tmp)
 	return ren_err
+
+
+func record_tournament_win(save_now: bool = true, path: String = DEFAULT_PATH) -> void:
+	tournaments_won += 1
+	if save_now and persistence_enabled:
+		save_records(path)
 
 
 func record_match(

@@ -925,6 +925,40 @@ size_flags_horizontal = 3
 custom_minimum_size = Vector2(0, 40)
 text = "2P LOCAL"
 
+[node name="ModeTournament" type="Button" parent="HUD/SetupScreen/Panel/VBox/ModeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 40)
+text = "TORNEO"
+
+[node name="TournamentSection" type="VBoxContainer" parent="HUD/SetupScreen/Panel/VBox"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="TourHeading" type="Label" parent="HUD/SetupScreen/Panel/VBox/TournamentSection"]
+layout_mode = 2
+text = "TAMAÑO DEL TORNEO"
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 1)
+
+[node name="TourRow" type="HBoxContainer" parent="HUD/SetupScreen/Panel/VBox/TournamentSection"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="TourSize4" type="Button" parent="HUD/SetupScreen/Panel/VBox/TournamentSection/TourRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 38)
+text = "4 LUCHADORES"
+
+[node name="TourSize8" type="Button" parent="HUD/SetupScreen/Panel/VBox/TournamentSection/TourRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 38)
+text = "8 LUCHADORES"
+
 [node name="DiffSection" type="VBoxContainer" parent="HUD/SetupScreen/Panel/VBox"]
 layout_mode = 2
 theme_override_constants/separation = 6
