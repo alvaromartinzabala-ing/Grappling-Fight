@@ -858,6 +858,41 @@ func play_signal(signal_name: String) -> void:
 		})
 
 
+func play_ui_move() -> void:
+	_push_voice({
+		"bus": "ui",
+		"kind": "tone",
+		"t": 0.0,
+		"dur": 0.028,
+		"freq": 780.0,
+		"phase": 0.0,
+		"gain": 0.11,
+	})
+
+
+func play_intro_impact() -> void:
+	_push_voice({
+		"bus": "ui",
+		"kind": "thud",
+		"t": 0.0,
+		"dur": 0.34,
+		"f0": 128.0,
+		"f1": 38.0,
+		"phase": 0.0,
+		"gain": 0.42,
+	})
+	_push_voice({
+		"bus": "ui",
+		"kind": "tone",
+		"delay": 0.03,
+		"t": 0.0,
+		"dur": 0.22,
+		"freq": 520.0,
+		"phase": 0.0,
+		"gain": 0.10,
+	})
+
+
 func play_ui_hover() -> void:
 	_push_voice({
 		"bus": "ui",

@@ -63,6 +63,7 @@ var fps_limit: int = 0
 var show_fps: bool = false
 var brightness: float = 1.0
 var particle_level: int = 2
+var screen_shake_enabled: bool = true
 var skip_intro: bool = false
 var title_demo_enabled: bool = true
 var p1_mouse_enabled: bool = true
@@ -227,6 +228,7 @@ func load_settings(path: String = DEFAULT_PATH) -> void:
 	show_fps = bool(cfg.get_value("display", "show_fps", false))
 	brightness = clampf(float(cfg.get_value("display", "brightness", 1.0)), 0.75, 1.30)
 	particle_level = clampi(int(cfg.get_value("display", "particle_level", 2)), 0, 3)
+	screen_shake_enabled = bool(cfg.get_value("display", "screen_shake_enabled", true))
 	skip_intro = bool(cfg.get_value("display", "skip_intro", false))
 	title_demo_enabled = bool(cfg.get_value("display", "title_demo_enabled", true))
 	p1_mouse_enabled = bool(cfg.get_value("controls", "p1_mouse_enabled", true))
@@ -270,6 +272,7 @@ func save_settings(path: String = DEFAULT_PATH) -> Error:
 	cfg.set_value("display", "show_fps", show_fps)
 	cfg.set_value("display", "brightness", clampf(brightness, 0.75, 1.30))
 	cfg.set_value("display", "particle_level", clampi(particle_level, 0, 3))
+	cfg.set_value("display", "screen_shake_enabled", screen_shake_enabled)
 	cfg.set_value("display", "skip_intro", skip_intro)
 	cfg.set_value("display", "title_demo_enabled", title_demo_enabled)
 	cfg.set_value("controls", "p1_mouse_enabled", p1_mouse_enabled)
@@ -300,6 +303,7 @@ func reset_defaults(save_now: bool = false, path: String = DEFAULT_PATH) -> void
 	show_fps = false
 	brightness = 1.0
 	particle_level = 2
+	screen_shake_enabled = true
 	skip_intro = false
 	title_demo_enabled = true
 	p1_mouse_enabled = true

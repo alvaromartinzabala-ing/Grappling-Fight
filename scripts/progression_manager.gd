@@ -69,6 +69,7 @@ var unlocked_achievements: Array[String] = []
 var selected_p1_cosmetic: String = "ivory"
 var equipped_p1_belt: String = "auto"
 var selected_dojo_theme: String = "traditional"
+var wardrobe_seen_ids: Array[String] = []
 var persistence_enabled: bool = true
 
 
@@ -100,6 +101,7 @@ func reset_records(save_now: bool = false, path: String = DEFAULT_PATH) -> void:
 	selected_p1_cosmetic = "ivory"
 	equipped_p1_belt = "auto"
 	selected_dojo_theme = "traditional"
+	wardrobe_seen_ids.clear()
 	if save_now:
 		save_records(path)
 
@@ -238,6 +240,15 @@ func load_records(path: String = DEFAULT_PATH) -> void:
 	var theme_id: String = _safe_str(d.get("selected_dojo_theme", "traditional"), "traditional")
 	selected_dojo_theme = theme_id if is_dojo_theme_unlocked(theme_id) else "traditional"
 
+	var ws: Variant = d.get("wardrobe_seen_ids", null)
+	if ws is Array:
+		wardrobe_seen_ids.clear()
+		for item_w: Variant in (ws as Array):
+			if item_w is String and (item_w as String) not in wardrobe_seen_ids:
+				wardrobe_seen_ids.append(item_w as String)
+	else:
+		wardrobe_seen_ids = _get_unlocked_wardrobe_ids()
+
 
 func save_records(path: String = DEFAULT_PATH) -> Error:
 	if not persistence_enabled:
@@ -263,6 +274,7 @@ func save_records(path: String = DEFAULT_PATH) -> Error:
 		"selected_p1_cosmetic": selected_p1_cosmetic,
 		"equipped_p1_belt": equipped_p1_belt,
 		"selected_dojo_theme": selected_dojo_theme,
+		"wardrobe_seen_ids": wardrobe_seen_ids,
 	}
 	var tmp_path: String = path + ".tmp"
 	var f: FileAccess = FileAccess.open(tmp_path, FileAccess.WRITE)
@@ -530,6 +542,70 @@ func select_dojo_theme(theme_id: String) -> bool:
 		return false
 	selected_dojo_theme = theme_id
 	return true
+
+
+func _get_unlocked_wardrobe_ids() -> Array[String]:
+	var out: Array[String] = []
+	for cinfo: Dictionary in COSMETICS:
+		var cid: String = str(cinfo["id"])
+		if cid != "ivory" and is_cosmetic_unlocked(cid):
+			out.append("cos:" + cid)
+	for tinfo: Dictionary in DOJO_THEMES:
+		var tid: String = str(tinfo["id"])
+		if tid != "traditional" and is_dojo_theme_unlocked(tid):
+			out.append("theme:" + tid)
+	return out
+
+
+func has_unseen_wardrobe_unlocks() -> bool:
+	for wid: String in _get_unlocked_wardrobe_ids():
+		if wid not in wardrobe_seen_ids:
+			return true
+	return false
+
+
+func mark_wardrobe_seen(save_now: bool = true, path: String = DEFAULT_PATH) -> void:
+	wardrobe_seen_ids = _get_unlocked_wardrobe_ids()
+	if save_now and persistence_enabled:
+		save_records(path)
+
+
+func get_next_unlock_progress() -> Dictionary:
+	var bprog: Dictionary = get_next_belt_progress()
+	var cur_i: int = int(bprog["current_idx"])
+	var nxt_i: int = int(bprog["next_idx"])
+	if cur_i < 3:
+		var r_b: float = clampf(float(bprog["ratio"]), 0.0, 1.0)
+		return {
+			"kind": "belt",
+			"label": I18n.t("belt.full.%d" % nxt_i),
+			"current": int(bprog["current_wins"]),
+			"target": int(bprog["target_wins"]),
+			"ratio": r_b,
+			"pct": int(round(r_b * 100.0)),
+		}
+	for ainfo: Dictionary in ACHIEVEMENTS:
+		var aid: String = str(ainfo["id"])
+		if not is_achievement_unlocked(aid):
+			var cur_a: int = mini(3, best_streak) if aid == "streak_3" else 0
+			var tgt_a: int = 3 if aid == "streak_3" else 1
+			var r_a: float = clampf(float(cur_a) / float(tgt_a), 0.0, 1.0)
+			return {
+				"kind": "achievement",
+				"label": get_achievement_title(aid),
+				"current": cur_a,
+				"target": tgt_a,
+				"ratio": r_a,
+				"pct": int(round(r_a * 100.0)),
+			}
+	return {
+		"kind": "max",
+		"label": I18n.t("title.next_max"),
+		"current": 1,
+		"target": 1,
+		"ratio": 1.0,
+		"pct": 100,
+	}
 
 
 func get_mode_win_rate(mode_id: String) -> float:

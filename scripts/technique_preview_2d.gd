@@ -147,6 +147,7 @@ const GOLD_COL: Color = Color("E6B856")
 const RED_COL: Color = Color("D94B3B")
 
 var technique_id: String = "seoi"
+var compact_mode: bool = false
 var _phase: float = 0.0
 var _font: Font
 
@@ -361,7 +362,7 @@ func _draw() -> void:
 
 	_draw_pulse_point(focus_pt, RED_COL if get_technique(technique_id)["cat"] == "subs" or technique_id == "pin" else GOLD_COL)
 
-	if _font != null:
+	if _font != null and not compact_mode:
 		var t_info: Dictionary = get_technique(technique_id)
 		var tag_txt: String = "CONTROL: %s" % str(t_info.get("control", "")).to_upper()
 		draw_string(_font, Vector2(14.0, 24.0), tag_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("D9A94E", 0.92))

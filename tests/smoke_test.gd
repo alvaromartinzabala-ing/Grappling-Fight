@@ -2482,9 +2482,56 @@ func _run_checks() -> void:
 	main.apply_localization()
 	_assert(main.btn_play.text == "JUGAR" and main.btn_opt_language.text == "Idioma: ESPAÑOL", "P6.9 failed restoring Spanish cleanly")
 
+	# (28) Pilar 6.10a — Skippable intro, gold bar + context card, diagonal wipe, unlock progress & shortcuts
+	main.show_title_intro()
+	_assert(main._title_intro_active and main._title_intro_overlay.visible and not main.left_rail.visible, "P6.10a intro splash must hide LeftRail")
+	var ev_intro := InputEventAction.new()
+	ev_intro.action = "ui_accept"
+	ev_intro.pressed = true
+	main._unhandled_input(ev_intro)
+	_assert(not main._title_intro_active and not main._title_intro_overlay.visible and main.left_rail.visible, "P6.10a intro must dismiss immediately on input")
+	_assert(main.get_viewport().gui_get_focus_owner() == main.btn_play, "P6.10a dismissing intro must focus PlayBtn")
+	main.return_to_title()
+	_assert(not main._title_intro_active, "P6.10a intro must not reappear on return_to_title()")
+
+	main._on_title_nav_selected(main.btn_practice, "practice")
+	_assert(main._title_ctx_slot == "practice" and main._ctx_preview_wrap.visible and main._ctx_preview.technique_id == "armbar", "P6.10a context card must show Armbar preview on Practice")
+	main._on_title_nav_selected(main.btn_title_options, "options")
+	_assert(main._title_ctx_slot == "options" and not main._ctx_preview_wrap.visible, "P6.10a context card must hide preview on Options")
+	main.open_setup_screen()
+	_assert(not main._title_context_card.visible, "P6.10a context card must hide when opening another screen")
+	_assert(main.menu_fx_overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE and main.menu_fx_overlay.is_wipe_active(), "P6.10a diagonal wipe must activate non-blockingly")
+	main.return_to_title()
+
+	var pm_p610 := ProgressionManager.new()
+	pm_p610.persistence_enabled = false
+	var nxt0: Dictionary = pm_p610.get_next_unlock_progress()
+	_assert(str(nxt0["kind"]) == "belt" and int(nxt0["target"]) == 3, "P6.10a fresh profile next unlock must be Blue belt (3 wins)")
+	_assert(not pm_p610.has_unseen_wardrobe_unlocks(), "P6.10a fresh profile must have no unseen wardrobe unlocks")
+	pm_p610.unlocked_achievements.append("first_match")
+	_assert(pm_p610.has_unseen_wardrobe_unlocks(), "P6.10a unlocking first_match must flag unseen wardrobe unlock")
+	pm_p610.mark_wardrobe_seen(false)
+	_assert(not pm_p610.has_unseen_wardrobe_unlocks(), "P6.10a mark_wardrobe_seen must clear unseen flag")
+
+	main.settings.set_active_input_device("kbm")
+	main._refresh_title_shortcut_strip()
+	_assert("Enter" in main._title_shortcut_label.text, "P6.10a shortcut strip must show Enter for kbm")
+	main.settings.set_active_input_device("gamepad")
+	main.settings.set_gamepad_glyph_mode("xbox")
+	main._refresh_title_shortcut_strip()
+	_assert("[A]" in main._title_shortcut_label.text and "[B]" in main._title_shortcut_label.text, "P6.10a shortcut strip must show Xbox A/B")
+	main.settings.set_gamepad_glyph_mode("ps")
+	main._refresh_title_shortcut_strip()
+	_assert("[✕]" in main._title_shortcut_label.text and "[○]" in main._title_shortcut_label.text, "P6.10a shortcut strip must show PS glyphs")
+	main.settings.set_active_input_device("kbm")
+	main.settings.set_gamepad_glyph_mode("auto")
+	main._refresh_title_shortcut_strip()
+	var i18n_val_610: Dictionary = I18n.validate_dictionaries()
+	_assert(bool(i18n_val_610.get("ok", false)), "P6.10a I18n validation failed after adding Menu Pro keys")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DRILL_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 PILAR6_5_STATS_DRILLS_OK=1 PILAR6_6_AUDIO_ATMOS_OK=1 PILAR6_7_GAMEPAD_OK=1 PILAR6_8_TOURNAMENT_OK=1 PILAR6_9_I18N_OK=1 I18N_KEYS=%d AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, sweep_jerr, drill_jerr, dl_dx, head_ang_vel, head_rel_rot, int(i18n_val.get("count", 0)), at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DRILL_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 PILAR6_5_STATS_DRILLS_OK=1 PILAR6_6_AUDIO_ATMOS_OK=1 PILAR6_7_GAMEPAD_OK=1 PILAR6_8_TOURNAMENT_OK=1 PILAR6_9_I18N_OK=1 PILAR6_10A_MENU_UX_OK=1 I18N_KEYS=%d AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, sweep_jerr, drill_jerr, dl_dx, head_ang_vel, head_rel_rot, int(i18n_val_610.get("count", 0)), at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()

@@ -423,6 +423,30 @@ var _capture_pilar6_6: bool = false
 var _capture_pilar6_7: bool = false
 var _capture_pilar6_8: bool = false
 var _capture_pilar6_9: bool = false
+var _capture_pilar6_10a: bool = false
+var _title_intro_shown_once: bool = false
+var _title_intro_active: bool = false
+var _title_intro_overlay: Control
+var _intro_logo_wrap: Control
+var _intro_prompt_label: Label
+var _intro_pulse_time: float = 0.0
+var _intro_tween: Tween
+var _intro_shake_remaining: float = 0.0
+var _left_rail_gold_bar: ColorRect
+var _gold_bar_tween: Tween
+var _title_context_card: PanelContainer
+var _ctx_title_label: Label
+var _ctx_body_label: Label
+var _ctx_extra_label: Label
+var _ctx_preview_wrap: Control
+var _ctx_preview: TechniquePreview2D
+var _ctx_card_tween: Tween
+var _title_ctx_slot: String = "play"
+var _wardrobe_new_badge: Label
+var _records_next_label: Label
+var _records_prog_fill: ColorRect
+var _title_shortcut_label: Label
+var _last_focused_nav_btn: Button
 var _keybind_labels: Dictionary = {}
 var _stats_hdr_h1: Label
 var _stats_hdr_hm: Label
@@ -598,6 +622,7 @@ func _ready() -> void:
 	_build_drill_selectors()
 	_build_drill_pill()
 	_build_tournament_overlay()
+	_build_title_pro_ux()
 	_wire_ground_signals()
 	tutorial.lesson_started.connect(_on_tutorial_lesson_started)
 	tutorial.lesson_completed.connect(_on_tutorial_lesson_completed)
@@ -612,7 +637,17 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar6-9" in uargs:
+	if "--capture-pilar6-10a" in uargs:
+		_capture_pilar6_10a = true
+		_capture_dir = "/tmp/gf_pilar6_10a"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_frame = 0
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+		progression.persistence_enabled = false
+	elif "--capture-pilar6-9" in uargs:
 		_capture_pilar6_9 = true
 		_capture_dir = "/tmp/gf_pilar6_9"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -852,6 +887,8 @@ func _ready() -> void:
 		_capture_dir = "/tmp/gf_ground_2d"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
 		_start_capture_ground_2d()
+	if not _title_intro_shown_once and DisplayServer.get_name() != "headless" and not _has_any_capture_arg(uargs):
+		show_title_intro()
 
 
 func _wire_ground_signals() -> void:
@@ -1731,7 +1768,7 @@ func _wire_button_fx(btn: Button, kind: String = "confirm", context_tag: String 
 			menu_fx_overlay.trigger_hover_fx(btn, context_tag, accent)
 	)
 	btn.focus_entered.connect(func() -> void:
-		sound_fx.play_ui_hover()
+		sound_fx.play_ui_move()
 		_animate_button_hover(btn, true, slide_px, 1.015)
 		if menu_fx_overlay != null and is_instance_valid(menu_fx_overlay):
 			menu_fx_overlay.trigger_hover_fx(btn, context_tag, accent)
@@ -1826,12 +1863,24 @@ func _wire_ui() -> void:
 	for nav_btn: Button in [btn_practice, btn_title_wardrobe, btn_title_ach, btn_title_options, btn_quit]:
 		UiThemeBuilder.apply_nav_button(nav_btn)
 
-	_wire_button_fx(btn_play, "confirm", "COMBATE OFICIAL · 3 DISCIPLINAS", 10.0, UiThemeBuilder.GOLD_BRIGHT)
-	_wire_button_fx(btn_practice, "confirm", "DOJO DE ENTRENAMIENTO · 6 LECCIONES", 10.0, UiThemeBuilder.GOLD_BRIGHT)
-	_wire_button_fx(btn_title_wardrobe, "confirm", "CINTURÓN, INDUMENTARIA Y TATAMI", 10.0, Color("6EA8FF"))
-	_wire_button_fx(btn_title_ach, "confirm", "HAZAÑAS Y PROGRESO", 10.0, UiThemeBuilder.GOLD_BRIGHT)
-	_wire_button_fx(btn_title_options, "confirm", "VIDEO, AUDIO Y CONTROLES", 10.0, Color("A4AFC2"))
-	_wire_button_fx(btn_quit, "back", "SALIR DEL DOJO", 10.0, UiThemeBuilder.CRIMSON_HOVER)
+	_wire_button_fx(btn_play, "confirm", "", 10.0, UiThemeBuilder.GOLD_BRIGHT)
+	_wire_button_fx(btn_practice, "confirm", "", 10.0, UiThemeBuilder.GOLD_BRIGHT)
+	_wire_button_fx(btn_title_wardrobe, "confirm", "", 10.0, Color("6EA8FF"))
+	_wire_button_fx(btn_title_ach, "confirm", "", 10.0, UiThemeBuilder.GOLD_BRIGHT)
+	_wire_button_fx(btn_title_options, "confirm", "", 10.0, Color("A4AFC2"))
+	_wire_button_fx(btn_quit, "back", "", 10.0, UiThemeBuilder.CRIMSON_HOVER)
+	for pair: Array in [
+		[btn_play, "play"],
+		[btn_practice, "practice"],
+		[btn_title_wardrobe, "wardrobe"],
+		[btn_title_ach, "ach"],
+		[btn_title_options, "options"],
+		[btn_quit, "quit"],
+	]:
+		var nav_b: Button = pair[0] as Button
+		var nav_id: String = str(pair[1])
+		nav_b.focus_entered.connect(_on_title_nav_selected.bind(nav_b, nav_id))
+		nav_b.mouse_entered.connect(_on_title_nav_selected.bind(nav_b, nav_id))
 
 	for b: Button in [btn_records_open, btn_title_guide, btn_prev_gi, btn_prev_nogi, btn_prev_singlet, btn_belt_auto, btn_belt_white, btn_belt_blue, btn_belt_purple, btn_belt_black, btn_ward_cos_ivory, btn_ward_cos_charcoal, btn_ward_cos_crimson, btn_ward_cos_gold, btn_ward_theme_trad, btn_ward_theme_tourn, btn_ward_theme_night, guide_tab_controls, guide_tab_throws, guide_tab_ground, guide_tab_subs, btn_rule_judo, btn_rule_classic, btn_rule_sub, btn_rule_grappling, btn_rule_wrestling, btn_attire_gi, btn_attire_nogi, btn_cos_ivory, btn_cos_charcoal, btn_cos_crimson, btn_cos_gold, btn_mode_ai, btn_mode_2p, btn_mode_tournament, btn_tour_4, btn_tour_8, btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3, btn_start, tab_video_btn, tab_audio_btn, tab_controls_btn, btn_res_1280, btn_res_1600, btn_res_1920, btn_fps_30, btn_fps_60, btn_fps_120, btn_fps_0, btn_part_0, btn_part_1, btn_part_2, btn_part_3, btn_ctrl_mouse, btn_ctrl_kb, btn_resume, btn_restart_match, btn_pause_options, btn_pause_guide, btn_rematch, btn_start_tutorial, btn_start_free, btn_tut_skip, btn_tut_go_combat, btn_tut_go_free, btn_fmode_judo, btn_fmode_classic, btn_fmode_sub, btn_fmode_grap, btn_fmode_wrest, btn_fatt_gi, btn_fatt_nogi, btn_fdummy_idle, btn_fdummy_def, btn_fdummy_spar, btn_dummy_idle, btn_dummy_def, btn_dummy_spar, btn_live_gi, btn_live_nogi]:
 		_wire_button_fx(b, "confirm")
@@ -2001,6 +2050,7 @@ func _wire_ui() -> void:
 
 func open_setup_screen() -> void:
 	stop_title_demo()
+	_hide_title_context_ui()
 	match_state = "setup"
 	title_screen.visible = false
 	wardrobe_screen.visible = false
@@ -2012,14 +2062,19 @@ func open_setup_screen() -> void:
 	_refresh_preview_fighters()
 	if menu_fx_overlay != null:
 		menu_fx_overlay.clear_ribbon()
+		menu_fx_overlay.play_diagonal_wipe(0.28)
 	_fade_in_screen(setup_screen)
 	btn_start.grab_focus()
 
 
 func open_wardrobe_screen() -> void:
 	stop_title_demo()
+	_hide_title_context_ui()
+	progression.mark_wardrobe_seen(true)
+	_refresh_wardrobe_new_badge()
 	if menu_fx_overlay != null:
 		menu_fx_overlay.clear_ribbon()
+		menu_fx_overlay.play_diagonal_wipe(0.28)
 	match_state = "wardrobe"
 	title_screen.visible = false
 	setup_screen.visible = false
@@ -2040,8 +2095,11 @@ func open_wardrobe_screen() -> void:
 func open_options_screen(from_state: String = "title") -> void:
 	if from_state == "title":
 		stop_title_demo()
+		_hide_title_context_ui()
 	if menu_fx_overlay != null:
 		menu_fx_overlay.clear_ribbon()
+		if from_state == "title":
+			menu_fx_overlay.play_diagonal_wipe(0.28)
 	_options_return_state = from_state
 	_rebinding_slot = ""
 	match_state = "options"
@@ -2650,6 +2708,16 @@ func _refresh_records_card() -> void:
 		progression.unlocked_achievements.size(),
 		ProgressionManager.ACHIEVEMENTS.size(),
 	])
+	if _records_next_label != null and _records_prog_fill != null:
+		var nxt_info: Dictionary = progression.get_next_unlock_progress()
+		if str(nxt_info["kind"]) == "max":
+			_records_next_label.text = I18n.t("title.next_max")
+		else:
+			_records_next_label.text = I18n.t("title.next_unlock", [str(nxt_info["label"]), int(nxt_info["pct"])])
+		var parent_tr: Control = _records_prog_fill.get_parent_control()
+		var tr_w: float = maxf(180.0, parent_tr.size.x if (parent_tr != null and parent_tr.size.x > 40.0) else 296.0)
+		_records_prog_fill.offset_right = tr_w * clampf(float(nxt_info["ratio"]), 0.0, 1.0)
+	_refresh_wardrobe_new_badge()
 
 
 func _rebuild_achievements_grid() -> void:
@@ -2923,6 +2991,7 @@ func _on_practice_pressed() -> void:
 
 
 func open_practice_overlay() -> void:
+	_hide_title_context_ui()
 	match_state = "practice_select"
 	title_screen.visible = false
 	setup_screen.visible = false
@@ -2931,6 +3000,8 @@ func open_practice_overlay() -> void:
 	over_overlay.visible = false
 	tutorial_done_overlay.visible = false
 	_refresh_practice_buttons()
+	if menu_fx_overlay != null:
+		menu_fx_overlay.play_diagonal_wipe(0.28)
 	_fade_in_screen(practice_overlay)
 	btn_start_tutorial.grab_focus()
 
@@ -3421,6 +3492,7 @@ func stop_title_demo() -> void:
 
 
 func return_to_title() -> void:
+	var came_from_menu: bool = match_state in ["setup", "wardrobe", "options", "practice_select", "tournament"]
 	stop_title_demo()
 	get_tree().paused = false
 	Engine.time_scale = 1.0
@@ -3495,11 +3567,27 @@ func return_to_title() -> void:
 	sub_banner_label.visible = false
 	_refresh_records_card()
 	_refresh_setup_buttons()
+	_refresh_title_shortcut_strip()
 	if menu_fx_overlay != null:
 		menu_fx_overlay.clear_ribbon()
+		if came_from_menu:
+			menu_fx_overlay.play_diagonal_wipe(0.28)
 	_fade_in_screen(title_screen)
-	_play_title_stagger()
-	btn_play.grab_focus()
+	if not _title_intro_active:
+		if _title_chrome_bg != null:
+			_title_chrome_bg.visible = true
+		left_rail.visible = true
+		if records_card != null:
+			records_card.visible = true
+		btn_title_guide.visible = true
+		if _title_context_card != null:
+			_title_context_card.visible = true
+		if _title_shortcut_label != null:
+			_title_shortcut_label.visible = true
+		_update_title_context_card(_title_ctx_slot, false)
+		_play_title_stagger()
+		btn_play.grab_focus()
+		_move_left_rail_indicator(btn_play, true)
 	if menu_fx_overlay != null:
 		menu_fx_overlay.clear_ribbon()
 	if settings.title_demo_enabled and DisplayServer.get_name() != "headless" and not _is_static_capture_flag():
@@ -3509,7 +3597,7 @@ func return_to_title() -> void:
 	if not _boot_pending_cleared and DisplayServer.get_name() != "headless":
 		_boot_pending_cleared = true
 		BootLoader.clear_boot_pending()
-	if update_manager != null and not _capture_pilar6_9 and not _capture_pilar6_8 and not _capture_pilar6_7 and not _capture_pilar6_6 and not _capture_pilar6_5 and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar6_10a and not _capture_pilar6_9 and not _capture_pilar6_8 and not _capture_pilar6_7 and not _capture_pilar6_6 and not _capture_pilar6_5 and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -3695,21 +3783,38 @@ func _input(event: InputEvent) -> void:
 			settings.set_active_input_device("gamepad")
 			_last_dock_sig = ""
 			_update_action_dock()
+			_refresh_title_shortcut_strip()
+			_refresh_intro_prompt_text()
 	elif event is InputEventJoypadMotion and absf((event as InputEventJoypadMotion).axis_value) > SettingsManager.JOY_HOTSWAP_THRESHOLD:
 		if settings.active_input_device != "gamepad":
 			settings.set_active_input_device("gamepad")
 			_last_dock_sig = ""
 			_update_action_dock()
+			_refresh_title_shortcut_strip()
+			_refresh_intro_prompt_text()
 	elif (event is InputEventKey and (event as InputEventKey).pressed and not event.is_echo()) or (event is InputEventMouseButton and (event as InputEventMouseButton).pressed):
 		if settings.active_input_device != "kbm":
 			settings.set_active_input_device("kbm")
 			_last_dock_sig = ""
 			_update_action_dock()
+			_refresh_title_shortcut_strip()
+			_refresh_intro_prompt_text()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _quitting or event.is_echo():
 		return
+	if _title_intro_active:
+		var dismiss_ev: bool = (
+			(event is InputEventKey and (event as InputEventKey).pressed)
+			or (event is InputEventMouseButton and (event as InputEventMouseButton).pressed)
+			or (event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed)
+			or (event is InputEventAction and event.is_pressed())
+		)
+		if dismiss_ev:
+			get_viewport().set_input_as_handled()
+			dismiss_title_intro(true)
+			return
 	if _rebinding_slot != "" and event is InputEventKey:
 		var rk := event as InputEventKey
 		if rk.pressed:
@@ -3860,6 +3965,18 @@ func _process(_delta: float) -> void:
 		return
 
 	_update_ambient_motes(real_dt)
+	if _title_intro_active:
+		_intro_pulse_time += real_dt
+		if _intro_prompt_label != null:
+			_intro_prompt_label.modulate.a = 0.45 + 0.55 * (0.5 + 0.5 * sin(_intro_pulse_time * 4.2))
+		if _intro_shake_remaining > 0.0 and _title_intro_overlay != null:
+			_intro_shake_remaining = maxf(0.0, _intro_shake_remaining - real_dt)
+			var mag_i: float = (_intro_shake_remaining / 0.16) * 3.8
+			_title_intro_overlay.position = Vector2(_rng.randf_range(-mag_i, mag_i), _rng.randf_range(-mag_i, mag_i))
+		elif _title_intro_overlay != null:
+			_title_intro_overlay.position = Vector2.ZERO
+	elif title_screen != null and title_screen.visible and records_belt_label != null:
+		records_belt_label.modulate.a = 0.86 + 0.14 * sin(Time.get_ticks_msec() * 0.004)
 	if dojo_music != null:
 		if match_state != "playing":
 			dojo_music.set_intensity_mode("menu")
@@ -3958,7 +4075,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar6_9:
+	if _capture_pilar6_10a:
+		_step_capture_pilar6_10a(real_dt)
+	elif _capture_pilar6_9:
 		_step_capture_pilar6_9(real_dt)
 	elif _capture_pilar6_8:
 		_step_capture_pilar6_8(real_dt)
@@ -7291,9 +7410,11 @@ func start_tournament(p_size: int, p_ruleset: String, p_attire: String, p_base_b
 
 
 func open_tournament_overlay() -> void:
+	_hide_title_context_ui()
 	match_state = "tournament"
 	if menu_fx_overlay != null:
 		menu_fx_overlay.clear_ribbon()
+		menu_fx_overlay.play_diagonal_wipe(0.28)
 	title_screen.visible = false
 	setup_screen.visible = false
 	vs_screen.visible = false
@@ -7768,9 +7889,473 @@ func apply_localization() -> void:
 	# Live combat HUD & ActionDock
 	if _focus_hint_label != null:
 		_focus_hint_label.text = I18n.t("hud.focus_hint")
+	_refresh_intro_prompt_text()
+	_refresh_wardrobe_new_badge()
+	_refresh_title_shortcut_strip()
+	if _title_context_card != null and match_state == "title" and not _title_intro_active:
+		_update_title_context_card(_title_ctx_slot, false)
 	_refresh_controls_guide_label()
 	_last_dock_sig = ""
 	_update_hud()
+
+
+func _has_any_capture_arg(uargs: PackedStringArray) -> bool:
+	for a: String in uargs:
+		if a.begins_with("--capture-"):
+			return true
+	return false
+
+
+func _build_title_pro_ux() -> void:
+	if title_screen == null:
+		return
+	var bold_font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
+
+	# 1) RecordsCard compact next-unlock progress bar
+	var rec_vbox: VBoxContainer = $HUD/TitleScreen/RecordsCard/VBox as VBoxContainer
+	if rec_vbox != null:
+		_records_next_label = Label.new()
+		_records_next_label.name = "RecordsNextLabel"
+		_records_next_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_records_next_label.add_theme_font_override("font", bold_font)
+		_records_next_label.add_theme_font_size_override("font_size", 11)
+		_records_next_label.add_theme_color_override("font_color", UiThemeBuilder.GOLD)
+		var rec_track := ColorRect.new()
+		rec_track.name = "RecordsProgTrack"
+		rec_track.custom_minimum_size = Vector2(0.0, 5.0)
+		rec_track.color = Color(0.06, 0.08, 0.11, 0.96)
+		rec_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_records_prog_fill = ColorRect.new()
+		_records_prog_fill.name = "Fill"
+		_records_prog_fill.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		_records_prog_fill.offset_right = 0.0
+		_records_prog_fill.color = UiThemeBuilder.GOLD_BRIGHT
+		_records_prog_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rec_track.add_child(_records_prog_fill)
+		var hint_node: Node = rec_vbox.get_node_or_null("RecordsHint")
+		var ins_idx: int = hint_node.get_index() if hint_node != null else rec_vbox.get_child_count()
+		rec_vbox.add_child(_records_next_label)
+		rec_vbox.move_child(_records_next_label, ins_idx)
+		rec_vbox.add_child(rec_track)
+		rec_vbox.move_child(rec_track, ins_idx + 1)
+
+	# 2) Wardrobe NEW badge inside Wardrobe button (mirrors SoonBadge on Career)
+	_wardrobe_new_badge = Label.new()
+	_wardrobe_new_badge.name = "NewBadge"
+	_wardrobe_new_badge.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_wardrobe_new_badge.offset_left = -76.0
+	_wardrobe_new_badge.offset_right = -10.0
+	_wardrobe_new_badge.offset_top = -10.0
+	_wardrobe_new_badge.offset_bottom = 10.0
+	_wardrobe_new_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_wardrobe_new_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_wardrobe_new_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wardrobe_new_badge.add_theme_font_override("font", bold_font)
+	_wardrobe_new_badge.add_theme_font_size_override("font_size", 11)
+	_wardrobe_new_badge.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT)
+	_wardrobe_new_badge.visible = false
+	btn_title_wardrobe.add_child(_wardrobe_new_badge)
+
+	# 3) Sliding golden indicator bar on LeftRail
+	_left_rail_gold_bar = ColorRect.new()
+	_left_rail_gold_bar.name = "LeftRailGoldBar"
+	_left_rail_gold_bar.color = UiThemeBuilder.GOLD_BRIGHT
+	_left_rail_gold_bar.size = Vector2(5.0, 44.0)
+	_left_rail_gold_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_screen.add_child(_left_rail_gold_bar)
+
+	# 4) Contextual preview card (bottom-right, below ? Guide, clear of fighters)
+	_title_context_card = PanelContainer.new()
+	_title_context_card.name = "TitleContextCard"
+	_title_context_card.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_title_context_card.offset_left = -356.0
+	_title_context_card.offset_right = -24.0
+	_title_context_card.offset_top = -270.0
+	_title_context_card.offset_bottom = -50.0
+	_title_context_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_context_card.add_theme_stylebox_override("panel", UiThemeBuilder.make_broadcast_card(UiThemeBuilder.GOLD))
+	title_screen.add_child(_title_context_card)
+
+	var ctx_vb := VBoxContainer.new()
+	ctx_vb.add_theme_constant_override("separation", 5)
+	ctx_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_context_card.add_child(ctx_vb)
+
+	_ctx_title_label = Label.new()
+	_ctx_title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ctx_title_label.add_theme_font_override("font", bold_font)
+	_ctx_title_label.add_theme_font_size_override("font_size", 14)
+	_ctx_title_label.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT)
+	ctx_vb.add_child(_ctx_title_label)
+
+	_ctx_body_label = Label.new()
+	_ctx_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ctx_body_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ctx_body_label.add_theme_font_size_override("font_size", 12)
+	_ctx_body_label.add_theme_color_override("font_color", UiThemeBuilder.WASHI)
+	ctx_vb.add_child(_ctx_body_label)
+
+	_ctx_extra_label = Label.new()
+	_ctx_extra_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ctx_extra_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ctx_extra_label.add_theme_font_override("font", bold_font)
+	_ctx_extra_label.add_theme_font_size_override("font_size", 12)
+	_ctx_extra_label.add_theme_color_override("font_color", UiThemeBuilder.GOLD)
+	_ctx_extra_label.visible = false
+	ctx_vb.add_child(_ctx_extra_label)
+
+	_ctx_preview_wrap = Control.new()
+	_ctx_preview_wrap.custom_minimum_size = Vector2(300.0, 124.0)
+	_ctx_preview_wrap.clip_contents = true
+	_ctx_preview_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ctx_preview_wrap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ctx_vb.add_child(_ctx_preview_wrap)
+
+	_ctx_preview = TechniquePreview2D.new()
+	_ctx_preview.size = Vector2(484.0, 200.0)
+	_ctx_preview.scale = Vector2(0.62, 0.62)
+	_ctx_preview.compact_mode = true
+	_ctx_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ctx_preview.set_technique("seoi")
+	_ctx_preview_wrap.add_child(_ctx_preview)
+
+	# 5) Bottom-right shortcut strip
+	_title_shortcut_label = Label.new()
+	_title_shortcut_label.name = "TitleShortcutLabel"
+	_title_shortcut_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_title_shortcut_label.offset_left = -520.0
+	_title_shortcut_label.offset_right = -24.0
+	_title_shortcut_label.offset_top = -36.0
+	_title_shortcut_label.offset_bottom = -12.0
+	_title_shortcut_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_title_shortcut_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_title_shortcut_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_shortcut_label.add_theme_font_override("font", bold_font)
+	_title_shortcut_label.add_theme_font_size_override("font_size", 12)
+	_title_shortcut_label.add_theme_color_override("font_color", Color(0.92, 0.88, 0.78, 0.85))
+	title_screen.add_child(_title_shortcut_label)
+
+	# 6) Skippable intro splash overlay
+	_title_intro_overlay = Control.new()
+	_title_intro_overlay.name = "TitleIntroOverlay"
+	_title_intro_overlay.visible = false
+	_title_intro_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_title_intro_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_screen.add_child(_title_intro_overlay)
+
+	var intro_dim := ColorRect.new()
+	intro_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	intro_dim.color = Color(0.04, 0.05, 0.08, 0.56)
+	intro_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_intro_overlay.add_child(intro_dim)
+
+	var intro_center := CenterContainer.new()
+	intro_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	intro_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_intro_overlay.add_child(intro_center)
+
+	_intro_logo_wrap = VBoxContainer.new()
+	_intro_logo_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	_intro_logo_wrap.add_theme_constant_override("separation", 10)
+	_intro_logo_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	intro_center.add_child(_intro_logo_wrap)
+
+	if ResourceLoader.exists("res://assets/icon.png"):
+		var emb := TextureRect.new()
+		emb.texture = load("res://assets/icon.png") as Texture2D
+		emb.custom_minimum_size = Vector2(96.0, 96.0)
+		emb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		emb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		emb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		emb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_intro_logo_wrap.add_child(emb)
+
+	var t_main := Label.new()
+	t_main.text = "GRAPPLING FIGHT"
+	t_main.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t_main.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t_main.add_theme_font_override("font", bold_font)
+	t_main.add_theme_font_size_override("font_size", 62)
+	t_main.add_theme_color_override("font_color", UiThemeBuilder.WASHI)
+	t_main.add_theme_color_override("font_outline_color", Color(0.03, 0.04, 0.06, 1.0))
+	t_main.add_theme_constant_override("outline_size", 8)
+	_intro_logo_wrap.add_child(t_main)
+
+	var t_sub := Label.new()
+	t_sub.text = "ZSTUDIO"
+	t_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t_sub.add_theme_font_override("font", bold_font)
+	t_sub.add_theme_font_size_override("font_size", 18)
+	t_sub.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT)
+	_intro_logo_wrap.add_child(t_sub)
+
+	var spacer_i := Control.new()
+	spacer_i.custom_minimum_size = Vector2(0.0, 26.0)
+	spacer_i.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_intro_logo_wrap.add_child(spacer_i)
+
+	_intro_prompt_label = Label.new()
+	_intro_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_intro_prompt_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_intro_prompt_label.add_theme_font_override("font", bold_font)
+	_intro_prompt_label.add_theme_font_size_override("font_size", 22)
+	_intro_prompt_label.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT)
+	_intro_prompt_label.add_theme_color_override("font_outline_color", Color(0.03, 0.04, 0.06, 0.95))
+	_intro_prompt_label.add_theme_constant_override("outline_size", 5)
+	_intro_logo_wrap.add_child(_intro_prompt_label)
+
+	_refresh_intro_prompt_text()
+	_refresh_title_shortcut_strip()
+	_refresh_wardrobe_new_badge()
+
+
+func _refresh_intro_prompt_text() -> void:
+	if _intro_prompt_label == null:
+		return
+	var k: String = "intro.press_btn" if settings.active_input_device == "gamepad" else "intro.press_key"
+	_intro_prompt_label.text = I18n.t(k)
+
+
+func _refresh_wardrobe_new_badge() -> void:
+	if _wardrobe_new_badge == null:
+		return
+	_wardrobe_new_badge.text = I18n.t("title.badge_new")
+	_wardrobe_new_badge.visible = progression.has_unseen_wardrobe_unlocks()
+
+
+func _refresh_title_shortcut_strip() -> void:
+	if _title_shortcut_label == null:
+		return
+	if settings.active_input_device == "gamepad":
+		var is_ps: bool = settings.get_effective_glyph_style() == "ps"
+		var ok_g: String = "✕" if is_ps else "A"
+		var back_g: String = "○" if is_ps else "B"
+		_title_shortcut_label.text = I18n.t("title.shortcuts_pad", [ok_g, back_g])
+	else:
+		_title_shortcut_label.text = I18n.t("title.shortcuts_kbm")
+
+
+func _hide_title_context_ui() -> void:
+	if _title_context_card != null:
+		_title_context_card.visible = false
+	if _title_shortcut_label != null:
+		_title_shortcut_label.visible = false
+	if _left_rail_gold_bar != null:
+		_left_rail_gold_bar.visible = false
+
+
+func show_title_intro() -> void:
+	if _title_intro_overlay == null:
+		return
+	_title_intro_shown_once = true
+	_title_intro_active = true
+	_intro_pulse_time = 0.0
+	_refresh_intro_prompt_text()
+	title_screen.visible = true
+	if _title_chrome_bg != null:
+		_title_chrome_bg.visible = false
+	left_rail.visible = false
+	if records_card != null:
+		records_card.visible = false
+	btn_title_guide.visible = false
+	_hide_title_context_ui()
+	_title_intro_overlay.visible = true
+	_title_intro_overlay.position = Vector2.ZERO
+	if _intro_tween != null and _intro_tween.is_valid():
+		_intro_tween.kill()
+	if _intro_logo_wrap != null:
+		_intro_logo_wrap.pivot_offset = _intro_logo_wrap.size * 0.5
+		_intro_logo_wrap.scale = Vector2(1.24, 1.24)
+		_intro_logo_wrap.modulate.a = 0.0
+		_intro_tween = create_tween()
+		_intro_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		_intro_tween.set_parallel(true)
+		_intro_tween.set_trans(Tween.TRANS_BACK)
+		_intro_tween.set_ease(Tween.EASE_OUT)
+		_intro_tween.tween_property(_intro_logo_wrap, "scale", Vector2(1.0, 1.0), 0.28)
+		_intro_tween.tween_property(_intro_logo_wrap, "modulate:a", 1.0, 0.20)
+	_intro_shake_remaining = 0.16 if settings.screen_shake_enabled else 0.0
+	if sound_fx != null:
+		sound_fx.play_intro_impact()
+
+
+func dismiss_title_intro(play_sfx: bool = true) -> void:
+	if not _title_intro_active:
+		return
+	_title_intro_active = false
+	_intro_shake_remaining = 0.0
+	if _intro_tween != null and _intro_tween.is_valid():
+		_intro_tween.kill()
+	if _intro_logo_wrap != null:
+		_intro_logo_wrap.scale = Vector2(1.0, 1.0)
+		_intro_logo_wrap.modulate.a = 1.0
+	if _title_intro_overlay != null:
+		_title_intro_overlay.visible = false
+		_title_intro_overlay.position = Vector2.ZERO
+	if _title_chrome_bg != null:
+		_title_chrome_bg.visible = true
+	left_rail.visible = true
+	if records_card != null:
+		records_card.visible = true
+	btn_title_guide.visible = true
+	if _title_context_card != null:
+		_title_context_card.visible = true
+	if _title_shortcut_label != null:
+		_title_shortcut_label.visible = true
+	_refresh_title_shortcut_strip()
+	_refresh_wardrobe_new_badge()
+	_update_title_context_card(_title_ctx_slot, false)
+	if play_sfx and sound_fx != null:
+		sound_fx.play_ui_confirm()
+	_play_title_stagger()
+	btn_play.grab_focus()
+	_move_left_rail_indicator(btn_play, true)
+
+
+func _on_title_nav_selected(btn: Button, slot_id: String) -> void:
+	if match_state != "title" or _title_intro_active:
+		return
+	_last_focused_nav_btn = btn
+	_move_left_rail_indicator(btn, false)
+	_update_title_context_card(slot_id, true)
+
+
+func _move_left_rail_indicator(btn: Button, instant: bool = false) -> void:
+	if _left_rail_gold_bar == null or btn == null or not is_instance_valid(btn):
+		return
+	if _gold_bar_tween != null and _gold_bar_tween.is_valid():
+		_gold_bar_tween.kill()
+	var local_pos: Vector2 = btn.global_position - title_screen.global_position
+	var target_pos := Vector2(maxf(8.0, local_pos.x - 10.0), local_pos.y)
+	var target_h: float = maxf(28.0, btn.size.y if btn.size.y > 4.0 else btn.custom_minimum_size.y)
+	_left_rail_gold_bar.visible = match_state == "title" and not _title_intro_active
+	if instant:
+		_left_rail_gold_bar.position = target_pos
+		_left_rail_gold_bar.size = Vector2(5.0, target_h)
+		return
+	_gold_bar_tween = create_tween()
+	_gold_bar_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_gold_bar_tween.set_parallel(true)
+	_gold_bar_tween.set_trans(Tween.TRANS_CUBIC)
+	_gold_bar_tween.set_ease(Tween.EASE_OUT)
+	_gold_bar_tween.tween_property(_left_rail_gold_bar, "position", target_pos, 0.14)
+	_gold_bar_tween.tween_property(_left_rail_gold_bar, "size", Vector2(5.0, target_h), 0.14)
+
+
+func _update_title_context_card(slot_id: String, animate: bool = true) -> void:
+	if _title_context_card == null:
+		return
+	_title_ctx_slot = slot_id
+	var cos_u: int = 0
+	for cinfo: Dictionary in ProgressionManager.COSMETICS:
+		if progression.is_cosmetic_unlocked(str(cinfo["id"])):
+			cos_u += 1
+	var th_u: int = 0
+	for tinfo: Dictionary in ProgressionManager.DOJO_THEMES:
+		if progression.is_dojo_theme_unlocked(str(tinfo["id"])):
+			th_u += 1
+	_ctx_extra_label.visible = false
+	_ctx_preview_wrap.visible = false
+	match slot_id:
+		"play":
+			_ctx_title_label.text = I18n.t("title.play")
+			_ctx_body_label.text = I18n.t("title.ctx.play")
+			_ctx_preview.set_technique("seoi")
+			_ctx_preview_wrap.visible = true
+		"practice":
+			_ctx_title_label.text = I18n.t("title.practice")
+			_ctx_body_label.text = I18n.t("title.ctx.practice")
+			_ctx_preview.set_technique("armbar")
+			_ctx_preview_wrap.visible = true
+		"wardrobe":
+			_ctx_title_label.text = I18n.t("title.wardrobe")
+			_ctx_body_label.text = I18n.t("title.ctx.wardrobe", [cos_u, ProgressionManager.COSMETICS.size(), th_u, ProgressionManager.DOJO_THEMES.size()])
+			if progression.has_unseen_wardrobe_unlocks():
+				_ctx_extra_label.text = I18n.t("title.ctx.wardrobe_new")
+				_ctx_extra_label.visible = true
+		"ach":
+			_ctx_title_label.text = I18n.t("title.achievements")
+			_ctx_body_label.text = I18n.t("title.ctx.ach", [progression.unlocked_achievements.size(), ProgressionManager.ACHIEVEMENTS.size()])
+			var nxt_a: String = ""
+			for ainfo: Dictionary in ProgressionManager.ACHIEVEMENTS:
+				var aid: String = str(ainfo["id"])
+				if not progression.is_achievement_unlocked(aid):
+					nxt_a = ProgressionManager.get_achievement_title(aid)
+					break
+			_ctx_extra_label.text = I18n.t("title.ctx.ach_next", [nxt_a]) if nxt_a != "" else I18n.t("title.ctx.ach_all")
+			_ctx_extra_label.visible = true
+		"options":
+			_ctx_title_label.text = I18n.t("title.options")
+			_ctx_body_label.text = I18n.t("title.ctx.options")
+		"quit":
+			_ctx_title_label.text = I18n.t("title.quit")
+			_ctx_body_label.text = I18n.t("title.ctx.quit")
+	if animate and _title_context_card.visible:
+		if _ctx_card_tween != null and _ctx_card_tween.is_valid():
+			_ctx_card_tween.kill()
+		_title_context_card.modulate.a = 0.65
+		_ctx_card_tween = create_tween()
+		_ctx_card_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		_ctx_card_tween.set_trans(Tween.TRANS_CUBIC)
+		_ctx_card_tween.set_ease(Tween.EASE_OUT)
+		_ctx_card_tween.tween_property(_title_context_card, "modulate:a", 1.0, 0.14)
+
+
+func _step_capture_pilar6_10a(_real_dt: float) -> void:
+	if _capture_saving:
+		return
+	var names: Array[String] = [
+		"01_title_intro_splash.png",
+		"02_title_live_selection_es.png",
+		"03_diagonal_wipe_transition.png",
+	]
+	if _capture_phase >= names.size():
+		_capture_pilar6_10a = false
+		request_quit()
+		return
+	if not _capture_placed_pin:
+		_capture_placed_pin = true
+		_capture_frame = 0
+		settings.set_language("es")
+		if _capture_phase == 0:
+			return_to_title()
+			apply_localization()
+			show_title_intro()
+		elif _capture_phase == 1:
+			progression.unlocked_achievements = ["first_match"]
+			progression.wardrobe_seen_ids.clear()
+			dismiss_title_intro(false)
+			_refresh_records_card()
+			_refresh_wardrobe_new_badge()
+			_on_title_nav_selected(btn_play, "play")
+			_move_left_rail_indicator(btn_play, true)
+		elif _capture_phase == 2:
+			open_setup_screen()
+			if menu_fx_overlay != null:
+				menu_fx_overlay.play_diagonal_wipe(0.28)
+	_capture_frame += 1
+	if _capture_phase == 2 and _capture_frame == 9 and menu_fx_overlay != null:
+		menu_fx_overlay.play_diagonal_wipe(0.28)
+		menu_fx_overlay._wipe_t = 0.135
+		menu_fx_overlay.queue_redraw()
+	if _capture_frame >= 10:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, names[_capture_phase]])
+		print("CAP_P610A %s intro=%s ctx=%s new=%s wipe=%.2f" % [
+			names[_capture_phase],
+			str(_title_intro_active),
+			_title_ctx_slot,
+			str(_wardrobe_new_badge != null and _wardrobe_new_badge.visible),
+			menu_fx_overlay.get_wipe_progress() if menu_fx_overlay != null else -1.0,
+		])
+		_capture_phase += 1
+		_capture_placed_pin = false
+		_capture_frame = 0
+		_capture_saving = false
 
 
 func _step_capture_pilar6_9(_real_dt: float) -> void:

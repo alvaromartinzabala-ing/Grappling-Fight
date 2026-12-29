@@ -17,6 +17,10 @@ var _ribbon_alpha: float = 0.0
 var _ribbon_slide: float = 0.0
 var _ribbon_active: bool = false
 var _ribbon_accent: Color = GOLD
+var _wipe_active: bool = false
+var _wipe_t: float = 0.0
+var _wipe_dur: float = 0.28
+var _wipe_accent: Color = CRIMSON
 var _font_bold: Font
 
 
@@ -33,7 +37,27 @@ func shutdown() -> void:
 	_ribbon_text = ""
 	_ribbon_active = false
 	_ribbon_alpha = 0.0
+	_wipe_active = false
+	_wipe_t = 0.0
 	set_process(false)
+
+
+func play_diagonal_wipe(duration: float = 0.28, accent: Color = CRIMSON) -> void:
+	_wipe_dur = clampf(duration, 0.18, 0.45)
+	_wipe_t = 0.0
+	_wipe_accent = accent
+	_wipe_active = true
+	queue_redraw()
+
+
+func get_wipe_progress() -> float:
+	if not _wipe_active:
+		return -1.0
+	return clampf(_wipe_t / maxf(0.001, _wipe_dur), 0.0, 1.0)
+
+
+func is_wipe_active() -> bool:
+	return _wipe_active
 
 
 func clear_ribbon() -> void:
@@ -137,6 +161,13 @@ func _process(delta: float) -> void:
 		_ribbon_alpha = maxf(0.0, _ribbon_alpha - delta * 8.0)
 		dirty = true
 
+	if _wipe_active:
+		_wipe_t += delta
+		if _wipe_t >= _wipe_dur:
+			_wipe_active = false
+			_wipe_t = 0.0
+		dirty = true
+
 	if dirty:
 		queue_redraw()
 
@@ -219,6 +250,30 @@ func _draw() -> void:
 		draw_colored_polygon(acc_bar, Color(_ribbon_accent.r, _ribbon_accent.g, _ribbon_accent.b, _ribbon_alpha))
 		draw_polyline(PackedVector2Array([card[0], card[1], card[2], card[3], card[0]]), Color(GOLD.r, GOLD.g, GOLD.b, 0.45 * _ribbon_alpha), 1.2)
 		draw_string(_font_bold, Vector2(bx + pad_x + 2.0, by + box_h * 0.5 + 4.5), _ribbon_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(WASHI.r, WASHI.g, WASHI.b, _ribbon_alpha))
+
+	if _wipe_active:
+		var vp_w_sz: Vector2 = size if size.x > 10.0 else get_viewport_rect().size
+		var pw: float = clampf(_wipe_t / maxf(0.001, _wipe_dur), 0.0, 1.0)
+		var ease_w: float = 1.0 - pow(1.0 - pw, 2.2) if pw < 0.5 else pow((pw - 0.5) * 2.0, 1.8) * 0.5 + 0.5
+		var band_width: float = vp_w_sz.x * 0.52
+		var skew_w: float = 210.0
+		var center_x: float = lerpf(-band_width - skew_w, vp_w_sz.x + band_width + skew_w, ease_w)
+		var left_top: float = center_x - band_width * 0.5 + skew_w * 0.5
+		var right_top: float = center_x + band_width * 0.5 + skew_w * 0.5
+		var left_bot: float = center_x - band_width * 0.5 - skew_w * 0.5
+		var right_bot: float = center_x + band_width * 0.5 - skew_w * 0.5
+		var fade_w: float = clampf(sin(pw * PI) * 1.35, 0.0, 1.0)
+		var sash := PackedVector2Array([
+			Vector2(left_top, -4.0),
+			Vector2(right_top, -4.0),
+			Vector2(right_bot, vp_w_sz.y + 4.0),
+			Vector2(left_bot, vp_w_sz.y + 4.0),
+		])
+		draw_colored_polygon(sash, Color(0.05, 0.07, 0.11, 0.94 * fade_w))
+		draw_line(Vector2(right_top - 12.0, -4.0), Vector2(right_bot - 12.0, vp_w_sz.y + 4.0), Color(_wipe_accent.r, _wipe_accent.g, _wipe_accent.b, 0.95 * fade_w), 7.0)
+		draw_line(Vector2(right_top, -4.0), Vector2(right_bot, vp_w_sz.y + 4.0), Color(GOLD_BRIGHT.r, GOLD_BRIGHT.g, GOLD_BRIGHT.b, 0.96 * fade_w), 4.0)
+		draw_line(Vector2(left_top, -4.0), Vector2(left_bot, vp_w_sz.y + 4.0), Color(GOLD.r, GOLD.g, GOLD.b, 0.88 * fade_w), 3.5)
+		draw_line(Vector2(left_top + 10.0, -4.0), Vector2(left_bot + 10.0, vp_w_sz.y + 4.0), Color(_wipe_accent.r, _wipe_accent.g, _wipe_accent.b, 0.85 * fade_w), 5.0)
 
 
 static func draw_title_rail_chrome(target: Control, rail_size: Vector2) -> void:
