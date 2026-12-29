@@ -99,6 +99,8 @@ func step(delta: float, j: Judoka) -> void:
 		+ entry_lean
 		+ slump_lean
 		+ (0.32 * f if j.active_technique == "seoi" else 0.0)
+		+ (0.34 * f if j.active_technique == "uchi_mata" else 0.0)
+		+ (-0.34 * f if j.active_technique == "suplex" else 0.0)
 		+ (0.30 * f if j.active_technique == "osoto" else 0.0)
 		+ (-0.26 * f if j.upa_flash > 0.0 else 0.0)
 		+ (0.20 * f if j.ukemi_timer > 0.0 else 0.0)
@@ -501,16 +503,20 @@ func _get_world_leg_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 			return Vector2(hip_ns.x + f * (42.0 if is_lead else 28.0), -10.5)
 	if opp != null and j.active_technique == "osoto" and is_lead and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("ankle_front") + Vector2(f * 18.0, -8.0)
+	if j.active_technique == "uchi_mata" and not is_lead and (j.tech_phase == 1 or j.tech_phase == 2):
+		return j.torso.to_global(Vector2(-f * 42.0, 4.0))
+	if opp != null and j.active_technique == "single_leg_trip" and is_lead and (j.tech_phase == 1 or j.tech_phase == 2):
+		return opp.get_anatomical_anchor("ankle_front") + Vector2(f * 10.0, -4.0)
 	if j.sprawling_active:
 		var hip_w: Vector2 = body.to_global(Vector2(0.0, -32.0))
 		return Vector2(hip_w.x - f * (56.0 if is_lead else 44.0), -5.5)
-	var is_shooting: bool = j.active_technique == "double_leg" or j.active_technique == "single_leg"
-	var leg_trapped: bool = opp != null and ((opp.active_technique == "single_leg" and is_lead) or (opp.active_technique == "double_leg" and opp.tech_phase >= 2)) and opp.shoot_timer > 0.0
+	var is_shooting: bool = j.active_technique == "double_leg" or j.active_technique == "single_leg" or j.active_technique == "single_leg_trip"
+	var leg_trapped: bool = opp != null and (((opp.active_technique == "single_leg" or opp.active_technique == "single_leg_trip") and is_lead) or (opp.active_technique == "double_leg" and opp.tech_phase >= 2)) and opp.shoot_timer > 0.0
 	if leg_trapped:
-		var lift_y: float = 12.0 if opp.active_technique == "single_leg" else 28.0
-		var reach_x: float = 40.0 if opp.active_technique == "single_leg" else 26.0
+		var lift_y: float = 12.0 if (opp.active_technique == "single_leg" or opp.active_technique == "single_leg_trip") else 28.0
+		var reach_x: float = 40.0 if (opp.active_technique == "single_leg" or opp.active_technique == "single_leg_trip") else 26.0
 		return opp.torso.to_global(Vector2(float(opp.facing) * reach_x, lift_y))
-	var grounded_ik: bool = j.stun_timer <= 0.0 and not j.is_downed and absf(j.torso.rotation) < 0.78 and j.active_technique != "osoto"
+	var grounded_ik: bool = j.stun_timer <= 0.0 and not j.is_downed and absf(j.torso.rotation) < 0.78 and j.active_technique != "osoto" and j.active_technique != "uchi_mata"
 	if grounded_ik:
 		var hip_world: Vector2 = body.to_global(Vector2(0.0, -32.0))
 		var stance_x: float = f * (6.0 if is_lead else -5.0)
@@ -567,8 +573,12 @@ func _get_world_arm_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 		return opp.get_anatomical_anchor("chest" if is_lead else "collar")
 	if opp != null and j.active_technique == "double_leg" and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("knee_front" if is_lead else "knee_back")
-	if opp != null and j.active_technique == "single_leg" and (j.tech_phase == 1 or j.tech_phase == 2):
+	if opp != null and (j.active_technique == "single_leg" or j.active_technique == "single_leg_trip") and (j.tech_phase == 1 or j.tech_phase == 2):
 		return opp.get_anatomical_anchor("knee_front" if is_lead else "ankle_front")
+	if opp != null and j.active_technique == "uchi_mata" and (j.tech_phase == 1 or j.tech_phase == 2):
+		return opp.get_anatomical_anchor("collar" if is_lead else "elbow_front")
+	if opp != null and j.active_technique == "suplex" and (j.tech_phase == 1 or j.tech_phase == 2):
+		return opp.get_anatomical_anchor("back_waist" if is_lead else "chest")
 	if opp != null and j.active_technique == "seoi" and (j.tech_phase == 1 or j.tech_phase == 2):
 		# Hook tight against own shoulder/chest — NEVER overhead military press
 		return j.torso.to_global(Vector2(f * (12.0 if is_lead else 5.0), -22.0 if is_lead else -6.0))
@@ -604,8 +614,12 @@ func _get_world_arm_target(j: Judoka, body: RigidBody2D, is_lead: bool) -> Vecto
 			return j.torso.to_global(Vector2(f * (12.0 if is_lead else 5.0), -22.0 if is_lead else -6.0))
 		elif j.active_technique == "osoto":
 			return j.torso.to_global(Vector2(f * (34.0 if is_lead else 26.0), -20.0))
-		elif j.active_technique == "double_leg" or j.active_technique == "single_leg":
+		elif j.active_technique == "double_leg" or j.active_technique == "single_leg" or j.active_technique == "single_leg_trip":
 			return j.torso.to_global(Vector2(f * (38.0 if is_lead else 30.0), 16.0))
+		elif j.active_technique == "uchi_mata":
+			return j.torso.to_global(Vector2(f * (36.0 if is_lead else 26.0), -18.0))
+		elif j.active_technique == "suplex":
+			return j.torso.to_global(Vector2(f * (22.0 if is_lead else 14.0), -4.0))
 		elif not j.round_ended:
 			return j.torso.to_global(Vector2(f * (29.0 if is_lead else 18.0), -10.0 if is_lead else -2.0))
 	return body.to_global(Vector2(f * 5.0, 22.0))

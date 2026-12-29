@@ -16,6 +16,7 @@ var _dom_grip_chance: float = 0.32
 var _grip_break_chance: float = 0.35
 var _feint_chain_chance: float = 0.22
 var _bite_feint_chance: float = 0.55
+var _sig_throw_chance: float = 0.22
 var _def_posture_kuz: float = 0.28
 var _sprawl_chance: float = 0.62
 var _ukemi_chance: float = 0.28
@@ -64,6 +65,7 @@ func set_difficulty(level: int) -> void:
 		_grip_break_chance = 0.15
 		_feint_chain_chance = 0.06
 		_bite_feint_chance = 0.72
+		_sig_throw_chance = 0.05
 		_def_posture_kuz = 0.42
 		_sprawl_chance = 0.30
 		_ukemi_chance = 0.05
@@ -82,6 +84,7 @@ func set_difficulty(level: int) -> void:
 		_grip_break_chance = 0.35
 		_feint_chain_chance = 0.22
 		_bite_feint_chance = 0.55
+		_sig_throw_chance = 0.22
 		_def_posture_kuz = 0.33
 		_sprawl_chance = 0.50
 		_ukemi_chance = 0.28
@@ -100,6 +103,7 @@ func set_difficulty(level: int) -> void:
 		_grip_break_chance = 0.58
 		_feint_chain_chance = 0.48
 		_bite_feint_chance = 0.36
+		_sig_throw_chance = 0.48
 		_def_posture_kuz = 0.27
 		_sprawl_chance = 0.68
 		_ukemi_chance = 0.58
@@ -118,6 +122,7 @@ func set_difficulty(level: int) -> void:
 		_grip_break_chance = 0.78
 		_feint_chain_chance = 0.72
 		_bite_feint_chance = 0.22
+		_sig_throw_chance = 0.74
 		_def_posture_kuz = 0.23
 		_sprawl_chance = 0.86
 		_ukemi_chance = 0.86
@@ -158,6 +163,10 @@ func get_feint_chain_chance() -> float:
 
 func get_bite_feint_chance() -> float:
 	return _bite_feint_chance
+
+
+func get_signature_throw_chance() -> float:
+	return _sig_throw_chance
 
 
 func reset() -> void:
@@ -207,6 +216,7 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 	var seoi: bool = false
 	var osoto: bool = false
 	var shoot: bool = false
+	var smart: bool = false
 
 	var near_edge: bool = absf(self_j.torso.global_position.x) > 345.0
 	var center_dir: float = -signf(self_j.torso.global_position.x)
@@ -387,14 +397,22 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 			thresh = minf(thresh, 0.26)
 
 		if _attack_cooldown <= 0.0 and self_j.throw_cooldown <= 0.0 and dist <= Judoka.THROW_MAX_DIST - 6.0:
-			if opp.kuzushi >= thresh and self_j.stamina >= Judoka.SEOI_COST:
+			if self_j.can_suplex() and _rng.randf() < _sig_throw_chance:
+				move_x = -dir_to_opp
+				smart = true
+				_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
+			elif self_j.can_uchi_mata() and _rng.randf() < _sig_throw_chance:
+				move_x = dir_to_opp
+				smart = true
+				_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
+			elif opp.kuzushi >= thresh and self_j.stamina >= Judoka.SEOI_COST:
 				seoi = true
 				_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
 			elif opp.kuzushi <= -thresh and self_j.stamina >= Judoka.OSOTO_COST:
 				osoto = true
 				_attack_cooldown = _rng.randf_range(_attack_cd_min, _attack_cd_max)
 
-	self_j.set_input(move_x, posture_y, grab, seoi, osoto, shoot)
+	self_j.set_input(move_x, posture_y, grab, seoi, osoto, shoot, smart if self_j.is_gripping else false)
 
 
 func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta: float) -> void:

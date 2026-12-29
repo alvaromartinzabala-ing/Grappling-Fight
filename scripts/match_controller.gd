@@ -390,6 +390,7 @@ var _capture_pilar6_ground: bool = false
 var _capture_pilar6_ns: bool = false
 var _capture_pilar6_1: bool = false
 var _capture_pilar6_2: bool = false
+var _capture_pilar6_3: bool = false
 var _boot_pending_cleared: bool = false
 var _capture_release_check: bool = false
 var _capture_frame: int = 0
@@ -467,12 +468,18 @@ static func _format_technique(tech: String) -> String:
 		return "Seoi-nage"
 	if tech == "osoto":
 		return "Osoto-gari"
+	if tech == "uchi_mata":
+		return "Uchi-mata"
+	if tech == "suplex":
+		return "Suplex"
 	if tech == "kaeshi":
 		return "Kaeshi-waza"
 	if tech == "double_leg":
 		return "Double Leg"
 	if tech == "single_leg":
 		return "Single Leg"
+	if tech == "single_leg_trip":
+		return "Single Leg Trip"
 	return ""
 
 
@@ -525,7 +532,19 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar6-2" in uargs:
+	if "--capture-pilar6-3" in uargs:
+		_capture_pilar6_3 = true
+		_capture_dir = "/tmp/gf_pilar6_3"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_frame = 0
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+		progression.persistence_enabled = false
+		start_match(false, 0, "judo", "gi", true)
+		_banner_remaining = 0.0
+	elif "--capture-pilar6-2" in uargs:
 		_capture_pilar6_2 = true
 		_capture_dir = "/tmp/gf_pilar6_2"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -2789,7 +2808,7 @@ func return_to_title() -> void:
 	if not _boot_pending_cleared and DisplayServer.get_name() != "headless":
 		_boot_pending_cleared = true
 		BootLoader.clear_boot_pending()
-	if update_manager != null and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -3211,7 +3230,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar6_2:
+	if _capture_pilar6_3:
+		_step_capture_pilar6_3(real_dt)
+	elif _capture_pilar6_2:
 		_step_capture_pilar6_2(real_dt)
 	elif _capture_pilar6_1:
 		_step_capture_pilar6_1(real_dt)
@@ -3735,8 +3756,28 @@ func _on_throw_executed(_judoka_id: int, technique: String, power: float) -> voi
 		return
 	if power > 0.0:
 		_last_technique_name = _format_technique(technique)
-		sound_fx.play_entry()
-		_shake_power = maxf(_shake_power, clampf(power * 4.8, 2.5, 9.5))
+		var j: Judoka = p1 if _judoka_id == 1 else p2
+		if technique == "uchi_mata" or technique == "single_leg_trip" or technique == "suplex":
+			sound_fx.play_signature_throw(technique)
+			var base_shake: float = 8.5 if technique == "suplex" else clampf(power * 5.6, 4.0, 9.5)
+			_shake_power = maxf(_shake_power, base_shake)
+			var ci_s: int = _vfx_callouts.size() - 1
+			while ci_s >= 0:
+				var ct_s: String = str(_vfx_callouts[ci_s].get("text", ""))
+				if ct_s == "DOMINIO" or ct_s == "UNDERHOOK" or ct_s == "FINTA":
+					_vfx_callouts.remove_at(ci_s)
+				ci_s -= 1
+			if j != null:
+				var call_y_s: float = (minf(j.head.global_position.y, j.opponent.head.global_position.y) if j.opponent != null else j.head.global_position.y) - 52.0
+				var lbl_s: String = "UCHI-MATA!" if technique == "uchi_mata" else ("TRIP!" if technique == "single_leg_trip" else "SUPLEX!")
+				var col_s: Color = Color("f6c959") if technique == "uchi_mata" else (Color("5ad1eb") if technique == "single_leg_trip" else Color("e85c4a"))
+				_spawn_callout(Vector2(j.torso.global_position.x, call_y_s), lbl_s, col_s, 0.62)
+				if technique == "suplex":
+					_spawn_dust(Vector2(j.torso.global_position.x, -2.0), 8, 0.95, 1.0)
+				_spawn_ring(j.torso.global_position, 48.0 if technique == "suplex" else 40.0, col_s, 0.30)
+		else:
+			sound_fx.play_entry()
+			_shake_power = maxf(_shake_power, clampf(power * 4.8, 2.5, 9.5))
 		if _judoka_id == 1:
 			tutorial.notify_throw(power)
 
@@ -4506,7 +4547,12 @@ func _get_action_dock_items() -> Array[Dictionary]:
 		elif p1.is_gripping:
 			items.append({"k": k_move, "lbl": "Desequilibrar", "ready": true, "hi": false})
 			var throw_rdy: bool = p1.throw_cooldown <= 0.0 and p1.stamina >= Judoka.OSOTO_COST
-			items.append({"k": k_throw, "lbl": "Proyectar", "ready": throw_rdy, "hi": throw_rdy and absf(p2.kuzushi) >= 0.30})
+			if p1.can_suplex():
+				items.append({"k": "Atrás+" + k_throw, "lbl": "Suplex", "ready": true, "hi": true})
+			elif p1.can_uchi_mata() and p1.grip_tier == 2:
+				items.append({"k": k_throw, "lbl": "Uchi-mata", "ready": true, "hi": true})
+			else:
+				items.append({"k": k_throw, "lbl": "Proyectar", "ready": throw_rdy, "hi": throw_rdy and absf(p2.kuzushi) >= 0.30})
 			if p2 != null and p2.is_gripping:
 				items.append({"k": k_break, "lbl": "Romper", "ready": p1.grip_break_cooldown <= 0.0, "hi": absf(p1.kuzushi) > 0.25 or p2.grip_tier == 2})
 			elif p1.grip_tier == 1 and p1.can_upgrade_grip():
@@ -6090,6 +6136,72 @@ func _setup_pilar6_sub_case(phase: int) -> void:
 		p1.stamina = 100.0
 		p2.stamina = 100.0
 		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+
+
+func _step_capture_pilar6_3(real_dt: float) -> void:
+	if _capture_saving or p1 == null or p2 == null:
+		return
+	var names: Array[String] = [
+		"01_judo_uchimata.png",
+		"02_wrestling_single_leg_trip.png",
+		"03_wrestling_suplex.png",
+	]
+	if _capture_phase >= names.size():
+		_capture_pilar6_3 = false
+		request_quit()
+		return
+	if not _capture_placed_pin:
+		_capture_placed_pin = true
+		var mode: String = "judo" if _capture_phase == 0 else "wrestling"
+		var attire: String = "gi" if _capture_phase == 0 else "nogi"
+		start_match(false, 0, mode, attire, true)
+		_banner_remaining = 0.0
+		banner_label.visible = false
+		sub_banner_label.visible = false
+		p1.stamina = 100.0
+		p2.stamina = 100.0
+		var gap: float = 38.0 if _capture_phase == 1 else 28.0
+		p1.place_in_pose(Vector2(-gap, -96.0), 0.0)
+		p2.place_in_pose(Vector2(gap, -96.0), 0.0)
+		p1.facing = 1
+		p2.facing = -1
+		_capture_shot_timer = 0.0
+		_capture_frame = 0
+	_capture_shot_timer += real_dt
+	_capture_frame += 1
+	if _capture_frame == 4:
+		if _capture_phase == 0:
+			p1.try_grab()
+			p1.try_dominant_grip()
+			p2.kuzushi = -0.58
+			p1.try_uchi_mata()
+		elif _capture_phase == 1:
+			p2.kuzushi = -0.50
+			p1.try_leg_takedown("single_leg_trip")
+		elif _capture_phase == 2:
+			p1.try_grab()
+			p1.try_dominant_grip()
+			p2.kuzushi = 0.62
+			p1.try_suplex()
+	var fired: bool = p2.thrown_timer > 0.0
+	if not fired:
+		_capture_shot_timer = 0.0
+	if (fired and _capture_shot_timer >= 0.06) or _capture_frame >= 90:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, names[_capture_phase]])
+		print("CAP_P63 %s tech=%s p2_thrown=%.2f pass=%.3f/%.3f jerr=%.3f" % [
+			names[_capture_phase], p1.active_technique, p2.thrown_timer,
+			p1._throw_pass_elapsed, p2._throw_pass_elapsed,
+			maxf(p1.get_max_joint_deviation(), p2.get_max_joint_deviation()),
+		])
+		_capture_phase += 1
+		_capture_placed_pin = false
+		_capture_shot_timer = 0.0
+		_capture_frame = 0
+		_capture_saving = false
 
 
 func _step_capture_pilar6_2(real_dt: float) -> void:

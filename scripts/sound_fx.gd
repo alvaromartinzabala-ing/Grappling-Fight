@@ -330,6 +330,47 @@ func play_chain_whoosh() -> void:
 	})
 
 
+func play_signature_throw(tech_id: String) -> void:
+	if tech_id == "suplex":
+		_push_voice({
+			"kind": "thud",
+			"t": 0.0,
+			"dur": 0.28,
+			"f0": 118.0,
+			"f1": 34.0,
+			"phase": 0.0,
+			"gain": 0.72,
+		})
+		_push_voice({
+			"kind": "cloth",
+			"t": 0.0,
+			"dur": 0.16,
+			"lp": 0.0,
+			"cutoff": 0.36,
+			"atk": 0.012,
+			"gain": 0.54,
+		})
+	else:
+		_push_voice({
+			"kind": "cloth",
+			"t": 0.0,
+			"dur": 0.13,
+			"lp": 0.0,
+			"cutoff": 0.54,
+			"atk": 0.008,
+			"gain": 0.52,
+		})
+		_push_voice({
+			"kind": "thud",
+			"t": 0.0,
+			"dur": 0.11,
+			"f0": 162.0,
+			"f1": 74.0,
+			"phase": 0.0,
+			"gain": 0.34,
+		})
+
+
 func play_entry() -> void:
 	_push_voice({
 		"kind": "cloth",

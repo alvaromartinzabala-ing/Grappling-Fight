@@ -67,6 +67,18 @@ const GETUP_DURATION: float = 0.65
 const SEOI_COST: float = 30.0
 const OSOTO_COST: float = 26.0
 const FEINT_COST: float = 8.0
+const UCHI_MATA_TSUKURI: float = 0.21
+const UCHI_MATA_COST: float = 30.0
+const UCHI_MATA_COOLDOWN: float = 0.74
+const SUPLEX_TSUKURI: float = 0.23
+const SUPLEX_MIN_ENTRY: float = 0.16
+const SUPLEX_COST: float = 16.0
+const SUPLEX_MIN_STAMINA: float = 22.0
+const SUPLEX_MAX_DIST: float = 88.0
+const SUPLEX_COOLDOWN: float = 0.80
+const SUPLEX_SLAM_MULT: float = 1.15
+const SINGLE_LEG_TRIP_COST: float = 28.0
+const SINGLE_LEG_TRIP_COOLDOWN: float = 0.82
 const FEINT_CANCEL_WINDOW: float = 0.13
 const FEINT_CANCEL_COST: float = 6.0
 const FEINT_CANCEL_MIN_STAMINA: float = 8.0
@@ -199,6 +211,7 @@ var _prev_posture_def: bool = false
 var active_technique: String = ""
 var thrown_timer: float = 0.0
 var thrown_power: float = 0.0
+var _thrown_by_suplex: bool = false
 var walk_phase: float = 0.0
 var _footstep_cooldown: float = 0.0
 var _last_walk_sin_sign: int = 0
@@ -346,11 +359,33 @@ func get_walk_speed_mult() -> float:
 
 
 func get_throw_power_mult(tech: String) -> float:
-	if tech == "seoi" or tech == "osoto":
+	if tech == "seoi" or tech == "osoto" or tech == "uchi_mata":
 		return 1.12 if attire_mode == "gi" else 1.0
-	if tech == "double_leg" or tech == "single_leg":
+	if tech == "double_leg" or tech == "single_leg" or tech == "single_leg_trip":
 		return 1.15 if attire_mode == "nogi" else 1.0
+	if tech == "suplex":
+		return 1.12 if attire_mode == "nogi" else 1.0
 	return 1.0
+
+
+func can_uchi_mata() -> bool:
+	if in_ground_exchange or round_ended or stun_timer > 0.0 or not is_gripping or attire_mode != "gi":
+		return false
+	if stamina < UCHI_MATA_COST or throw_cooldown > 0.0 or tsukuri_timer > 0.0 or shoot_timer > 0.0 or opponent == null:
+		return false
+	var chain_ok: bool = feint_chain_window > 0.0 and (feint_source_tech == "seoi" or feint_source_tech == "osoto")
+	var dom_ok: bool = grip_tier == 2 and (move_input * float(facing) > 0.15 or absf(kuzushi) >= 0.35 or absf(opponent.kuzushi) >= 0.35)
+	return chain_ok or dom_ok
+
+
+func can_suplex() -> bool:
+	if in_ground_exchange or round_ended or stun_timer > 0.0 or not is_gripping or grip_tier != 2:
+		return false
+	if not leg_takedowns_allowed or attire_mode != "nogi" or stamina < SUPLEX_MIN_STAMINA:
+		return false
+	if throw_cooldown > 0.0 or tsukuri_timer > 0.0 or shoot_timer > 0.0 or opponent == null:
+		return false
+	return torso.global_position.distance_to(opponent.torso.global_position) <= SUPLEX_MAX_DIST
 
 
 func _setup_palette() -> void:
@@ -630,6 +665,7 @@ func set_round_ended(winner_id: int) -> void:
 	chain_active = false
 	chain_flash_timer = 0.0
 	_prev_posture_def = false
+	_thrown_by_suplex = false
 	reset_combat_states()
 	_clear_tech_tethers()
 	release_grip(false)
@@ -658,6 +694,7 @@ func reset_combat_states() -> void:
 	chain_active = false
 	chain_flash_timer = 0.0
 	_prev_posture_def = false
+	_thrown_by_suplex = false
 	last_impact_kind = ""
 	_impact_zone_cooldown = 0.0
 	_prev_posture_low = false
@@ -992,14 +1029,15 @@ func _tick_timers(delta: float) -> void:
 		thrown_timer = maxf(0.0, thrown_timer - delta)
 		if thrown_timer <= 0.0:
 			thrown_power = 0.0
+			_thrown_by_suplex = false
 	if action_timer > 0.0:
 		action_timer = maxf(0.0, action_timer - delta)
 		tech_elapsed += delta
 		if active_technique == "double_leg":
 			tech_phase = 1 if tech_elapsed < 0.18 else (2 if tech_elapsed < 0.44 else 3)
-		elif active_technique == "single_leg":
+		elif active_technique == "single_leg" or active_technique == "single_leg_trip":
 			tech_phase = 1 if tech_elapsed < 0.18 else (2 if tech_elapsed < 0.48 else 3)
-		elif active_technique == "seoi":
+		elif active_technique == "seoi" or active_technique == "uchi_mata" or active_technique == "suplex":
 			tech_phase = 1 if tech_elapsed < 0.24 else (2 if tech_elapsed < 0.52 else 3)
 		elif active_technique == "osoto":
 			tech_phase = 1 if tech_elapsed < 0.22 else (2 if tech_elapsed < 0.54 else 3)
@@ -1530,9 +1568,30 @@ func try_feint_cancel() -> bool:
 	return true
 
 
+func try_uchi_mata() -> bool:
+	if opponent == null or not is_gripping or attire_mode != "gi":
+		return false
+	return _start_throw("uchi_mata", UCHI_MATA_COST, UCHI_MATA_COOLDOWN)
+
+
+func try_suplex() -> bool:
+	if not leg_takedowns_allowed:
+		shoot_blocked_illegal.emit(judoka_id)
+		return false
+	if opponent == null or not is_gripping or grip_tier != 2 or attire_mode != "nogi":
+		return false
+	if stamina < SUPLEX_MIN_STAMINA or torso.global_position.distance_to(opponent.torso.global_position) > SUPLEX_MAX_DIST:
+		return false
+	return _start_throw("suplex", SUPLEX_COST, SUPLEX_COOLDOWN)
+
+
 func try_smart_throw() -> bool:
 	if opponent == null or not is_gripping:
 		return try_seoi_nage()
+	if can_suplex() and move_input * float(-facing) > 0.2:
+		return try_suplex()
+	if can_uchi_mata() and (move_input * float(facing) > 0.2 or (feint_chain_window > 0.0 and (feint_source_tech == "seoi" or feint_source_tech == "osoto"))):
+		return try_uchi_mata()
 	if feint_chain_window > 0.0 and feint_source_tech != "":
 		if feint_source_tech == "seoi":
 			return try_osoto_gari()
@@ -1561,8 +1620,11 @@ func try_leg_takedown(tech_override: String = "") -> bool:
 		throw_executed.emit(judoka_id, "shoot_feint", 0.0)
 		return false
 	var chosen_tech: String = tech_override
-	if chosen_tech != "single_leg" and chosen_tech != "double_leg":
-		if feint_chain_window > 0.0 and feint_source_tech == "double_leg":
+	if chosen_tech != "single_leg" and chosen_tech != "double_leg" and chosen_tech != "single_leg_trip":
+		var trip_cond: bool = (is_gripping or dist < 108.0) and ((feint_chain_window > 0.0 and feint_source_tech != "single_leg_trip") or (absf(opponent.kuzushi) >= 0.42 and absf(move_input) > 0.2))
+		if trip_cond:
+			chosen_tech = "single_leg_trip"
+		elif feint_chain_window > 0.0 and feint_source_tech == "double_leg":
 			chosen_tech = "single_leg"
 		elif feint_chain_window > 0.0 and feint_source_tech == "single_leg":
 			chosen_tech = "double_leg"
@@ -1575,8 +1637,8 @@ func try_leg_takedown(tech_override: String = "") -> bool:
 		feint_source_tech = ""
 		feint_bait_listen_timer = 0.0
 	chain_active = is_chain
-	stamina -= SHOOT_COST
-	throw_cooldown = SHOOT_COOLDOWN
+	stamina -= SINGLE_LEG_TRIP_COST if chosen_tech == "single_leg_trip" else SHOOT_COST
+	throw_cooldown = SINGLE_LEG_TRIP_COOLDOWN if chosen_tech == "single_leg_trip" else SHOOT_COOLDOWN
 	shoot_timer = maxf(CHAIN_MIN_ENTRY_TIME, SHOOT_ENTRY_DURATION - (CHAIN_ENTRY_SPEEDUP if is_chain else 0.0))
 	_opp_sprawled_during_shoot = opponent.is_low_posture() and not (is_chain and opponent.feint_baited_timer > 0.0)
 	shoot_technique = chosen_tech
@@ -1604,10 +1666,14 @@ func try_leg_takedown(tech_override: String = "") -> bool:
 
 
 func _start_throw(tech: String, cost: float, cd: float) -> bool:
+	if tech == "suplex" and not leg_takedowns_allowed:
+		shoot_blocked_illegal.emit(judoka_id)
+		return false
 	if opponent == null or round_ended or stun_timer > 0.0 or throw_cooldown > 0.0 or tsukuri_timer > 0.0 or shoot_timer > 0.0:
 		return false
 	var dist: float = torso.global_position.distance_to(opponent.torso.global_position)
-	if not is_gripping or dist > THROW_MAX_DIST:
+	var max_d: float = SUPLEX_MAX_DIST if tech == "suplex" else THROW_MAX_DIST
+	if not is_gripping or dist > max_d:
 		stamina = maxf(0.0, stamina - FEINT_COST)
 		throw_cooldown = FEINT_COOLDOWN
 		feint_timer = 0.20
@@ -1627,8 +1693,10 @@ func _start_throw(tech: String, cost: float, cd: float) -> bool:
 	chain_active = is_chain
 	stamina -= cost
 	throw_cooldown = cd
-	var base_tsukuri: float = maxf(0.17, TSUKURI_DURATION - (DOMINANT_TSUKURI_PENALTY if grip_tier == 2 else 0.0))
-	tsukuri_timer = maxf(CHAIN_MIN_ENTRY_TIME, base_tsukuri - (CHAIN_ENTRY_SPEEDUP if is_chain else 0.0))
+	var raw_tsukuri: float = UCHI_MATA_TSUKURI if tech == "uchi_mata" else (SUPLEX_TSUKURI if tech == "suplex" else TSUKURI_DURATION)
+	var min_entry: float = SUPLEX_MIN_ENTRY if tech == "suplex" else CHAIN_MIN_ENTRY_TIME
+	var base_tsukuri: float = maxf(0.17, raw_tsukuri - (DOMINANT_TSUKURI_PENALTY if grip_tier == 2 else 0.0))
+	tsukuri_timer = maxf(min_entry, base_tsukuri - (CHAIN_ENTRY_SPEEDUP if is_chain else 0.0))
 	tsukuri_technique = tech
 	active_technique = tech
 	tech_phase = 1
@@ -1639,6 +1707,15 @@ func _start_throw(tech: String, cost: float, cd: float) -> bool:
 	if tech == "seoi":
 		torso.apply_central_impulse(Vector2(f * 220.0, 560.0))
 		torso.apply_torque_impulse(f * 5100.0)
+	elif tech == "uchi_mata":
+		_set_throw_passthrough(0.32)
+		torso.apply_central_impulse(Vector2(f * 260.0, 320.0))
+		torso.apply_torque_impulse(f * 5800.0)
+		_get_trail_leg().apply_torque_impulse(f * 7800.0)
+	elif tech == "suplex":
+		_set_throw_passthrough(0.32)
+		torso.apply_central_impulse(Vector2(-f * 210.0, -80.0))
+		torso.apply_torque_impulse(-f * 6400.0)
 	else:
 		_set_throw_passthrough(0.32)
 		torso.apply_central_impulse(Vector2(f * 560.0, -52.0))
@@ -1670,7 +1747,7 @@ func _tick_tsukuri(delta: float) -> void:
 
 	var used_chain: bool = chain_active
 	chain_active = false
-	var fav_kuzushi: float = maxf(0.0, opponent.kuzushi) if tech == "seoi" else maxf(0.0, -opponent.kuzushi)
+	var fav_kuzushi: float = maxf(0.0, opponent.kuzushi) if (tech == "seoi" or tech == "suplex") else maxf(0.0, -opponent.kuzushi)
 	if used_chain:
 		fav_kuzushi = minf(1.0, fav_kuzushi + CHAIN_KUZUSHI_BONUS)
 	var block_thresh: float = (0.38 if opponent.grip_tier == 2 else 0.32) - (CHAIN_BAITED_BLOCK_PENALTY if (used_chain and opponent.feint_baited_timer > 0.0) else 0.0)
@@ -1691,7 +1768,7 @@ func _tick_shoot(delta: float) -> void:
 		return
 	if opponent != null and opponent.is_low_posture() and opponent.stun_timer <= 0.0 and opponent.dazed_timer <= 0.0 and not (chain_active and opponent.feint_baited_timer > 0.0):
 		_opp_sprawled_during_shoot = true
-	if opponent != null and not _opp_sprawled_during_shoot and shoot_technique == "single_leg":
+	if opponent != null and not _opp_sprawled_during_shoot and (shoot_technique == "single_leg" or shoot_technique == "single_leg_trip"):
 		opponent._get_lead_leg().apply_central_force(Vector2(-float(facing) * 980.0, -7000.0))
 		opponent._get_trail_leg().apply_central_force(Vector2(0.0, 5400.0))
 		var sep_s: float = absf(opponent.torso.global_position.x - torso.global_position.x)
@@ -1781,6 +1858,27 @@ func _execute_leg_kake(target: Judoka, tech: String) -> void:
 		back_arm.apply_torque_impulse(f * 190.0)
 		front_leg.apply_torque_impulse(f * 360.0)
 		back_leg.apply_torque_impulse(f * 360.0)
+	elif tech == "single_leg_trip":
+		var base_dv_t := Vector2(f * 205.0, -75.0) * power
+		var torque_imp_t: float = clampf(f * 7400.0 * power, -9800.0, 9800.0)
+		target.torso.apply_central_impulse(base_dv_t * target.torso.mass)
+		target.head.apply_central_impulse(base_dv_t * target.head.mass)
+		target.front_arm.apply_central_impulse(base_dv_t * target.front_arm.mass)
+		target.back_arm.apply_central_impulse(base_dv_t * target.back_arm.mass)
+		lead_l.apply_central_impulse(Vector2(-f * 195.0, -245.0) * power * lead_l.mass)
+		trail_l.apply_central_impulse(Vector2(-f * 105.0, -100.0) * power * trail_l.mass)
+		target.torso.apply_torque_impulse(torque_imp_t)
+		target.head.apply_torque_impulse(clampf(torque_imp_t * 0.14, -1380.0, 1380.0))
+		target.front_arm.apply_torque_impulse(clampf(torque_imp_t * 0.12, -1200.0, 1200.0))
+		target.back_arm.apply_torque_impulse(clampf(torque_imp_t * 0.12, -1200.0, 1200.0))
+		_set_throw_passthrough(0.45)
+		_throw_pass_is_attacker = true
+		target._throw_pass_is_attacker = false
+		var att_dv_t := Vector2(f * 185.0, 75.0)
+		for ap_t: RigidBody2D in _get_all_parts():
+			ap_t.linear_velocity.y = maxf(ap_t.linear_velocity.y, 0.0)
+			ap_t.apply_central_impulse(att_dv_t * ap_t.mass)
+		torso.apply_torque_impulse(f * 840.0)
 	else:
 		var base_dv := Vector2(f * 260.0, -140.0) * power
 		var torque_imp: float = clampf(f * 7200.0 * power, -12200.0, 12200.0)
@@ -1819,7 +1917,7 @@ func _execute_kake(target: Judoka, tech: String, fav_kuzushi: float, is_kaeshi: 
 	else:
 		power = lerpf(1.12, 1.32, clampf((fav_kuzushi - 0.55) / 0.45, 0.0, 1.0))
 		stun_dur = 1.25
-		pass_dur = 0.45 if tech == "seoi" else 0.40
+		pass_dur = 0.45 if (tech == "seoi" or tech == "uchi_mata" or tech == "suplex") else 0.40
 
 	power *= get_throw_power_mult(tech)
 	var f: float = float(facing)
@@ -1829,7 +1927,8 @@ func _execute_kake(target: Judoka, tech: String, fav_kuzushi: float, is_kaeshi: 
 		target._set_throw_passthrough(pass_dur)
 		_throw_pass_is_attacker = true
 		target._throw_pass_is_attacker = false
-	target.kuzushi = 1.0 if tech == "seoi" else -1.0
+	target.kuzushi = 1.0 if (tech == "seoi" or tech == "suplex") else -1.0
+	target._thrown_by_suplex = tech == "suplex"
 	target.mark_thrown(power)
 	target.release_grip(false)
 	release_grip(false)
@@ -1851,6 +1950,40 @@ func _execute_kake(target: Judoka, tech: String, fav_kuzushi: float, is_kaeshi: 
 		target.back_arm.apply_torque_impulse(clampf(torque_imp * 0.13, -1750.0, 1750.0))
 		lead_l.apply_torque_impulse(clampf(torque_imp * 0.22, -3100.0, 3100.0))
 		trail_l.apply_torque_impulse(clampf(torque_imp * 0.18, -2600.0, 2600.0))
+	elif tech == "uchi_mata":
+		var base_dv_u := Vector2(f * 285.0, -190.0) * power
+		var torque_imp_u: float = clampf(f * 10000.0 * power, -13800.0, 13800.0)
+		target.torso.apply_central_impulse(base_dv_u * target.torso.mass)
+		target.head.apply_central_impulse(base_dv_u * target.head.mass)
+		target.front_arm.apply_central_impulse(base_dv_u * target.front_arm.mass)
+		target.back_arm.apply_central_impulse(base_dv_u * target.back_arm.mass)
+		lead_l.apply_central_impulse((base_dv_u + Vector2(-f * 85.0, -90.0)) * lead_l.mass)
+		trail_l.apply_central_impulse((base_dv_u + Vector2(-f * 70.0, -75.0)) * trail_l.mass)
+		target.torso.apply_torque_impulse(torque_imp_u)
+		target.head.apply_torque_impulse(clampf(torque_imp_u * 0.15, -1950.0, 1950.0))
+		target.front_arm.apply_torque_impulse(clampf(torque_imp_u * 0.13, -1700.0, 1700.0))
+		target.back_arm.apply_torque_impulse(clampf(torque_imp_u * 0.13, -1700.0, 1700.0))
+		lead_l.apply_torque_impulse(clampf(torque_imp_u * 0.22, -3000.0, 3000.0))
+		trail_l.apply_torque_impulse(clampf(torque_imp_u * 0.18, -2500.0, 2500.0))
+	elif tech == "suplex":
+		var base_dv_sx := Vector2(-f * 255.0, -235.0) * power
+		var torque_imp_sx: float = clampf(-f * 11200.0 * power, -14200.0, 14200.0)
+		target.torso.apply_central_impulse(base_dv_sx * target.torso.mass)
+		target.head.apply_central_impulse(base_dv_sx * target.head.mass)
+		target.front_arm.apply_central_impulse(base_dv_sx * target.front_arm.mass)
+		target.back_arm.apply_central_impulse(base_dv_sx * target.back_arm.mass)
+		lead_l.apply_central_impulse((base_dv_sx + Vector2(f * 65.0, -65.0)) * lead_l.mass)
+		trail_l.apply_central_impulse((base_dv_sx + Vector2(f * 55.0, -55.0)) * trail_l.mass)
+		target.torso.apply_torque_impulse(torque_imp_sx)
+		target.head.apply_torque_impulse(clampf(torque_imp_sx * 0.15, -2000.0, 2000.0))
+		target.front_arm.apply_torque_impulse(clampf(torque_imp_sx * 0.13, -1750.0, 1750.0))
+		target.back_arm.apply_torque_impulse(clampf(torque_imp_sx * 0.13, -1750.0, 1750.0))
+		lead_l.apply_torque_impulse(clampf(torque_imp_sx * 0.22, -3100.0, 3100.0))
+		trail_l.apply_torque_impulse(clampf(torque_imp_sx * 0.18, -2600.0, 2600.0))
+		var att_arch := Vector2(-f * 65.0, -35.0)
+		for ap_sx: RigidBody2D in _get_all_parts():
+			ap_sx.apply_central_impulse(att_arch * ap_sx.mass)
+		torso.apply_torque_impulse(-f * 2400.0)
 	else:
 		var base_dv := Vector2(f * 340.0, -95.0) * power
 		var torque_imp: float = clampf(f * 6600.0 * power, -12000.0, 12000.0)
@@ -2057,7 +2190,7 @@ func _apply_balance_pd(delta: float) -> void:
 	_restore_active_damping()
 	var f: float = float(facing)
 	var is_getting_up: bool = getup_timer > 0.0 and not round_ended
-	var is_shooting: bool = active_technique == "double_leg" or active_technique == "single_leg"
+	var is_shooting: bool = active_technique == "double_leg" or active_technique == "single_leg" or active_technique == "single_leg_trip"
 	var tilt: float = absf(torso.rotation)
 	var kuzushi_mult: float = clampf(1.0 - absf(kuzushi) * 0.30, 0.58, 1.0)
 	var tilt_mult: float = 1.0 if is_getting_up else clampf(1.0 - maxf(0.0, tilt - 0.55) / 0.85, 0.0, 1.0)
@@ -2070,6 +2203,10 @@ func _apply_balance_pd(delta: float) -> void:
 	var opp_down_under: bool = not round_ended and active_technique == "" and not is_getting_up and opponent != null and opponent.is_physically_down() and absf(torso.global_position.x - opponent.torso.global_position.x) < 62.0
 	if active_technique == "seoi":
 		crouch_offset = 48.0
+	elif active_technique == "uchi_mata":
+		crouch_offset = 24.0
+	elif active_technique == "suplex":
+		crouch_offset = 10.0
 	elif _double_leg_follow_timer > 0.0:
 		crouch_offset = 18.0
 	elif is_shooting:
@@ -2119,6 +2256,10 @@ func _apply_balance_pd(delta: float) -> void:
 		target_torso_rot = f * 0.07 + sin(age_timer * 1.7 + float(judoka_id)) * 0.032
 	if not is_getting_up and active_technique == "seoi":
 		target_torso_rot = f * 0.88
+	elif not is_getting_up and active_technique == "uchi_mata":
+		target_torso_rot = f * 0.92
+	elif not is_getting_up and active_technique == "suplex":
+		target_torso_rot = -f * 0.72
 	elif not is_getting_up and active_technique == "osoto":
 		target_torso_rot = f * 0.68
 	elif not is_getting_up and is_shooting:
@@ -2138,6 +2279,15 @@ func _apply_balance_pd(delta: float) -> void:
 	var trail_leg_rel: float = clampf(-walk_swing, -1.05, 1.05)
 	if not is_getting_up and active_technique == "osoto":
 		lead_leg_rel = -f * 0.98 if (tsukuri_timer > 0.0 or action_timer > 0.20) else f * 0.44
+	elif not is_getting_up and active_technique == "uchi_mata":
+		lead_leg_rel = -f * 0.18
+		trail_leg_rel = f * 0.92
+	elif not is_getting_up and active_technique == "suplex":
+		lead_leg_rel = f * 0.42
+		trail_leg_rel = f * 0.28
+	elif not is_getting_up and active_technique == "single_leg_trip":
+		lead_leg_rel = -f * 0.72
+		trail_leg_rel = f * 0.48
 	elif not is_getting_up and active_technique == "seoi":
 		lead_leg_rel = -f * 0.32
 		trail_leg_rel = f * 0.32
@@ -2158,6 +2308,12 @@ func _apply_balance_pd(delta: float) -> void:
 	if not is_getting_up and active_technique == "seoi":
 		lead_arm_rel = -f * 1.75
 		trail_arm_rel = -f * 1.55
+	elif not is_getting_up and active_technique == "uchi_mata":
+		lead_arm_rel = -f * 1.45
+		trail_arm_rel = -f * 1.25
+	elif not is_getting_up and active_technique == "suplex":
+		lead_arm_rel = -f * 0.95
+		trail_arm_rel = -f * 0.85
 	elif not is_getting_up and active_technique == "osoto":
 		lead_arm_rel = -f * 1.15
 		trail_arm_rel = -f * 0.90
@@ -2274,6 +2430,8 @@ func _evaluate_impact_consequence(body_part: String, speed: float, world_pos: Ve
 
 	var norm: float = clampf((speed - (HEAD_SLAM_SPEED_MIN if is_head_hit else HEAVY_FALL_SPEED_MIN)) / 240.0, 0.0, 1.0)
 	var base_cost: float = lerpf(STAMINA_HEAD_MIN, STAMINA_HEAD_MAX, norm) if is_head_hit else lerpf(STAMINA_HEAVY_MIN, STAMINA_HEAVY_MAX, norm)
+	var was_suplex: bool = _thrown_by_suplex
+	_thrown_by_suplex = false
 	if ukemi_window_timer > 0.0:
 		ukemi_window_timer = 0.0
 		ukemi_timer = UKEMI_ANIM_SEC
@@ -2285,6 +2443,8 @@ func _evaluate_impact_consequence(body_part: String, speed: float, world_pos: Ve
 		var slap_pos: Vector2 = _get_trail_arm().to_global(Vector2(0.0, 22.0))
 		impact_consequence.emit(judoka_id, "ukemi", norm, Vector2(slap_pos.x, -2.0))
 		return
+	if was_suplex:
+		base_cost *= SUPLEX_SLAM_MULT
 
 	if is_head_hit:
 		dazed_timer = maxf(dazed_timer, lerpf(DAZED_HEAD_MIN, DAZED_HEAD_MAX, norm))

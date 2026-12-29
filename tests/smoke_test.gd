@@ -1878,9 +1878,118 @@ func _run_checks() -> void:
 	_assert(is_equal_approx(fc0, 0.06) and is_equal_approx(fc1, 0.22) and is_equal_approx(fc2, 0.48) and is_equal_approx(fc3, 0.72), "P6.2 AI feint/chain chances mismatch")
 	_assert(is_equal_approx(bf0, 0.72) and is_equal_approx(bf1, 0.55) and is_equal_approx(bf2, 0.36) and is_equal_approx(bf3, 0.22), "P6.2 AI bite chances mismatch")
 
+	# (21) Pilar 6.3 — Signature throws (Uchi-mata, Single Leg Trip, Suplex), legality, Ukemi, AI & ActionDock
+	# Uchi-mata in Judo/GI (dominant grip + ActionDock + chain from Seoi)
+	main.start_match(false, 1, "judo", "gi")
+	await physics_frame
+	main.p1.stamina = 100.0
+	main.p2.stamina = 100.0
+	main.p1.place_in_pose(Vector2(-28.0, -96.0), 0.0)
+	main.p2.place_in_pose(Vector2(28.0, -96.0), 0.0)
+	main.p1.facing = 1
+	main.p2.facing = -1
+	main.p1.try_grab()
+	_assert(main.p1.try_dominant_grip(), "P6.3 Uchi-mata setup dominant grip failed")
+	main.p2.kuzushi = -0.58
+	main._update_hud()
+	_assert("Uchi-mata" in main.get_action_dock_labels(), "P6.3 ActionDock missing Uchi-mata: %s" % str(main.get_action_dock_labels()))
+	_assert(main.p1.try_uchi_mata() and main.p1.active_technique == "uchi_mata", "P6.3 Uchi-mata failed to start")
+	var um_jerr: float = 0.0
+	for _i in range(70):
+		await physics_frame
+		um_jerr = maxf(um_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+		_assert(main.p1._throw_pass_elapsed <= 0.451 and main.p2._throw_pass_elapsed <= 0.451, "P6.3 Uchi-mata passthrough > 0.45s")
+	_assert(um_jerr <= MAX_JOINT_ERR_PX, "P6.3 Uchi-mata J_ERR exceeded 8.0 px: %.3f" % um_jerr)
+
+	# Uchi-mata legality + chain from Seoi in Judo, Single Leg Trip & Suplex blocked in Judo
+	main.start_match(false, 1, "judo", "gi")
+	await physics_frame
+	main.p1.stamina = 100.0
+	main.p1.place_in_pose(Vector2(-28.0, -96.0), 0.0)
+	main.p2.place_in_pose(Vector2(28.0, -96.0), 0.0)
+	main.p1.try_grab()
+	_assert(not main.p1.try_leg_takedown("single_leg_trip"), "P6.3 Judo must block Single Leg Trip")
+	_assert(not main.p1.try_suplex(), "P6.3 Judo must block Suplex")
+	main.p1.try_seoi_nage()
+	_assert(main.p1.try_feint_cancel(), "P6.3 Seoi feint before Uchi-mata failed")
+	for _i in range(8):
+		await physics_frame
+	_assert(main.p1.try_uchi_mata() and main.p1.chain_active and main.p1.tsukuri_timer >= Judoka.CHAIN_MIN_ENTRY_TIME, "P6.3 Seoi->Uchi-mata chain failed")
+
+	# Single Leg Trip in Wrestling/NO-GI
+	main.start_match(false, 1, "wrestling", "nogi")
+	await physics_frame
+	main.p1.stamina = 100.0
+	main.p2.stamina = 100.0
+	main.p1.place_in_pose(Vector2(-38.0, -96.0), 0.0)
+	main.p2.place_in_pose(Vector2(38.0, -96.0), 0.0)
+	main.p2.kuzushi = -0.50
+	_assert(main.p1.try_leg_takedown("single_leg_trip") and main.p1.shoot_technique == "single_leg_trip", "P6.3 Single Leg Trip failed to start")
+	var trip_jerr: float = 0.0
+	for _i in range(60):
+		await physics_frame
+		trip_jerr = maxf(trip_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+	_assert(trip_jerr <= MAX_JOINT_ERR_PX, "P6.3 Single Leg Trip J_ERR exceeded 8.0 px: %.3f" % trip_jerr)
+
+	# Suplex in Wrestling/NO-GI + ActionDock + Ukemi reduction + cleanup
+	main.start_match(false, 1, "wrestling", "nogi")
+	await physics_frame
+	main.p1.stamina = 100.0
+	main.p2.stamina = 100.0
+	main.p1.place_in_pose(Vector2(-28.0, -96.0), 0.0)
+	main.p2.place_in_pose(Vector2(28.0, -96.0), 0.0)
+	main.p1.try_grab()
+	_assert(main.p1.try_dominant_grip(), "P6.3 Suplex setup dominant grip failed")
+	main._update_hud()
+	_assert("Suplex" in main.get_action_dock_labels(), "P6.3 ActionDock missing Suplex: %s" % str(main.get_action_dock_labels()))
+	main.p2.kuzushi = 0.62
+	_assert(main.p1.try_suplex() and main.p1.active_technique == "suplex", "P6.3 Suplex failed to start")
+	var sx_jerr: float = 0.0
+	for _i in range(70):
+		await physics_frame
+		sx_jerr = maxf(sx_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+		_assert(main.p1._throw_pass_elapsed <= 0.451 and main.p2._throw_pass_elapsed <= 0.451, "P6.3 Suplex passthrough > 0.45s")
+	_assert(sx_jerr <= MAX_JOINT_ERR_PX, "P6.3 Suplex J_ERR exceeded 8.0 px: %.3f" % sx_jerr)
+
+	# Suplex impact stamina delta vs Ukemi reduction
+	main.start_match(false, 1, "wrestling", "nogi")
+	await physics_frame
+	main.p2.stamina = 100.0
+	main.p2.age_timer = 1.0
+	main.p2.thrown_timer = 0.5
+	main.p2._thrown_by_suplex = true
+	main.p2.ukemi_window_timer = 0.0
+	main.p2._evaluate_impact_consequence("torso_slam", 260.0, Vector2(0.0, -8.0))
+	var sx_slam_loss: float = 100.0 - main.p2.stamina
+	main.p2.stamina = 100.0
+	main.p2._impact_zone_cooldown = 0.0
+	main.p2._thrown_by_suplex = true
+	main.p2.ukemi_window_timer = 0.20
+	main.p2._evaluate_impact_consequence("torso_slam", 260.0, Vector2(0.0, -8.0))
+	var sx_uk_loss: float = 100.0 - main.p2.stamina
+	_assert(sx_slam_loss > sx_uk_loss * 2.5, "P6.3 Suplex Ukemi did not properly reduce slam loss (%.1f vs %.1f)" % [sx_slam_loss, sx_uk_loss])
+
+	# Cleanup & AI 4-belt signature throw probabilities
+	main.p2._thrown_by_suplex = true
+	main.p2.set_round_ended(1)
+	_assert(not main.p2._thrown_by_suplex, "P6.3 set_round_ended did not clear _thrown_by_suplex")
+	main.reset_round()
+	await physics_frame
+	_assert(not main.p2._thrown_by_suplex and main.p1.active_technique == "", "P6.3 reset_round did not clear signature throw state")
+	var ai_sg := AiSparring.new()
+	ai_sg.set_difficulty(0)
+	var sg0: float = ai_sg.get_signature_throw_chance()
+	ai_sg.set_difficulty(1)
+	var sg1: float = ai_sg.get_signature_throw_chance()
+	ai_sg.set_difficulty(2)
+	var sg2: float = ai_sg.get_signature_throw_chance()
+	ai_sg.set_difficulty(3)
+	var sg3: float = ai_sg.get_signature_throw_chance()
+	_assert(is_equal_approx(sg0, 0.05) and is_equal_approx(sg1, 0.22) and is_equal_approx(sg2, 0.48) and is_equal_approx(sg3, 0.74), "P6.3 AI signature throw chances mismatch")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()
