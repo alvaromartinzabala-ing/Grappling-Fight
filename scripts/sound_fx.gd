@@ -371,6 +371,47 @@ func play_signature_throw(tech_id: String) -> void:
 		})
 
 
+func play_guard_sweep() -> void:
+	_push_voice({
+		"kind": "cloth",
+		"t": 0.0,
+		"dur": 0.16,
+		"lp": 0.0,
+		"cutoff": 0.44,
+		"atk": 0.012,
+		"gain": 0.56,
+	})
+	_push_voice({
+		"kind": "thud",
+		"t": 0.0,
+		"dur": 0.18,
+		"f0": 136.0,
+		"f1": 48.0,
+		"phase": 0.0,
+		"gain": 0.52,
+	})
+
+
+func play_sub_active_defense() -> void:
+	_push_voice({
+		"kind": "cloth",
+		"t": 0.0,
+		"dur": 0.095,
+		"lp": 0.0,
+		"cutoff": 0.62,
+		"atk": 0.005,
+		"gain": 0.48,
+	})
+	_push_voice({
+		"kind": "tone",
+		"t": 0.0,
+		"dur": 0.12,
+		"freq": 540.0,
+		"phase": 0.0,
+		"gain": 0.18,
+	})
+
+
 func play_entry() -> void:
 	_push_voice({
 		"kind": "cloth",

@@ -11,6 +11,9 @@ signal submission_escaped(defender_id: int, attacker_id: int, sub_id: String)
 signal pin_count_tick(count: int)
 signal pin_completed(top_id: int, bottom_id: int)
 signal stalling_mate()
+signal guard_posture_shifted(state_label: String, top_id: int)
+signal scissor_sweep_executed(sweeper_id: int)
+signal submission_active_defense(defender_id: int, perfect_dir: bool)
 
 const POS_STANDING: String = "standing"
 const POS_SCRAMBLE: String = "scramble"
@@ -39,6 +42,30 @@ const SUB_ENTRY_COST: float = 16.0
 const SUB_SQUEEZE_DRAIN: float = 16.0
 const SUB_ESCAPE_COST: float = 18.0
 const SUB_ESCAPE_COOLDOWN: float = 0.65
+
+const GUARD_POSTURE_INIT: float = 0.48
+const GUARD_POSTURE_HIGH: float = 0.72
+const GUARD_POSTURE_HIGH_EXIT: float = 0.64
+const GUARD_POSTURE_SWEEP_MAX: float = 0.45
+const GUARD_POSTURE_BROKEN: float = 0.30
+const GUARD_POSTURE_BROKEN_EXIT: float = 0.38
+const GUARD_POSTURE_UP_RATE: float = 0.52
+const GUARD_POSTURE_UP_COST: float = 7.0
+const GUARD_POSTURE_BREAK_MIN_STAM: float = 8.0
+const GUARD_POSTURE_BREAK_COST: float = 7.0
+const GUARD_POSTURE_BREAK_CD: float = 0.55
+const GUARD_POSTURE_BREAK_DELTA_NOGI: float = 0.34
+const GUARD_POSTURE_BREAK_DELTA_GI: float = 0.40
+const SCISSOR_SWEEP_MIN_STAM: float = 18.0
+const SCISSOR_SWEEP_COOLDOWN: float = 1.15
+
+const SUB_DEF_WIN_MIN_PROG: float = 0.22
+const SUB_DEF_WIN_CD_MIN: float = 1.35
+const SUB_DEF_WIN_CD_MAX: float = 1.80
+const SUB_DEF_WIN_DURATION: float = 0.34
+const SUB_DEF_PERF_REDUCE: float = 0.18
+const SUB_DEF_PART_REDUCE: float = 0.12
+const SUB_DEF_STAMINA_GAIN: float = 8.0
 
 const PTS_GUARD_PASS: int = 3
 const PTS_MOUNT: int = 4
@@ -74,6 +101,11 @@ var _pin_ticks_sent: int = 0
 var frame_flash: float = 0.0
 var position_flash: float = 0.0
 var sweep_flash: float = 0.0
+var guard_posture: float = GUARD_POSTURE_INIT
+var _guard_posture_band: String = "mid"
+var _guard_posture_break_cd: float = 0.0
+var _scissor_sweep_cd: float = 0.0
+var _wrest_scissor_scored: Dictionary = {1: false, 2: false}
 
 var sub_active: bool = false
 var sub_id: String = ""
@@ -84,6 +116,10 @@ var sub_sweet_pos: float = 0.0
 var sub_attacker_cursor: float = 0.0
 var sub_defender_cursor: float = 0.0
 var sub_escape_flash: float = 0.0
+var sub_def_window_timer: float = 0.0
+var sub_def_window_dir: int = 0
+var sub_def_window_cooldown: float = 0.0
+var sub_active_def_flash: float = 0.0
 var weight_vector_x: float = 0.0
 var weight_magnitude: float = 0.0
 var weight_origin: Vector2 = Vector2.ZERO
@@ -91,6 +127,7 @@ var _sub_sweet_phase: float = 0.0
 var _sub_escape_cd: float = 0.0
 var _sub_invalid_timer: float = 0.0
 var _sub_inputs: Dictionary = {}
+var _rng_sub_def: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
 static func get_position_label(pos_id: String) -> String:
@@ -128,6 +165,10 @@ static func select_submission(pos_id: String, attire: String, from_bottom: bool 
 	if from_bottom:
 		if variant == 1 and (pos_id == POS_GUARD or pos_id == POS_SCRAMBLE):
 			return SUB_ANKLE_LOCK
+		if variant == 2 and pos_id == POS_GUARD and is_gi:
+			return SUB_COLLAR
+		if variant == 3 and pos_id == POS_GUARD:
+			return SUB_ARMBAR
 		return SUB_GUILLOTINE
 	match pos_id:
 		POS_BACK_CONTROL:
@@ -149,14 +190,48 @@ static func select_submission(pos_id: String, attire: String, from_bottom: bool 
 
 
 func _init() -> void:
+	_rng_sub_def.randomize()
 	_clear_sub_inputs()
 
 
 func _clear_sub_inputs() -> void:
 	_sub_inputs = {
-		1: {"mx": 0.0, "py": 0.0, "squeeze": false, "esc": false},
-		2: {"mx": 0.0, "py": 0.0, "squeeze": false, "esc": false},
+		1: {"mx": 0.0, "py": 0.0, "squeeze": false, "esc": false, "def_just": false, "def_held": false},
+		2: {"mx": 0.0, "py": 0.0, "squeeze": false, "esc": false, "def_just": false, "def_held": false},
 	}
+
+
+func _reset_sub_def_window() -> void:
+	sub_def_window_timer = 0.0
+	sub_def_window_dir = 0
+	sub_def_window_cooldown = _rng_sub_def.randf_range(SUB_DEF_WIN_CD_MIN, SUB_DEF_WIN_CD_MAX)
+
+
+func _clear_sub_def_window() -> void:
+	sub_def_window_timer = 0.0
+	sub_def_window_dir = 0
+	sub_def_window_cooldown = 0.0
+
+
+func _reset_guard_posture() -> void:
+	guard_posture = GUARD_POSTURE_INIT
+	_guard_posture_band = "mid"
+	_guard_posture_break_cd = 0.0
+
+
+func _update_guard_posture_band() -> void:
+	if current_pos != POS_GUARD or top_id == 0:
+		return
+	if _guard_posture_band != "high" and guard_posture >= GUARD_POSTURE_HIGH:
+		_guard_posture_band = "high"
+		guard_posture_shifted.emit("high", top_id)
+	elif _guard_posture_band == "high" and guard_posture < GUARD_POSTURE_HIGH_EXIT:
+		_guard_posture_band = "mid"
+	if _guard_posture_band != "broken" and guard_posture <= GUARD_POSTURE_BROKEN:
+		_guard_posture_band = "broken"
+		guard_posture_shifted.emit("broken", top_id)
+	elif _guard_posture_band == "broken" and guard_posture > GUARD_POSTURE_BROKEN_EXIT:
+		_guard_posture_band = "mid"
 
 
 func reset() -> void:
@@ -182,6 +257,9 @@ func reset() -> void:
 	frame_flash = 0.0
 	position_flash = 0.0
 	sweep_flash = 0.0
+	_reset_guard_posture()
+	_scissor_sweep_cd = 0.0
+	_wrest_scissor_scored = {1: false, 2: false}
 	sub_active = false
 	sub_id = ""
 	sub_progress = 0.0
@@ -189,6 +267,8 @@ func reset() -> void:
 	sub_attacker_cursor = 0.0
 	sub_defender_cursor = 0.0
 	sub_escape_flash = 0.0
+	sub_active_def_flash = 0.0
+	_clear_sub_def_window()
 	weight_vector_x = 0.0
 	weight_magnitude = 0.0
 	weight_origin = Vector2.ZERO
@@ -230,7 +310,95 @@ func cancel_submission(p1: Judoka, p2: Judoka) -> void:
 	sub_id = ""
 	sub_progress = 0.0
 	_sub_invalid_timer = 0.0
+	_clear_sub_def_window()
 	_clear_sub_inputs()
+
+
+func can_claim_wrestling_scissor_score(sweeper_id: int) -> bool:
+	if bool(_wrest_scissor_scored.get(sweeper_id, false)):
+		return false
+	_wrest_scissor_scored[sweeper_id] = true
+	return true
+
+
+func try_break_guard_posture(pid: int, p1: Judoka, p2: Judoka) -> bool:
+	if not active or current_pos != POS_GUARD or sub_active or pid != bottom_id:
+		return false
+	if _guard_posture_break_cd > 0.0:
+		return false
+	var bot_j: Judoka = p1 if pid == 1 else p2
+	var top_j: Judoka = p2 if pid == 1 else p1
+	if bot_j == null or top_j == null or bot_j.stamina < GUARD_POSTURE_BREAK_MIN_STAM:
+		return false
+	bot_j.stamina = maxf(0.0, bot_j.stamina - GUARD_POSTURE_BREAK_COST)
+	_guard_posture_break_cd = GUARD_POSTURE_BREAK_CD
+	var drop: float = GUARD_POSTURE_BREAK_DELTA_GI if attire_mode == "gi" else GUARD_POSTURE_BREAK_DELTA_NOGI
+	guard_posture = clampf(guard_posture - drop, 0.0, 1.0)
+	var bf: float = float(bot_j.facing)
+	var pull_dv := Vector2(-bf * 75.0, 68.0)
+	top_j.torso.apply_central_impulse(pull_dv * top_j.torso.mass)
+	top_j.torso.apply_torque_impulse(-bf * 2200.0)
+	_update_guard_posture_band()
+	return true
+
+
+func can_scissor_sweep(pid: int, p1: Judoka, p2: Judoka) -> bool:
+	if not active or current_pos != POS_GUARD or sub_active or ruleset_mode == "judo":
+		return false
+	if pid != bottom_id or _scissor_sweep_cd > 0.0 or guard_posture > GUARD_POSTURE_SWEEP_MAX:
+		return false
+	var bot_j: Judoka = p1 if pid == 1 else p2
+	var top_j: Judoka = p2 if pid == 1 else p1
+	return bot_j != null and top_j != null and bot_j.stamina >= SCISSOR_SWEEP_MIN_STAM
+
+
+func try_guard_scissor_sweep(sweeper_id: int, p1: Judoka, p2: Judoka) -> bool:
+	if not can_scissor_sweep(sweeper_id, p1, p2):
+		return false
+	var bot_j: Judoka = p1 if sweeper_id == 1 else p2
+	var top_j: Judoka = p2 if sweeper_id == 1 else p1
+	bot_j.stamina = maxf(0.0, bot_j.stamina - SCISSOR_SWEEP_MIN_STAM)
+	bot_j.upa_cooldown = SCISSOR_SWEEP_COOLDOWN
+	bot_j.upa_flash = 0.44
+	_scissor_sweep_cd = SCISSOR_SWEEP_COOLDOWN
+	var prev_top_id: int = top_id
+	var adv: float = 1.18 if guard_posture <= GUARD_POSTURE_BROKEN else 1.0
+	var sweep_dir: float = signf(top_j.torso.global_position.x - bot_j.torso.global_position.x)
+	if absf(sweep_dir) < 0.1:
+		sweep_dir = float(bot_j.facing)
+	top_j.release_grip(false)
+	var top_upper_dv := Vector2(sweep_dir * 175.0 * adv, -165.0 * adv)
+	var top_arm_dv := Vector2(sweep_dir * 135.0 * adv, -145.0 * adv)
+	var top_leg_dv := Vector2(-sweep_dir * 175.0 * adv, -225.0 * adv)
+	top_j.torso.apply_central_impulse(top_upper_dv * top_j.torso.mass)
+	top_j.head.apply_central_impulse(top_upper_dv * top_j.head.mass)
+	top_j.front_arm.apply_central_impulse(top_arm_dv * top_j.front_arm.mass)
+	top_j.back_arm.apply_central_impulse(top_arm_dv * top_j.back_arm.mass)
+	top_j.front_leg.apply_central_impulse(top_leg_dv * top_j.front_leg.mass)
+	top_j.back_leg.apply_central_impulse(top_leg_dv * top_j.back_leg.mass)
+	top_j.torso.apply_torque_impulse(sweep_dir * 15500.0 * adv)
+	top_j.front_leg.apply_torque_impulse(-sweep_dir * 4500.0 * adv)
+	top_j.back_leg.apply_torque_impulse(-sweep_dir * 4500.0 * adv)
+	var bot_dv := Vector2(sweep_dir * 115.0 * adv, -225.0 * adv)
+	for bp: RigidBody2D in bot_j._get_all_parts():
+		bp.apply_central_impulse(bot_dv * bp.mass)
+	bot_j.torso.apply_torque_impulse(sweep_dir * 8200.0 * adv)
+	bot_j.front_leg.apply_torque_impulse(-sweep_dir * 3400.0)
+	bot_j.back_leg.apply_torque_impulse(sweep_dir * 2800.0)
+
+	top_id = sweeper_id
+	bottom_id = prev_top_id
+	_exchange_was_controlled = true
+	_last_controlled_bot_id = prev_top_id
+	candidate_pos = POS_STANDING
+	candidate_top_id = 0
+	candidate_timer = 0.0
+	stalling_timer = 0.0
+	sweep_flash = 0.56
+	position_flash = 0.44
+	_reset_guard_posture()
+	scissor_sweep_executed.emit(sweeper_id)
+	return true
 
 
 func has_scored_takedown() -> bool:
@@ -255,7 +423,7 @@ func notify_frame_block(defender_id: int, attacker_id: int) -> void:
 	frame_blocked.emit(defender_id, attacker_id)
 
 
-func set_submission_input(pid: int, move_x: float, posture_y: float, squeeze_held: bool, escape_just: bool) -> void:
+func set_submission_input(pid: int, move_x: float, posture_y: float, squeeze_held: bool, escape_just: bool, defend_just: bool = false) -> void:
 	if pid != 1 and pid != 2:
 		return
 	var entry: Dictionary = _sub_inputs[pid]
@@ -263,6 +431,10 @@ func set_submission_input(pid: int, move_x: float, posture_y: float, squeeze_hel
 	entry["py"] = clampf(posture_y, -1.0, 1.0)
 	entry["squeeze"] = squeeze_held
 	entry["esc"] = bool(entry["esc"]) or escape_just
+	var def_now: bool = posture_y > 0.35
+	var prev_held: bool = bool(entry.get("def_held", false))
+	entry["def_just"] = bool(entry.get("def_just", false)) or defend_just or (def_now and not prev_held)
+	entry["def_held"] = def_now
 
 
 func _preview_variant_for_attacker(attacker: Judoka) -> int:
@@ -273,7 +445,14 @@ func _preview_variant_for_attacker(attacker: Judoka) -> int:
 		elif attacker.move_input * float(attacker.facing) > 0.2:
 			variant = 1
 	elif current_pos == POS_GUARD or current_pos == POS_SCRAMBLE:
-		if attacker.move_input * float(attacker.facing) < -0.2:
+		if current_pos == POS_GUARD and attacker.judoka_id == bottom_id:
+			if attire_mode == "gi" and attacker.posture_input > 0.55 and guard_posture <= GUARD_POSTURE_BROKEN:
+				variant = 2
+			elif attacker.move_input * float(attacker.facing) > 0.2:
+				variant = 3
+			elif attacker.move_input * float(attacker.facing) < -0.2:
+				variant = 1
+		elif attacker.move_input * float(attacker.facing) < -0.2:
 			variant = 1
 	return variant
 
@@ -300,6 +479,10 @@ func can_attempt_submission(pid: int, p1: Judoka, p2: Judoka) -> bool:
 		return false
 
 	var candidate: String = select_submission(current_pos, attire_mode, pid == bottom_id, _preview_variant_for_attacker(attacker))
+	if current_pos == POS_GUARD and pid == bottom_id and guard_posture >= GUARD_POSTURE_HIGH:
+		if candidate == SUB_GUILLOTINE or candidate == SUB_ARMBAR:
+			return false
+	var broken_guard_bonus: bool = current_pos == POS_GUARD and pid == bottom_id and guard_posture <= GUARD_POSTURE_BROKEN
 	var att_h: float = attacker.get_torso_height_above_mat()
 	var att_back: float = attacker.get_back_mat_alignment()
 	var att_chest: Vector2 = attacker.get_anatomical_anchor("chest")
@@ -308,16 +491,18 @@ func can_attempt_submission(pid: int, p1: Judoka, p2: Judoka) -> bool:
 			if pid == top_id and att_back >= 0.55 and defender.get_torso_height_above_mat() > att_h + 12.0:
 				return false
 		SUB_ARM_TRIANGLE, SUB_COLLAR:
+			var neck_max: float = 108.0 if broken_guard_bonus else 96.0
 			if att_back >= 0.45 or att_h > 78.0:
 				return false
-			if att_chest.distance_to(defender.get_anatomical_anchor("neck")) > 96.0 and att_chest.distance_to(defender.get_anatomical_anchor("chest")) > 96.0:
+			if att_chest.distance_to(defender.get_anatomical_anchor("neck")) > neck_max and att_chest.distance_to(defender.get_anatomical_anchor("chest")) > neck_max:
 				return false
 		SUB_GUILLOTINE:
+			var guil_max: float = 96.0 if broken_guard_bonus else 84.0
 			if att_h > 74.0:
 				return false
 			if pid != top_id and defender.get_back_mat_alignment() >= 0.55:
 				return false
-			if defender.head.global_position.distance_to(att_chest) > 84.0:
+			if defender.head.global_position.distance_to(att_chest) > guil_max:
 				return false
 		SUB_RNC:
 			if att_back >= 0.55:
@@ -347,6 +532,7 @@ func try_start_submission(attacker_id: int, p1: Judoka, p2: Judoka) -> bool:
 	_sub_escape_cd = 0.0
 	_sub_invalid_timer = 0.0
 	stalling_timer = 0.0
+	_reset_sub_def_window()
 	_clear_sub_inputs()
 	if not attacker.is_gripping:
 		attacker.try_grab()
@@ -382,6 +568,7 @@ func force_start_submission(attacker_id: int, p1: Judoka, p2: Judoka, pos_overri
 	_sub_escape_cd = 0.0
 	_sub_invalid_timer = 0.0
 	stalling_timer = 0.0
+	_reset_sub_def_window()
 	_clear_sub_inputs()
 	var att: Judoka = p1 if attacker_id == 1 else p2
 	var def_j: Judoka = p2 if attacker_id == 1 else p1
@@ -452,6 +639,9 @@ func step(delta: float, p1: Judoka, p2: Judoka) -> void:
 	position_flash = maxf(0.0, position_flash - delta)
 	sweep_flash = maxf(0.0, sweep_flash - delta)
 	sub_escape_flash = maxf(0.0, sub_escape_flash - delta)
+	sub_active_def_flash = maxf(0.0, sub_active_def_flash - delta)
+	_guard_posture_break_cd = maxf(0.0, _guard_posture_break_cd - delta)
+	_scissor_sweep_cd = maxf(0.0, _scissor_sweep_cd - delta)
 
 	origin_x = (p1.get_torso_center().x + p2.get_torso_center().x) * 0.5
 
@@ -498,6 +688,8 @@ func step(delta: float, p1: Judoka, p2: Judoka) -> void:
 			_highest_rank_scored = {1: 0, 2: 0}
 			_takedown_scored_this_exchange = false
 			_last_controlled_bot_id = 0
+			_wrest_scissor_scored = {1: false, 2: false}
+			_reset_guard_posture()
 			if was_ctrl and escaper != 0:
 				escape_completed.emit(escaper)
 	else:
@@ -509,13 +701,23 @@ func step(delta: float, p1: Judoka, p2: Judoka) -> void:
 			_takedown_scored_this_exchange = false
 			_highest_rank_scored = {1: 0, 2: 0}
 			_exchange_was_controlled = false
+			_wrest_scissor_scored = {1: false, 2: false}
+			_reset_guard_posture()
+
+		if active and current_pos == POS_GUARD and top_id != 0:
+			var top_pg: Judoka = p1 if top_id == 1 else p2
+			if top_pg != null and top_pg.standup_input and top_pg.stamina > 0.5:
+				guard_posture = clampf(guard_posture + GUARD_POSTURE_UP_RATE * delta, 0.0, 1.0)
+				top_pg.stamina = maxf(0.0, top_pg.stamina - GUARD_POSTURE_UP_COST * delta)
+				_update_guard_posture_band()
 
 		if not (pin_enabled and pin_timer > 0.0):
 			stalling_timer += delta
 
 		if raw_pos != POS_SCRAMBLE and r_top != 0:
 			if raw_pos == candidate_pos and r_top == candidate_top_id:
-				candidate_timer += delta
+				var pass_mult: float = 1.18 if (current_pos == POS_GUARD and guard_posture >= GUARD_POSTURE_HIGH and r_top == top_id and (raw_pos == POS_MOUNT or raw_pos == POS_NORTH_SOUTH)) else 1.0
+				candidate_timer += delta * pass_mult
 			else:
 				candidate_pos = raw_pos
 				candidate_top_id = r_top
@@ -546,6 +748,8 @@ func _consolidate_position(new_pos: String, new_top: int) -> void:
 	top_id = new_top
 	bottom_id = new_bot
 	current_pos = new_pos
+	if new_pos == POS_GUARD or prev_pos == POS_GUARD:
+		_reset_guard_posture()
 	_exchange_was_controlled = get_position_rank(new_pos) >= 1
 	_last_controlled_bot_id = new_bot
 	stalling_timer = 0.0
@@ -634,6 +838,7 @@ func _force_sub_escape(att_j: Judoka, def_j: Judoka) -> void:
 	sub_id = ""
 	sub_progress = 0.0
 	_sub_invalid_timer = 0.0
+	_clear_sub_def_window()
 	att_j.sub_locked_as_attacker = false
 	def_j.sub_locked_as_defender = false
 	att_j._update_limb_z_indices()
@@ -653,8 +858,11 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 	var att_squeeze: bool = bool(att_in["squeeze"])
 	var def_posture: float = float(def_in["py"])
 	var def_escape: bool = bool(def_in["esc"])
+	var def_just: bool = bool(def_in.get("def_just", false))
 	def_in["esc"] = false
+	def_in["def_just"] = false
 	att_in["esc"] = false
+	att_in["def_just"] = false
 
 	# Keep physical bodies pulled close during active submission
 	var to_att: Vector2 = att_j.torso.global_position - def_j.torso.global_position
@@ -831,7 +1039,29 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		def_j.stamina = maxf(0.0, def_j.stamina - 6.0 * delta)
 		sub_progress -= (0.14 + angle_break * 0.24) * delta
 
-	if def_escape and _sub_escape_cd <= 0.0 and def_j.stamina >= SUB_ESCAPE_COST:
+	var active_def_hit: bool = false
+	if sub_def_window_timer > 0.0:
+		if def_just or def_escape:
+			var perfect_dir: bool = def_mx * float(sub_def_window_dir) > 0.25
+			var red_amt: float = SUB_DEF_PERF_REDUCE if perfect_dir else SUB_DEF_PART_REDUCE
+			sub_progress = maxf(0.0, sub_progress - red_amt)
+			def_j.stamina = minf(Judoka.MAX_STAMINA, def_j.stamina + SUB_DEF_STAMINA_GAIN)
+			sub_active_def_flash = 0.48
+			_reset_sub_def_window()
+			active_def_hit = true
+			def_escape = false
+			submission_active_defense.emit(sub_defender_id, perfect_dir)
+		else:
+			sub_def_window_timer = maxf(0.0, sub_def_window_timer - delta)
+			if sub_def_window_timer <= 0.0:
+				_reset_sub_def_window()
+	elif sub_progress >= SUB_DEF_WIN_MIN_PROG:
+		sub_def_window_cooldown -= delta
+		if sub_def_window_cooldown <= 0.0:
+			sub_def_window_timer = SUB_DEF_WIN_DURATION
+			sub_def_window_dir = 1 if _rng_sub_def.randf() < 0.5 else -1
+
+	if not active_def_hit and def_escape and _sub_escape_cd <= 0.0 and def_j.stamina >= SUB_ESCAPE_COST:
 		_sub_escape_cd = SUB_ESCAPE_COOLDOWN
 		def_j.stamina = maxf(0.0, def_j.stamina - SUB_ESCAPE_COST)
 		sub_progress -= 0.24 + angle_break * 0.14
@@ -847,6 +1077,7 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		var d_lose: int = sub_defender_id
 		var sid_win: String = sub_id
 		sub_active = false
+		_clear_sub_def_window()
 		att_j.sub_locked_as_attacker = false
 		def_j.sub_locked_as_defender = false
 		att_j._update_limb_z_indices()
@@ -860,6 +1091,7 @@ func _step_submission(delta: float, p1: Judoka, p2: Judoka) -> void:
 		sub_active = false
 		sub_id = ""
 		sub_progress = 0.0
+		_clear_sub_def_window()
 		att_j.sub_locked_as_attacker = false
 		def_j.sub_locked_as_defender = false
 		att_j._update_limb_z_indices()
@@ -878,6 +1110,7 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 		if not engage_ground:
 			j.ground_role = ""
 			j.top_pressure_on_me = 0.0
+			j.guard_sweep_resist_mult = 1.0
 			j.sub_locked_as_attacker = false
 			j.sub_locked_as_defender = false
 			j.sub_squeeze_active = false
@@ -888,14 +1121,17 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 		if top_id == j.judoka_id:
 			j.ground_role = "top"
 			j.top_pressure_on_me = 0.0
+			j.guard_sweep_resist_mult = 1.0
 		elif bottom_id == j.judoka_id:
 			j.ground_role = "bottom"
 			var close_f: float = clampf(1.0 - maxf(0.0, dist - 28.0) / 86.0, 0.0, 1.0)
 			var sprawl_b: float = 0.28 if opp.sprawling_active else 0.0
 			j.top_pressure_on_me = clampf(close_f * (0.72 + sprawl_b), 0.0, 1.0)
+			j.guard_sweep_resist_mult = 0.75 if (current_pos == POS_GUARD and guard_posture >= GUARD_POSTURE_HIGH) else 1.0
 		else:
 			j.ground_role = "scramble"
 			j.top_pressure_on_me = 0.0
+			j.guard_sweep_resist_mult = 1.0
 		if sub_active:
 			j.sub_locked_as_attacker = j.judoka_id == sub_attacker_id
 			j.sub_locked_as_defender = j.judoka_id == sub_defender_id
@@ -939,14 +1175,21 @@ func _sync_fighter_ground_state(p1: Judoka, p2: Judoka, dist: float, _dist_x: fl
 			var be_gd: float = wrapf(b_flat_gd - b_g.torso.rotation, -PI, PI)
 			b_g.torso.apply_torque(clampf(be_gd * 225000.0 - b_g.torso.angular_velocity * 40000.0, -320000.0, 320000.0))
 			var b_fy_gd: float = clampf((-20.0 - b_g.torso.global_position.y) * 310.0 - b_g.torso.linear_velocity.y * 100.0, -1350.0, 10800.0)
+			if sweep_flash > 0.15 and b_g.get_back_mat_alignment() < 0.35:
+				b_fy_gd = -6500.0
+				b_g.front_leg.apply_central_force(Vector2(bf_gd * 1800.0, -4800.0))
+				b_g.back_leg.apply_central_force(Vector2(bf_gd * 1800.0, -4800.0))
 			b_g.torso.apply_central_force(Vector2(-b_g.torso.linear_velocity.x * 200.0, b_fy_gd))
 			for bl_gd: RigidBody2D in [b_g.front_leg, b_g.back_leg]:
-				_drive_limb_angle(bl_gd, -bf_gd * (PI * 0.5 + 0.48), 64000.0, 13500.0, 88000.0)
-			var guard_x: float = b_g.torso.global_position.x + bf_gd * 58.0
+				var bl_goal_gd: float = -bf_gd * (PI * 0.5 + 0.48)
+				_drive_limb_angle(bl_gd, bl_goal_gd, 64000.0, 13500.0, 88000.0)
+			var gp: float = guard_posture
+			var guard_x: float = b_g.torso.global_position.x + bf_gd * lerpf(46.0, 66.0, gp)
+			var top_y_gd: float = lerpf(-38.0, -64.0, gp)
 			var t_fx_gd: float = clampf((guard_x - t_g.torso.global_position.x) * 290.0 - t_g.torso.linear_velocity.x * 120.0, -6800.0, 6800.0)
-			var t_fy_gd: float = clampf(-17000.0 + (-52.0 - t_g.torso.global_position.y) * 420.0 - t_g.torso.linear_velocity.y * 140.0, -23000.0, 2000.0)
+			var t_fy_gd: float = clampf(-17000.0 + (top_y_gd - t_g.torso.global_position.y) * 420.0 - t_g.torso.linear_velocity.y * 140.0, -23000.0, 2000.0)
 			t_g.torso.apply_central_force(Vector2(t_fx_gd, t_fy_gd))
-			var t_goal_gd: float = tf_gd * 0.96
+			var t_goal_gd: float = tf_gd * lerpf(1.22, 0.44, gp)
 			var te_gd: float = wrapf(t_goal_gd - t_g.torso.rotation, -PI, PI)
 			t_g.torso.apply_torque(clampf(te_gd * 205000.0 - t_g.torso.angular_velocity * 38000.0, -295000.0, 295000.0))
 			for tl_gd: RigidBody2D in [t_g.front_leg, t_g.back_leg]:

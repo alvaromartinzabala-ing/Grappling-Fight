@@ -236,6 +236,7 @@ var ground_role: String = ""
 var ground_pos_label: String = ""
 var top_pressure_on_me: float = 0.0
 var standup_input: bool = false
+var guard_sweep_resist_mult: float = 1.0
 var framing_active: bool = false
 var sprawling_active: bool = false
 var sub_locked_as_attacker: bool = false
@@ -643,6 +644,7 @@ func set_round_ended(winner_id: int) -> void:
 	ground_role = ""
 	ground_pos_label = ""
 	top_pressure_on_me = 0.0
+	guard_sweep_resist_mult = 1.0
 	standup_input = false
 	framing_active = false
 	sprawling_active = false
@@ -2054,7 +2056,7 @@ func _execute_ground_burst() -> void:
 		torso.apply_torque_impulse(-bridge_dir * 7200.0)
 		var dist_opp: float = torso.global_position.distance_to(opponent.torso.global_position)
 		if dist_opp <= 116.0:
-			var resist: float = 0.56 if opponent.sprawling_active else 1.0
+			var resist: float = (0.56 if opponent.sprawling_active else 1.0) * guard_sweep_resist_mult
 			var opp_dv := Vector2(bridge_dir * 275.0 * resist, -395.0 * resist)
 			for opp_part: RigidBody2D in opponent._get_all_parts():
 				opp_part.apply_central_impulse(opp_dv * opp_part.mass)
@@ -2128,7 +2130,8 @@ func _apply_ground_pd(delta: float) -> void:
 
 	# Real physical stand-up push scaled by body mass to overcome gravity cleanly
 	var overlapping_downed: bool = ground_role == "top" and opponent != null and absf(torso.global_position.x - opponent.torso.global_position.x) < 62.0
-	if standup_input and not overlapping_downed:
+	var rising_guard_posture: bool = ground_role == "top" and ground_pos_label == "GUARDIA"
+	if standup_input and not overlapping_downed and not rising_guard_posture:
 		var freedom: float = clampf(1.0 - top_pressure_on_me * 0.68, 0.25, 1.0) * daze_g
 		var f_up: float = -22500.0 * freedom
 		for part: RigidBody2D in _get_all_parts():
@@ -2155,7 +2158,8 @@ func _apply_ground_pd(delta: float) -> void:
 	var leg_target: float = -f * 0.72 if ground_role == "bottom" else (f * 0.34 if sprawling_active else -f * 0.25)
 	_apply_relative_limb_pd(lead_arm, arm_target, KP_ARM * 0.75, KD_ARM, MAX_ARM_TORQUE * 0.75, 0.85)
 	_apply_relative_limb_pd(trail_arm, arm_target * 0.85, KP_ARM * 0.65, KD_ARM, MAX_ARM_TORQUE * 0.65, 0.75)
-	if not guided_top:
+	var guided_guard_bot: bool = ground_role == "bottom" and ground_pos_label == "GUARDIA"
+	if not guided_top and not guided_guard_bot:
 		_apply_relative_limb_pd(lead_leg, leg_target, KP_LEG * 0.55, KD_LEG, MAX_LEG_TORQUE * 0.55, 0.75)
 		_apply_relative_limb_pd(trail_leg, -leg_target * 0.65, KP_LEG * 0.45, KD_LEG, MAX_LEG_TORQUE * 0.45, 0.65)
 

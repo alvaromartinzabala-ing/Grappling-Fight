@@ -1987,9 +1987,137 @@ func _run_checks() -> void:
 	var sg3: float = ai_sg.get_signature_throw_chance()
 	_assert(is_equal_approx(sg0, 0.05) and is_equal_approx(sg1, 0.22) and is_equal_approx(sg2, 0.48) and is_equal_approx(sg3, 0.74), "P6.3 AI signature throw chances mismatch")
 
+	# (22) Pilar 6.4 — Guard posture battle, Scissor Sweep, timed active submission defense, ActionDock & AI
+	var posture_events: Array[String] = []
+	var scissor_events: Array[int] = []
+	var active_def_events: Array[bool] = []
+	main.start_match(false, 1, "grappling", "gi")
+	await physics_frame
+	var on_gp_shift := func(lbl: String, _tid: int) -> void: posture_events.append(lbl)
+	var on_scissor := func(sid: int) -> void: scissor_events.append(sid)
+	var on_act_def := func(_did: int, perf: bool) -> void: active_def_events.append(perf)
+	main.ground_judge.guard_posture_shifted.connect(on_gp_shift)
+	main.ground_judge.scissor_sweep_executed.connect(on_scissor)
+	main.ground_judge.submission_active_defense.connect(on_act_def)
+
+	# Consolidate real POS_GUARD (P1 bottom, P2 top)
+	main.p1.stamina = 100.0
+	main.p2.stamina = 100.0
+	main.p1.place_in_pose(Vector2(-42.0, -22.0), -PI * 0.5)
+	main.p2.place_in_pose(Vector2(48.0, -48.0), -0.72)
+	main.p1.facing = 1
+	main.p2.facing = -1
+	var gp_jerr: float = 0.0
+	for _i in range(55):
+		await physics_frame
+		gp_jerr = maxf(gp_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+	_assert(main.ground_judge.current_pos == GroundJudge.POS_GUARD and main.ground_judge.top_id == 2 and main.ground_judge.bottom_id == 1, "P6.4 failed to consolidate POS_GUARD (got %s top=%d)" % [main.ground_judge.current_pos, main.ground_judge.top_id])
+	_assert(gp_jerr <= MAX_JOINT_ERR_PX, "P6.4 POS_GUARD J_ERR exceeded 8.0 px: %.3f" % gp_jerr)
+
+	# P2 (top) holds p2_up to raise guard posture >= 0.72 -> blocks bottom guillotine & armbar, resists sweep
+	var gp_start: float = main.ground_judge.guard_posture
+	Input.action_press("p2_up")
+	for _i in range(42):
+		await physics_frame
+	Input.action_release("p2_up")
+	_assert(main.ground_judge.guard_posture >= GroundJudge.GUARD_POSTURE_HIGH and main.ground_judge.guard_posture > gp_start, "P6.4 top W did not raise guard posture >= 0.72 (got %.2f)" % main.ground_judge.guard_posture)
+	_assert("high" in posture_events, "P6.4 missing guard_posture_shifted(high)")
+	main.p1.set_input(0.0, 0.0, false, false, false, false, false, false)
+	_assert(not main.ground_judge.can_attempt_submission(1, main.p1, main.p2), "P6.4 high posture must block bottom guillotine")
+	main.p1.set_input(1.0, 0.0, false, false, false, false, false, false)
+	_assert(not main.ground_judge.can_attempt_submission(1, main.p1, main.p2), "P6.4 high posture must block bottom armbar")
+	_assert(not main.ground_judge.try_guard_scissor_sweep(1, main.p1, main.p2), "P6.4 high posture must block scissor sweep")
+	_assert(is_equal_approx(main.p1.guard_sweep_resist_mult, 0.75), "P6.4 high posture must set sweep resist mult 0.75")
+
+	# ActionDock checks with rebound p1_up label (never hardcoded "W")
+	main.ground_judge.top_id = 1
+	main.ground_judge.bottom_id = 2
+	main.p1.ground_role = "top"
+	main.p1.ground_pos_label = "GUARDIA"
+	main.ground_judge._sync_fighter_ground_state(main.p1, main.p2, 60.0, 58.0)
+	var old_up_lbl: String = main.settings.get_key_label("p1_up")
+	var items_top: Array[Dictionary] = main._get_action_dock_items()
+	var found_postura_key: bool = false
+	for it: Dictionary in items_top:
+		if str(it["lbl"]) == "Postura":
+			found_postura_key = str(it["k"]) == old_up_lbl
+	_assert(found_postura_key, "P6.4 ActionDock Postura must use settings.get_key_label(p1_up)")
+
+	# Restore P1 bottom, P2 top; break posture (GI drop -0.40 x 2) -> broken <= 0.30, ActionDock + Scissor Sweep
+	main.ground_judge.top_id = 2
+	main.ground_judge.bottom_id = 1
+	main.p1.ground_role = "bottom"
+	main.p2.ground_role = "top"
+	main.ground_judge.guard_posture = 0.74
+	main.ground_judge._guard_posture_band = "high"
+	main.ground_judge._guard_posture_break_cd = 0.0
+	main.p1.stamina = 100.0
+	_assert(main.ground_judge.try_break_guard_posture(1, main.p1, main.p2), "P6.4 bottom posture break #1 failed")
+	main._update_hud()
+	var dock_mid: Array[String] = main.get_action_dock_labels()
+	_assert("Quebrar" in dock_mid and "Tijera" in dock_mid, "P6.4 ActionDock missing Quebrar/Tijera at gp=%.2f: %s" % [main.ground_judge.guard_posture, str(dock_mid)])
+	main.ground_judge._guard_posture_break_cd = 0.0
+	_assert(main.ground_judge.try_break_guard_posture(1, main.p1, main.p2), "P6.4 bottom posture break #2 failed")
+	_assert(main.ground_judge.guard_posture <= GroundJudge.GUARD_POSTURE_BROKEN and "broken" in posture_events, "P6.4 posture break did not reach broken <= 0.30 (got %.2f)" % main.ground_judge.guard_posture)
+
+	var pts_before_sc: int = main.p1_points
+	main.p1.stamina = 100.0
+	_assert(main.ground_judge.try_guard_scissor_sweep(1, main.p1, main.p2), "P6.4 scissor sweep failed on broken guard")
+	_assert(main.ground_judge.top_id == 1 and scissor_events.size() == 1 and scissor_events[0] == 1, "P6.4 scissor sweep did not invert top_id / emit signal")
+	_assert(main.p1_points == pts_before_sc + GroundJudge.PTS_SWEEP, "P6.4 scissor sweep must award +2 PTS_SWEEP in grappling (got %d -> %d)" % [pts_before_sc, main.p1_points])
+	var sweep_jerr: float = 0.0
+	for _i in range(45):
+		await physics_frame
+		sweep_jerr = maxf(sweep_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+	_assert(sweep_jerr <= MAX_JOINT_ERR_PX, "P6.4 Scissor Sweep J_ERR exceeded 8.0 px: %.3f" % sweep_jerr)
+
+	# Timed active submission defense (perfect direction -0.18 + stamina +8.0 + cleanup)
+	main.start_match(false, 1, "sub_only", "nogi")
+	await physics_frame
+	main.p1.place_in_pose(Vector2(-10.0, -34.0), -0.34)
+	main.p2.place_in_pose(Vector2(-36.0, -34.0), -0.44)
+	main.p1.facing = 1
+	main.p2.facing = 1
+	main.p1.stamina = 60.0
+	main.p2.stamina = 100.0
+	main.ground_judge.force_start_submission(2, main.p1, main.p2, GroundJudge.POS_BACK_CONTROL, GroundJudge.SUB_RNC)
+	main.ground_judge.sub_progress = 0.55
+	main.ground_judge.sub_def_window_timer = GroundJudge.SUB_DEF_WIN_DURATION
+	main.ground_judge.sub_def_window_dir = 1
+	main._update_hud()
+	_assert("Cadera!" in main.get_action_dock_labels(), "P6.4 ActionDock missing Cadera! during active defense window: %s" % str(main.get_action_dock_labels()))
+	var prog_before_def: float = main.ground_judge.sub_progress
+	var stam_before_def: float = main.p1.stamina
+	main.ground_judge.set_submission_input(1, 1.0, 0.0, false, false, true)
+	main.ground_judge._step_submission(1.0 / 60.0, main.p1, main.p2)
+	_assert(active_def_events.size() == 1 and active_def_events[0] == true, "P6.4 active defense did not emit perfect_dir=true")
+	_assert(main.ground_judge.sub_progress <= prog_before_def - GroundJudge.SUB_DEF_PERF_REDUCE + 0.005, "P6.4 active defense did not reduce sub_progress by -0.18 (%.3f -> %.3f)" % [prog_before_def, main.ground_judge.sub_progress])
+	_assert(main.p1.stamina >= stam_before_def + GroundJudge.SUB_DEF_STAMINA_GAIN - 0.1, "P6.4 active defense did not restore +8.0 stamina (%.1f -> %.1f)" % [stam_before_def, main.p1.stamina])
+	_assert(main.ground_judge.sub_def_window_timer == 0.0 and main.ground_judge.sub_def_window_dir == 0, "P6.4 active defense did not clear window after hit")
+	main.ground_judge.cancel_submission(main.p1, main.p2)
+	_assert(main.ground_judge.sub_def_window_timer == 0.0 and main.ground_judge.sub_def_window_dir == 0, "P6.4 cancel_submission did not clear window")
+	if main.ground_judge.guard_posture_shifted.is_connected(on_gp_shift):
+		main.ground_judge.guard_posture_shifted.disconnect(on_gp_shift)
+	if main.ground_judge.scissor_sweep_executed.is_connected(on_scissor):
+		main.ground_judge.scissor_sweep_executed.disconnect(on_scissor)
+	if main.ground_judge.submission_active_defense.is_connected(on_act_def):
+		main.ground_judge.submission_active_defense.disconnect(on_act_def)
+
+	# AI 4-belt ground tactics scaling
+	var ai_gt := AiSparring.new()
+	ai_gt.set_difficulty(0)
+	var gt0: float = ai_gt.get_ground_tactics_chance()
+	ai_gt.set_difficulty(1)
+	var gt1: float = ai_gt.get_ground_tactics_chance()
+	ai_gt.set_difficulty(2)
+	var gt2: float = ai_gt.get_ground_tactics_chance()
+	ai_gt.set_difficulty(3)
+	var gt3: float = ai_gt.get_ground_tactics_chance()
+	_assert(is_equal_approx(gt0, 0.10) and is_equal_approx(gt1, 0.30) and is_equal_approx(gt2, 0.55) and is_equal_approx(gt3, 0.80), "P6.4 AI ground tactics chances mismatch")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, sweep_jerr, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()

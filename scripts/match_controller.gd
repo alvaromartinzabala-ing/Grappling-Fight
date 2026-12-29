@@ -391,6 +391,7 @@ var _capture_pilar6_ns: bool = false
 var _capture_pilar6_1: bool = false
 var _capture_pilar6_2: bool = false
 var _capture_pilar6_3: bool = false
+var _capture_pilar6_4: bool = false
 var _boot_pending_cleared: bool = false
 var _capture_release_check: bool = false
 var _capture_frame: int = 0
@@ -532,7 +533,19 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar6-3" in uargs:
+	if "--capture-pilar6-4" in uargs:
+		_capture_pilar6_4 = true
+		_capture_dir = "/tmp/gf_pilar6_4"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_frame = 0
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+		progression.persistence_enabled = false
+		start_match(false, 0, "grappling", "gi", true)
+		_banner_remaining = 0.0
+	elif "--capture-pilar6-3" in uargs:
 		_capture_pilar6_3 = true
 		_capture_dir = "/tmp/gf_pilar6_3"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -723,6 +736,9 @@ func _wire_ground_signals() -> void:
 	ground_judge.pin_count_tick.connect(_on_pin_count_tick)
 	ground_judge.pin_completed.connect(_on_pin_completed)
 	ground_judge.stalling_mate.connect(_on_ground_stalling_mate)
+	ground_judge.guard_posture_shifted.connect(_on_guard_posture_shifted)
+	ground_judge.scissor_sweep_executed.connect(_on_scissor_sweep_executed)
+	ground_judge.submission_active_defense.connect(_on_submission_active_defense)
 
 
 func _notification(what: int) -> void:
@@ -2808,7 +2824,7 @@ func return_to_title() -> void:
 	if not _boot_pending_cleared and DisplayServer.get_name() != "headless":
 		_boot_pending_cleared = true
 		BootLoader.clear_boot_pending()
-	if update_manager != null and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -3230,7 +3246,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar6_3:
+	if _capture_pilar6_4:
+		_step_capture_pilar6_4(real_dt)
+	elif _capture_pilar6_3:
 		_step_capture_pilar6_3(real_dt)
 	elif _capture_pilar6_2:
 		_step_capture_pilar6_2(real_dt)
@@ -3436,6 +3454,7 @@ func _physics_process(delta: float) -> void:
 		var p1_x: float = Input.get_axis("p1_left", "p1_right")
 		var p1_y: float = Input.get_axis("p1_up", "p1_down")
 		var p1_stand_held: bool = Input.is_action_pressed("p1_up")
+		var p1_def_just: bool = Input.is_action_just_pressed("p1_down")
 		var p1_grab_just: bool = _p1_just_pressed("p1_primary", "p1_grab")
 		var p1_grab_held: bool = _p1_pressed("p1_primary", "p1_grab")
 		var p1_seoi_just: bool = _p1_just_pressed("p1_secondary", "p1_seoi")
@@ -3445,19 +3464,26 @@ func _physics_process(delta: float) -> void:
 		var p1_shoot_held: bool = _p1_pressed("p1_special", "p1_shoot")
 
 		if ground_judge.sub_active:
-			ground_judge.set_submission_input(1, p1_x, p1_y, p1_grab_held or p1_osoto_held or p1_shoot_held, p1_seoi_just)
+			ground_judge.set_submission_input(1, p1_x, p1_y, p1_grab_held or p1_osoto_held or p1_shoot_held, p1_seoi_just, p1_def_just)
 			p1.set_input(0.0, 0.0, false, false, false, false, false, false)
 		else:
+			var p1_send_grab: bool = p1_grab_just
+			var p1_send_burst: bool = p1_seoi_just
+			if ground_judge.active and ground_judge.current_pos == GroundJudge.POS_GUARD and ground_judge.bottom_id == 1:
+				if p1_grab_just and ground_judge.try_break_guard_posture(1, p1, p2):
+					p1_send_grab = not p1.is_gripping
+				if p1_seoi_just and ground_judge.try_guard_scissor_sweep(1, p1, p2):
+					p1_send_burst = false
 			if ground_judge.active and (p1_osoto_just or p1_shoot_just) and ground_judge.can_attempt_submission(1, p1, p2):
 				ground_judge.try_start_submission(1, p1, p2)
 			p1.set_input(
 				p1_x,
 				p1_y,
-				p1_grab_just,
+				p1_send_grab,
 				false,
 				p1_osoto_just and not ground_judge.active,
 				p1_shoot_just and not ground_judge.active,
-				p1_seoi_just,
+				p1_send_burst,
 				p1_stand_held
 			)
 
@@ -3470,6 +3496,7 @@ func _physics_process(delta: float) -> void:
 			var p2_x: float = Input.get_axis("p2_left", "p2_right")
 			var p2_y: float = Input.get_axis("p2_up", "p2_down")
 			var p2_stand_held: bool = Input.is_action_pressed("p2_up")
+			var p2_def_just: bool = Input.is_action_just_pressed("p2_down")
 			var p2_grab_just: bool = Input.is_action_just_pressed("p2_grab")
 			var p2_grab_held: bool = Input.is_action_pressed("p2_grab")
 			var p2_seoi_just: bool = Input.is_action_just_pressed("p2_seoi")
@@ -3478,19 +3505,26 @@ func _physics_process(delta: float) -> void:
 			var p2_shoot_just: bool = Input.is_action_just_pressed("p2_shoot")
 			var p2_shoot_held: bool = Input.is_action_pressed("p2_shoot")
 			if ground_judge.sub_active:
-				ground_judge.set_submission_input(2, p2_x, p2_y, p2_grab_held or p2_osoto_held or p2_shoot_held, p2_seoi_just)
+				ground_judge.set_submission_input(2, p2_x, p2_y, p2_grab_held or p2_osoto_held or p2_shoot_held, p2_seoi_just, p2_def_just)
 				p2.set_input(0.0, 0.0, false, false, false, false, false, false)
 			else:
+				var p2_send_grab: bool = p2_grab_just
+				var p2_send_burst: bool = p2_seoi_just
+				if ground_judge.active and ground_judge.current_pos == GroundJudge.POS_GUARD and ground_judge.bottom_id == 2:
+					if p2_grab_just and ground_judge.try_break_guard_posture(2, p1, p2):
+						p2_send_grab = not p2.is_gripping
+					if p2_seoi_just and ground_judge.try_guard_scissor_sweep(2, p1, p2):
+						p2_send_burst = false
 				if ground_judge.active and (p2_osoto_just or p2_shoot_just) and ground_judge.can_attempt_submission(2, p1, p2):
 					ground_judge.try_start_submission(2, p1, p2)
 				p2.set_input(
 					p2_x,
 					p2_y,
-					p2_grab_just,
+					p2_send_grab,
 					false,
 					p2_osoto_just and not ground_judge.active,
 					p2_shoot_just and not ground_judge.active,
-					p2_seoi_just,
+					p2_send_burst,
 					p2_stand_held
 				)
 
@@ -4067,6 +4101,50 @@ func _on_ground_stalling_mate() -> void:
 	trigger_mate()
 
 
+func _on_guard_posture_shifted(state_label: String, _top_id: int) -> void:
+	if match_state != "playing" or not round_active or p1 == null or p2 == null:
+		return
+	var top_y: float = minf(p1.head.global_position.y, p2.head.global_position.y) - 52.0
+	if state_label == "high":
+		_spawn_callout(Vector2(ground_judge.origin_x, top_y), "POSTURA ALTA", Color("f5c556"), 0.55)
+	elif state_label == "broken":
+		_spawn_callout(Vector2(ground_judge.origin_x, top_y), "POSTURA ROTA", Color("f08a4b"), 0.55)
+
+
+func _on_scissor_sweep_executed(sweeper_id: int) -> void:
+	if match_state != "playing" or not round_active:
+		return
+	sound_fx.play_guard_sweep()
+	_shake_power = maxf(_shake_power, 9.5)
+	_spawn_dust(Vector2(ground_judge.origin_x, -2.0), 10, 1.05, 1.05)
+	_spawn_ring(Vector2(ground_judge.origin_x, -18.0), 68.0, Color("5ad1eb", 0.85), 0.34)
+	for idx_c in range(_vfx_callouts.size() - 1, -1, -1):
+		var ct: String = str(_vfx_callouts[idx_c]["text"])
+		if ct == "POSTURA ROTA" or ct == "POSTURA ALTA":
+			_vfx_callouts.remove_at(idx_c)
+	var call_y: float = minf(p1.head.global_position.y, p2.head.global_position.y) - 54.0 if (p1 != null and p2 != null) else -108.0
+	_spawn_callout(Vector2(ground_judge.origin_x, call_y), "TIJERA!", Color("5ad1eb"), 0.65)
+	var sk: String = "p1_sweep" if sweeper_id == 1 else "p2_sweep"
+	stats[sk] = int(stats[sk]) + 1
+	if ruleset_mode == "grappling":
+		award_grappling_points(sweeper_id, GroundJudge.PTS_SWEEP, "Raspado de Tijera", true)
+	elif ruleset_mode == "wrestling" and ground_judge.can_claim_wrestling_scissor_score(sweeper_id):
+		award_grappling_points(sweeper_id, PTS_ESCAPE, "Escape", true)
+	_update_hud()
+
+
+func _on_submission_active_defense(defender_id: int, perfect_dir: bool) -> void:
+	if match_state != "playing":
+		return
+	sound_fx.play_sub_active_defense()
+	_shake_power = maxf(_shake_power, 5.2)
+	var def_j: Judoka = p1 if defender_id == 1 else p2
+	if def_j != null:
+		_spawn_ring(def_j.get_anatomical_anchor("hip"), 46.0, Color("38E8B5") if perfect_dir else Color("72C79A"), 0.30)
+	var call_y: float = minf(p1.head.global_position.y, p2.head.global_position.y) - 54.0 if (p1 != null and p2 != null) else -108.0
+	_spawn_callout(Vector2(ground_judge.origin_x, call_y), "CADERA!", Color("5EF0C8") if perfect_dir else Color("7EDBB8"), 0.48)
+
+
 func award_grappling_points(winner_id: int, pts: int, reason: String, keep_ground: bool = false) -> void:
 	if match_state != "playing" or not round_active:
 		return
@@ -4520,11 +4598,17 @@ func _get_action_dock_items() -> Array[Dictionary]:
 				items.append({"k": k_grab, "lbl": "Apretar", "ready": s1 > 4.0, "hi": true})
 			else:
 				items.append({"k": k_move, "lbl": "Romper ángulo", "ready": true, "hi": false})
-				items.append({"k": k_def, "lbl": "Defender", "ready": s1 > 4.0, "hi": true})
+				if ground_judge.sub_def_window_timer > 0.0:
+					items.append({"k": k_def, "lbl": "Cadera!", "ready": true, "hi": true})
+				else:
+					items.append({"k": k_def, "lbl": "Defender", "ready": s1 > 4.0, "hi": true})
 				items.append({"k": k_throw, "lbl": "Escapar", "ready": s1 >= GroundJudge.SUB_ESCAPE_COST, "hi": false})
 		elif p1.ground_role == "top":
 			var can_pin: bool = ground_judge.pin_enabled and ground_judge.pin_active
-			items.append({"k": k_move, "lbl": "Empujar", "ready": true, "hi": false})
+			if ground_judge.current_pos == GroundJudge.POS_GUARD:
+				items.append({"k": settings.get_key_label("p1_up"), "lbl": "Postura", "ready": s1 > 4.0, "hi": ground_judge.guard_posture < GroundJudge.GUARD_POSTURE_HIGH})
+			else:
+				items.append({"k": k_move, "lbl": "Empujar", "ready": true, "hi": false})
 			items.append({"k": k_def, "lbl": "Sprawl", "ready": true, "hi": can_pin})
 			items.append({"k": k_throw, "lbl": "Paso pesado", "ready": s1 >= Judoka.GROUND_STEP_COST and p1.upa_cooldown <= 0.0, "hi": false})
 			if not ground_judge.pin_enabled:
@@ -4532,7 +4616,15 @@ func _get_action_dock_items() -> Array[Dictionary]:
 				items.append({"k": k_spec, "lbl": "Sumisión", "ready": sub_rdy, "hi": sub_rdy})
 		else:
 			items.append({"k": k_def, "lbl": "Framing", "ready": true, "hi": ground_judge.pin_active})
-			items.append({"k": k_throw, "lbl": "Puente Upa", "ready": s1 >= Judoka.UPA_COST and p1.upa_cooldown <= 0.0, "hi": p1.top_pressure_on_me > 0.35})
+			if ground_judge.current_pos == GroundJudge.POS_GUARD:
+				if ground_judge.guard_posture > GroundJudge.GUARD_POSTURE_BROKEN:
+					items.append({"k": k_grab, "lbl": "Quebrar", "ready": s1 >= GroundJudge.GUARD_POSTURE_BREAK_MIN_STAM and ground_judge._guard_posture_break_cd <= 0.0, "hi": true})
+				if ground_judge.guard_posture <= GroundJudge.GUARD_POSTURE_SWEEP_MAX:
+					items.append({"k": k_throw, "lbl": "Tijera", "ready": ground_judge.can_scissor_sweep(1, p1, p2), "hi": true})
+				else:
+					items.append({"k": k_throw, "lbl": "Puente Upa", "ready": s1 >= Judoka.UPA_COST and p1.upa_cooldown <= 0.0, "hi": p1.top_pressure_on_me > 0.35})
+			else:
+				items.append({"k": k_throw, "lbl": "Puente Upa", "ready": s1 >= Judoka.UPA_COST and p1.upa_cooldown <= 0.0, "hi": p1.top_pressure_on_me > 0.35})
 			items.append({"k": settings.get_key_label("p1_up"), "lbl": "Levantarse", "ready": s1 > 8.0, "hi": p1.top_pressure_on_me < 0.35})
 			if not ground_judge.pin_enabled and ground_judge.can_attempt_submission(1, p1, p2):
 				items.append({"k": k_spec, "lbl": "Sumisión", "ready": true, "hi": true})
@@ -4591,14 +4683,15 @@ func _update_action_dock() -> void:
 		var hi: bool = bool(it["hi"])
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 6)
-		var border_col: Color = Color("72C79A") if (hi and str(it["k"]) == "S") else (UiThemeBuilder.GOLD_BRIGHT if hi else UiThemeBuilder.GOLD.darkened(0.35))
+		var is_active_def_pill: bool = hi and str(it["lbl"]) == "Cadera!"
+		var border_col: Color = Color("38E8B5") if is_active_def_pill else (Color("72C79A") if (hi and str(it["k"]) == settings.get_key_label("defend")) else (UiThemeBuilder.GOLD_BRIGHT if hi else UiThemeBuilder.GOLD.darkened(0.35)))
 		var kc := UiGlyphs.make_keycap(str(it["k"]), border_col)
 		hb.add_child(kc)
 		var lbl := Label.new()
 		lbl.text = str(it["lbl"])
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.add_theme_font_size_override("font_size", 16)
-		lbl.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT if hi else UiThemeBuilder.WASHI)
+		lbl.add_theme_color_override("font_color", Color("5EF0C8") if is_active_def_pill else (UiThemeBuilder.GOLD_BRIGHT if hi else UiThemeBuilder.WASHI))
 		hb.add_child(lbl)
 		hb.modulate.a = 1.0 if rdy else 0.42
 		dock_row.add_child(hb)
@@ -4827,7 +4920,7 @@ func _draw_ground_telemetry() -> void:
 	if ground_judge.pin_enabled and ground_judge.pin_active and bot_j != null:
 		var pulse_r: float = 34.0 + sin(_ambient_time * 16.0) * 4.0
 		grip_overlay.draw_arc(bot_j.torso.global_position, pulse_r, 0.0, TAU, 24, Color("F56C54", 0.68), 2.8)
-	if top_j != null and bot_j != null and not ground_judge.sub_active:
+	if top_j != null and bot_j != null and not ground_judge.sub_active and ground_judge.sweep_flash <= 0.0:
 		if top_j.upa_cooldown > 0.28 or ground_judge.pin_active:
 			var badge_x: float = (p1.head.global_position.x + p2.head.global_position.x) * 0.5
 			var badge_y: float = minf(p1.head.global_position.y, p2.head.global_position.y) - 36.0
@@ -4840,6 +4933,10 @@ func _draw_ground_telemetry() -> void:
 		grip_overlay.draw_arc(Vector2(ox, -36.0), 58.0, 0.0, TAU, 28, Color(fcol, fl * 2.0), 4.0)
 	if ground_judge.sub_escape_flash > 0.0:
 		grip_overlay.draw_arc(Vector2(ox, -40.0), 52.0, 0.0, TAU, 24, Color("5ad1eb", ground_judge.sub_escape_flash * 2.2), 3.8)
+	if ground_judge.sub_active_def_flash > 0.0:
+		var def_ad: Judoka = p1 if ground_judge.sub_defender_id == 1 else p2
+		var hip_ad: Vector2 = def_ad.get_anatomical_anchor("hip") if def_ad != null else Vector2(ox, -36.0)
+		grip_overlay.draw_arc(hip_ad, 30.0 + (0.48 - ground_judge.sub_active_def_flash) * 52.0, 0.0, TAU, 24, Color("38E8B5", ground_judge.sub_active_def_flash * 2.0), 3.4)
 	if ground_judge.sub_active:
 		var def_j: Judoka = p2 if ground_judge.sub_attacker_id == 1 else p1
 		var target_pt: Vector2 = def_j.get_joint_target_pos(ground_judge.sub_id)
@@ -4874,6 +4971,7 @@ func _draw_weight_vector() -> void:
 
 func _draw_diegetic_submission_arc(joint_pos: Vector2) -> void:
 	var attacker: Judoka = p1 if ground_judge.sub_attacker_id == 1 else p2
+	var defender: Judoka = p2 if ground_judge.sub_attacker_id == 1 else p1
 	var is_limb_sub: bool = ground_judge.sub_id == GroundJudge.SUB_ARMBAR or ground_judge.sub_id == GroundJudge.SUB_ANKLE_LOCK
 	var arc_offset: Vector2 = Vector2(0.0, -34.0)
 	if ground_judge.sub_id == GroundJudge.SUB_GUILLOTINE:
@@ -4883,6 +4981,9 @@ func _draw_diegetic_submission_arc(joint_pos: Vector2) -> void:
 	elif is_limb_sub:
 		arc_offset = Vector2(-float(attacker.facing) * 12.0, -28.0)
 	var arc_center: Vector2 = joint_pos + arc_offset
+	if ground_judge.sub_def_window_timer > 0.0 and attacker != null and defender != null:
+		var heads_top: float = minf(attacker.head.global_position.y, defender.head.global_position.y)
+		arc_center.y = minf(arc_center.y, heads_top - 32.0)
 	if camera != null:
 		var vp_half: Vector2 = get_viewport_rect().size * 0.5 / camera.zoom
 		var cam_pos: Vector2 = camera.global_position
@@ -4924,6 +5025,32 @@ func _draw_diegetic_submission_arc(joint_pos: Vector2) -> void:
 		txt_pos.y = maxf(txt_pos.y, top_limit)
 	grip_overlay.draw_string_outline(font, txt_pos, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 2, Color(0.08, 0.06, 0.04, 0.92))
 	grip_overlay.draw_string(font, txt_pos, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, fill_col.lightened(0.22))
+
+	if ground_judge.sub_def_window_timer > 0.0:
+		var w_ratio: float = clampf(ground_judge.sub_def_window_timer / GroundJudge.SUB_DEF_WIN_DURATION, 0.0, 1.0)
+		var pulse_w: float = 0.65 + 0.35 * sin(_ambient_time * 28.0)
+		var win_col: Color = Color("38E8B5").lerp(Color("72F7E8"), pulse_w)
+		win_col.a = 0.55 + 0.45 * pulse_w
+		grip_overlay.draw_arc(arc_center, r + 8.5, -PI * 0.5, -PI * 0.5 + TAU * w_ratio, 24, win_col, 3.0)
+		var dir_w: float = -1.0 if ground_judge.sub_def_window_dir < 0 else 1.0
+		var ax0 := Vector2(arc_center.x + dir_w * (r + 13.0), arc_center.y)
+		var ax1 := Vector2(arc_center.x + dir_w * (r + 29.0), arc_center.y)
+		grip_overlay.draw_line(ax0, ax1, Color(0.06, 0.05, 0.04, 0.92), 4.6)
+		grip_overlay.draw_line(ax0, ax1, win_col, 2.8)
+		grip_overlay.draw_line(ax1, ax1 + Vector2(-dir_w * 7.0, -5.5), Color(0.06, 0.05, 0.04, 0.92), 4.2)
+		grip_overlay.draw_line(ax1, ax1 + Vector2(-dir_w * 7.0, 5.5), Color(0.06, 0.05, 0.04, 0.92), 4.2)
+		grip_overlay.draw_line(ax1, ax1 + Vector2(-dir_w * 7.0, -5.5), win_col, 2.5)
+		grip_overlay.draw_line(ax1, ax1 + Vector2(-dir_w * 7.0, 5.5), win_col, 2.5)
+		var def_hint: String = "[%s]" % settings.get_key_label("defend")
+		var dsz: Vector2 = font.get_string_size(def_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+		var dpos := Vector2(ax1.x + 6.0 if dir_w > 0.0 else ax1.x - dsz.x - 6.0, arc_center.y + 4.0)
+		if camera != null:
+			var vp_half_d: Vector2 = get_viewport_rect().size * 0.5 / camera.zoom
+			var cam_d: Vector2 = camera.global_position
+			dpos.x = clampf(dpos.x, cam_d.x - vp_half_d.x + 12.0, cam_d.x + vp_half_d.x - dsz.x - 12.0)
+			dpos.y = clampf(dpos.y, cam_d.y - vp_half_d.y + 92.0, cam_d.y + vp_half_d.y - 62.0)
+		grip_overlay.draw_string_outline(font, dpos, def_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0.06, 0.05, 0.04, 0.95))
+		grip_overlay.draw_string(font, dpos, def_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, win_col.lightened(0.20))
 
 
 func _draw_daze_arc(j: Judoka) -> void:
@@ -6136,6 +6263,88 @@ func _setup_pilar6_sub_case(phase: int) -> void:
 		p1.stamina = 100.0
 		p2.stamina = 100.0
 		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+
+
+func _step_capture_pilar6_4(real_dt: float) -> void:
+	if _capture_saving or p1 == null or p2 == null:
+		return
+	var names: Array[String] = [
+		"01_guard_posture.png",
+		"02_scissor_sweep_guard.png",
+		"03_sub_active_defense.png",
+	]
+	if _capture_phase >= names.size():
+		_capture_pilar6_4 = false
+		request_quit()
+		return
+	if not _capture_placed_pin:
+		_capture_placed_pin = true
+		start_match(false, 0, "grappling", "gi", true)
+		_banner_remaining = 0.0
+		banner_label.visible = false
+		sub_banner_label.visible = false
+		p1.stamina = 100.0
+		p2.stamina = 100.0
+		if _capture_phase == 0 or _capture_phase == 1:
+			p1.place_in_pose(Vector2(-42.0, -22.0), -PI * 0.5)
+			p2.place_in_pose(Vector2(48.0, -48.0), -0.72)
+			p1.facing = 1
+			p2.facing = -1
+		else:
+			p1.place_in_pose(Vector2(-10.0, -34.0), -0.34)
+			p2.place_in_pose(Vector2(-36.0, -34.0), -0.44)
+			p1.facing = 1
+			p2.facing = 1
+		_capture_shot_timer = 0.0
+		_capture_frame = 0
+	_capture_frame += 1
+	var ready_shot: bool = false
+	if _capture_phase == 0:
+		if ground_judge.current_pos == GroundJudge.POS_GUARD:
+			if _capture_shot_timer == 0.0:
+				ground_judge.guard_posture = 0.74
+				ground_judge._guard_posture_band = "high"
+				ground_judge.try_break_guard_posture(1, p1, p2)
+			_capture_shot_timer += real_dt
+			if _capture_shot_timer >= 0.14:
+				ready_shot = true
+	elif _capture_phase == 1:
+		if ground_judge.current_pos == GroundJudge.POS_GUARD:
+			if _capture_shot_timer == 0.0:
+				ground_judge.try_break_guard_posture(1, p1, p2)
+				ground_judge.try_guard_scissor_sweep(1, p1, p2)
+			_capture_shot_timer += real_dt
+			if _capture_shot_timer >= 0.54:
+				ready_shot = true
+	elif _capture_phase == 2:
+		if not ground_judge.sub_active and _capture_frame >= 16:
+			ground_judge.force_start_submission(2, p1, p2, GroundJudge.POS_BACK_CONTROL, GroundJudge.SUB_RNC)
+		if ground_judge.sub_active:
+			ground_judge.set_submission_input(2, 0.0, 0.0, true, false, false)
+			_capture_shot_timer += real_dt
+			if _capture_shot_timer >= 0.48 and ground_judge.sub_def_window_timer <= 0.0:
+				ground_judge.sub_def_window_timer = GroundJudge.SUB_DEF_WIN_DURATION
+				ground_judge.sub_def_window_dir = 1
+			if _capture_shot_timer >= 0.56:
+				ready_shot = true
+	if ready_shot or _capture_frame >= 240:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, names[_capture_phase]])
+		print("CAP_P64 %s pos=%s gp=%.2f top=%d sub=%s win=%.2f dir=%d jerr=%.3f dock=%s" % [
+			names[_capture_phase], ground_judge.current_pos, ground_judge.guard_posture,
+			ground_judge.top_id, ground_judge.sub_id, ground_judge.sub_def_window_timer,
+			ground_judge.sub_def_window_dir,
+			maxf(p1.get_max_joint_deviation(), p2.get_max_joint_deviation()),
+			str(get_action_dock_labels()),
+		])
+		_capture_phase += 1
+		_capture_placed_pin = false
+		_capture_shot_timer = 0.0
+		_capture_frame = 0
+		_capture_saving = false
 
 
 func _step_capture_pilar6_3(real_dt: float) -> void:
