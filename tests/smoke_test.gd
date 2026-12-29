@@ -1721,8 +1721,84 @@ func _run_checks() -> void:
 	_assert(main.p1._gi_main.is_equal_approx(exp_crimson_nogi), "B1 failed: set_practice_attire lost equipped cosmetic")
 	main.progression.reset_records(false)
 
+	# (19) Pilar 6.1 — Kumi-kata (grip_tier 0 -> 1 -> 2), active Grip Break, AI belts, ActionDock & cleanup
+	var dom_events: Array[String] = []
+	for mode_k: String in ["gi", "nogi"]:
+		main.start_match(false, 1, "grappling", mode_k)
+		await physics_frame
+		main.p1.stamina = 100.0
+		main.p2.stamina = 100.0
+		main.p1.place_in_pose(Vector2(-30.0, -96.0), 0.0)
+		main.p2.place_in_pose(Vector2(30.0, -96.0), 0.0)
+		main.p1.facing = 1
+		main.p2.facing = -1
+		await physics_frame
+		_assert(main.p1.grip_tier == 0 and main.p2.grip_tier == 0, "P6.1 expected initial grip_tier 0 (%s)" % mode_k)
+		var g1_ok: bool = main.p1.try_grab()
+		_assert(g1_ok and main.p1.grip_tier == 1, "P6.1 neutral grab failed (%s)" % mode_k)
+		main._update_hud()
+		var dock_dom: Array[String] = main.get_action_dock_labels()
+		_assert("Dominar" in dock_dom, "P6.1 ActionDock missing Dominar (%s): %s" % [mode_k, str(dock_dom)])
+		var s_before_dom: float = main.p1.stamina
+		var d1_ok: bool = main.p1.try_dominant_grip()
+		_assert(d1_ok and main.p1.grip_tier == 2 and is_equal_approx(s_before_dom - main.p1.stamina, Judoka.DOMINANT_GRIP_COST), "P6.1 dominant upgrade/stamina failed (%s)" % mode_k)
+		# Hand-fighting uniqueness: rival claiming dominant drops previous holder back to neutral (1)
+		main.p2.try_grab()
+		var d2_ok: bool = main.p2.try_dominant_grip()
+		_assert(d2_ok and main.p2.grip_tier == 2 and main.p1.grip_tier == 1, "P6.1 dominant uniqueness clash failed (%s)" % mode_k)
+		dom_events.append(mode_k)
+		# ActionDock shows Romper when opponent grips us
+		main._update_hud()
+		var dock_brk: Array[String] = main.get_action_dock_labels()
+		_assert("Romper" in dock_brk, "P6.1 ActionDock missing Romper (%s): %s" % [mode_k, str(dock_brk)])
+		# Active Grip Break against dominant grip: stamina penalty, immunity timer, zero orphan joints, J_ERR <= 8.0
+		var s1_pre_brk: float = main.p1.stamina
+		var s2_pre_brk: float = main.p2.stamina
+		var brk_ok: bool = main.p1.try_grip_break()
+		_assert(brk_ok and not main.p2.is_gripping and main.p2.grip_tier == 0, "P6.1 Grip Break failed (%s)" % mode_k)
+		_assert(is_equal_approx(s1_pre_brk - main.p1.stamina, Judoka.GRIP_BREAK_DEF_COST), "P6.1 breaker stamina drain wrong (%s)" % mode_k)
+		_assert(is_equal_approx(s2_pre_brk - main.p2.stamina, Judoka.GRIP_BREAK_DOM_ATT_COST), "P6.1 dominant lost stamina drain wrong (%s)" % mode_k)
+		_assert(main.p2.grip_break_immunity_timer > 0.0 and not main.p2.try_grab(), "P6.1 immunity did not block instant re-grab (%s)" % mode_k)
+		var brk_jerr: float = 0.0
+		for _i in range(12):
+			await physics_frame
+			brk_jerr = maxf(brk_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+		_assert(brk_jerr <= MAX_JOINT_ERR_PX, "P6.1 Grip Break joint drift exceeded 8.0 px (%s): %.3f" % [mode_k, brk_jerr])
+		main.p1.release_grip(false)
+		await physics_frame
+		_assert(main.joints_root.get_child_count() == 0, "P6.1 orphaned grip joint left after release/break (%s)" % mode_k)
+
+	# AI 4-belt Kumi-kata & Grip Break scaling + reset/round_end cleanup
+	var ai_k := AiSparring.new()
+	ai_k.set_difficulty(0)
+	var d0_k: float = ai_k.get_dominant_grip_chance()
+	var b0_k: float = ai_k.get_grip_break_chance()
+	ai_k.set_difficulty(1)
+	var d1_k: float = ai_k.get_dominant_grip_chance()
+	var b1_k: float = ai_k.get_grip_break_chance()
+	ai_k.set_difficulty(2)
+	var d2_k: float = ai_k.get_dominant_grip_chance()
+	var b2_k: float = ai_k.get_grip_break_chance()
+	ai_k.set_difficulty(3)
+	var d3_k: float = ai_k.get_dominant_grip_chance()
+	var b3_k: float = ai_k.get_grip_break_chance()
+	_assert(is_equal_approx(d0_k, 0.12) and is_equal_approx(d1_k, 0.32) and is_equal_approx(d2_k, 0.55) and is_equal_approx(d3_k, 0.78), "P6.1 AI dominant grip chances mismatch")
+	_assert(is_equal_approx(b0_k, 0.15) and is_equal_approx(b1_k, 0.35) and is_equal_approx(b2_k, 0.58) and is_equal_approx(b3_k, 0.78), "P6.1 AI grip break chances mismatch")
+	main.start_match(true, 3, "judo", "gi")
+	await physics_frame
+	main.p1.place_in_pose(Vector2(-30.0, -96.0), 0.0)
+	main.p2.place_in_pose(Vector2(30.0, -96.0), 0.0)
+	main.p1.try_grab()
+	main.p1.try_dominant_grip()
+	main.p2.grip_break_immunity_timer = 0.5
+	main.p1.set_round_ended(1)
+	_assert(main.p1.grip_tier == 0 and main.p1.dominant_grip_cooldown == 0.0 and main.p1.grip_break_immunity_timer == 0.0, "P6.1 set_round_ended did not clear grip state")
+	main.reset_round()
+	await physics_frame
+	_assert(main.p1.grip_tier == 0 and main.p2.grip_tier == 0 and main.p2.grip_break_immunity_timer == 0.0 and main.joints_root.get_child_count() == 0, "P6.1 reset_round did not clear grip state/joints")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 

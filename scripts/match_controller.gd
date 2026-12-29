@@ -388,6 +388,7 @@ var _capture_pilar6_subs: bool = false
 var _capture_pilar6_subs_v2: bool = false
 var _capture_pilar6_ground: bool = false
 var _capture_pilar6_ns: bool = false
+var _capture_pilar6_1: bool = false
 var _boot_pending_cleared: bool = false
 var _capture_release_check: bool = false
 var _capture_frame: int = 0
@@ -523,7 +524,19 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar6-ns" in uargs:
+	if "--capture-pilar6-1" in uargs:
+		_capture_pilar6_1 = true
+		_capture_dir = "/tmp/gf_pilar6_1"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_frame = 0
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+		progression.persistence_enabled = false
+		start_match(false, 0, "judo", "gi", true)
+		_banner_remaining = 0.0
+	elif "--capture-pilar6-ns" in uargs:
 		_capture_pilar6_ns = true
 		_capture_dir = "/tmp/gf_pilar6_ns"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -2763,7 +2776,7 @@ func return_to_title() -> void:
 	if not _boot_pending_cleared and DisplayServer.get_name() != "headless":
 		_boot_pending_cleared = true
 		BootLoader.clear_boot_pending()
-	if update_manager != null and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -2853,6 +2866,8 @@ func _spawn_judokas() -> void:
 	p2.grip_changed.connect(_on_grip_changed)
 	p1.grip_broken.connect(_on_grip_broken)
 	p2.grip_broken.connect(_on_grip_broken)
+	p1.grip_state_changed.connect(_on_grip_state_changed)
+	p2.grip_state_changed.connect(_on_grip_state_changed)
 	p1.tsukuri_started.connect(_on_tsukuri_started)
 	p2.tsukuri_started.connect(_on_tsukuri_started)
 	p1.shoot_started.connect(_on_shoot_started)
@@ -2900,6 +2915,8 @@ func _destroy_judokas() -> void:
 			j.grip_changed.disconnect(_on_grip_changed)
 		if j.grip_broken.is_connected(_on_grip_broken):
 			j.grip_broken.disconnect(_on_grip_broken)
+		if j.grip_state_changed.is_connected(_on_grip_state_changed):
+			j.grip_state_changed.disconnect(_on_grip_state_changed)
 		if j.tsukuri_started.is_connected(_on_tsukuri_started):
 			j.tsukuri_started.disconnect(_on_tsukuri_started)
 		if j.shoot_started.is_connected(_on_shoot_started):
@@ -3177,7 +3194,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar6_ns:
+	if _capture_pilar6_1:
+		_step_capture_pilar6_1(real_dt)
+	elif _capture_pilar6_ns:
 		_step_capture_pilar6_ns(real_dt)
 	elif _capture_pilar6_ground:
 		_step_capture_pilar6_ground(real_dt)
@@ -3498,7 +3517,7 @@ func _spawn_ring(pos: Vector2, r_end: float, col: Color, dur: float) -> void:
 	})
 
 
-func _spawn_callout(world_pos: Vector2, text: String, col: Color) -> void:
+func _spawn_callout(world_pos: Vector2, text: String, col: Color, duration: float = CALLOUT_DURATION) -> void:
 	if _vfx_callouts.size() >= MAX_CALLOUTS:
 		_vfx_callouts.remove_at(0)
 	var adjusted: Vector2 = world_pos
@@ -3517,7 +3536,7 @@ func _spawn_callout(world_pos: Vector2, text: String, col: Color) -> void:
 		"text": text,
 		"color": col,
 		"life": 0.0,
-		"max_life": CALLOUT_DURATION,
+		"max_life": duration,
 	})
 
 
@@ -3590,14 +3609,41 @@ func _on_grip_changed(_judoka_id: int, active: bool) -> void:
 		sound_fx.play_grip()
 
 
+func _on_grip_state_changed(player_id: int, event_type: String, tier: int) -> void:
+	if match_state != "playing" or event_type != "dominant" or tier != 2:
+		return
+	var is_gi: bool = attire_mode == "gi"
+	sound_fx.play_grip_dominant(is_gi)
+	_shake_power = maxf(_shake_power, 2.5)
+	var j: Judoka = p1 if player_id == 1 else p2
+	if j != null and j.opponent != null:
+		var pt: Vector2 = j.get_dominant_contact_world_pos()
+		_spawn_ring(pt, 28.0, Color("f5c556", 0.80), 0.26)
+		var call_y: float = minf(j.head.global_position.y, j.opponent.head.global_position.y) - 48.0
+		_spawn_callout(Vector2(pt.x, call_y), "DOMINIO" if is_gi else "UNDERHOOK", Color("f5c556"), 0.55)
+
+
 func _on_grip_broken(breaker_id: int) -> void:
 	if match_state != "playing":
 		return
-	sound_fx.play_grip_break()
+	sound_fx.play_grip_break(attire_mode == "gi")
 	_shake_power = maxf(_shake_power, 4.0)
+	var ci: int = _vfx_callouts.size() - 1
+	while ci >= 0:
+		var ct: String = str(_vfx_callouts[ci].get("text", ""))
+		if ct == "DOMINIO" or ct == "UNDERHOOK":
+			_vfx_callouts.remove_at(ci)
+		ci -= 1
 	var j: Judoka = p1 if breaker_id == 1 else p2
 	if j != null:
-		_spawn_ring(j.torso.global_position, 42.0, Color("e3845d"), 0.24)
+		var contact: Vector2 = j.torso.global_position
+		var call_y: float = j.head.global_position.y - 48.0
+		if j.opponent != null:
+			contact = (j.torso.global_position + j.opponent.torso.global_position) * 0.5 + Vector2(0.0, -14.0)
+			call_y = minf(j.head.global_position.y, j.opponent.head.global_position.y) - 48.0
+		_spawn_ring(contact, 44.0, Color("f08a5d"), 0.30)
+		_spawn_dust(contact, 5, 0.75, 0.8)
+		_spawn_callout(Vector2(contact.x, call_y), "ROTO!", Color("f28c63"), 0.48)
 
 
 func _on_tsukuri_started(_judoka_id: int, technique: String) -> void:
@@ -4403,13 +4449,23 @@ func _get_action_dock_items() -> Array[Dictionary]:
 			if not ground_judge.pin_enabled and ground_judge.can_attempt_submission(1, p1, p2):
 				items.append({"k": k_spec, "lbl": "Sumisión", "ready": true, "hi": true})
 	elif p1 != null:
+		var k_break: String = "Atrás+" + k_grab
 		if p1.is_gripping:
 			items.append({"k": k_move, "lbl": "Desequilibrar", "ready": true, "hi": false})
 			var throw_rdy: bool = p1.throw_cooldown <= 0.0 and p1.stamina >= Judoka.OSOTO_COST
 			items.append({"k": k_throw, "lbl": "Proyectar", "ready": throw_rdy, "hi": throw_rdy and absf(p2.kuzushi) >= 0.30})
-			items.append({"k": k_def, "lbl": "Defender", "ready": true, "hi": p2.tsukuri_timer > 0.0})
+			if p2 != null and p2.is_gripping:
+				items.append({"k": k_break, "lbl": "Romper", "ready": p1.grip_break_cooldown <= 0.0, "hi": absf(p1.kuzushi) > 0.25 or p2.grip_tier == 2})
+			elif p1.grip_tier == 1 and p1.can_upgrade_grip():
+				items.append({"k": k_grab, "lbl": "Dominar", "ready": true, "hi": true})
+			if p2 != null and p2.tsukuri_timer > 0.0:
+				items.append({"k": k_def, "lbl": "Defender", "ready": true, "hi": true})
+			elif not (p2 != null and p2.is_gripping) and not (p1.grip_tier == 1 and p1.can_upgrade_grip()):
+				items.append({"k": k_def, "lbl": "Defender", "ready": true, "hi": false})
 		else:
-			items.append({"k": k_grab, "lbl": "Agarrar", "ready": true, "hi": false})
+			items.append({"k": k_grab, "lbl": "Agarrar", "ready": p1.grip_break_immunity_timer <= 0.0, "hi": false})
+			if p2 != null and p2.is_gripping:
+				items.append({"k": k_break, "lbl": "Romper", "ready": p1.grip_break_cooldown <= 0.0, "hi": p2.grip_tier == 2})
 			items.append({"k": k_def, "lbl": "Defender", "ready": true, "hi": p2.shoot_timer > 0.0 or p2.tsukuri_timer > 0.0})
 			if ruleset_mode != "judo":
 				items.append({"k": k_spec, "lbl": "Piernas", "ready": p1.throw_cooldown <= 0.0 and p1.stamina >= Judoka.SHOOT_COST, "hi": false})
@@ -5970,6 +6026,66 @@ func _setup_pilar6_sub_case(phase: int) -> void:
 		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
 
 
+func _step_capture_pilar6_1(real_dt: float) -> void:
+	if _capture_saving or p1 == null or p2 == null:
+		return
+	var names: Array[String] = [
+		"01_kumikata_neutral.png",
+		"02_kumikata_dominant.png",
+		"03_grip_break_snap.png",
+	]
+	if _capture_phase >= names.size():
+		_capture_pilar6_1 = false
+		request_quit()
+		return
+	if not _capture_placed_pin:
+		_capture_placed_pin = true
+		start_match(false, 0, "judo", "gi", true)
+		_banner_remaining = 0.0
+		banner_label.visible = false
+		sub_banner_label.visible = false
+		p1.stamina = 100.0
+		p2.stamina = 100.0
+		p1.place_in_pose(Vector2(-32.0, -96.0), 0.0)
+		p2.place_in_pose(Vector2(32.0, -96.0), 0.0)
+		p1.facing = 1
+		p2.facing = -1
+		_capture_shot_timer = 0.0
+		_capture_frame = 0
+	_capture_shot_timer += real_dt
+	_capture_frame += 1
+	if _capture_frame == 4:
+		p1.try_grab()
+		if _capture_phase == 0:
+			p2.stamina = 100.0
+		elif _capture_phase == 1:
+			p1.try_dominant_grip()
+		elif _capture_phase == 2:
+			p1.release_grip(false)
+			p2.try_grab()
+			p2.try_dominant_grip()
+	elif _capture_frame == 8 and _capture_phase == 2:
+		p1.try_grip_break()
+	var target_frame: int = 12 if _capture_phase == 0 else (10 if _capture_phase == 1 else 16)
+	if _capture_frame >= target_frame:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, names[_capture_phase]])
+		print("CAP_P61 %s p1_grip=%s(t%d) p2_grip=%s(t%d) p2_imm=%.2f dock=%s jerr=%.3f" % [
+			names[_capture_phase], str(p1.is_gripping), p1.grip_tier,
+			str(p2.is_gripping), p2.grip_tier, p2.grip_break_immunity_timer,
+			str(get_action_dock_labels()),
+			maxf(p1.get_max_joint_deviation(), p2.get_max_joint_deviation()),
+		])
+		_capture_phase += 1
+		_capture_placed_pin = false
+		_capture_shot_timer = 0.0
+		_capture_frame = 0
+		_capture_saving = false
+
+
 func _step_capture_pilar6_ns(real_dt: float) -> void:
 	if _capture_saving or p1 == null or p2 == null:
 		return
@@ -6386,16 +6502,27 @@ func _draw_vfx() -> void:
 
 func _draw_grip_link(attacker: Judoka, defender: Judoka) -> void:
 	if attacker.is_gripping:
-		var contact: Vector2 = defender.get_lapel_world_pos()
+		var is_dom: bool = not attacker.in_ground_exchange and attacker.grip_tier == 2
+		var contact: Vector2 = attacker.get_dominant_contact_world_pos() if is_dom else defender.get_lapel_world_pos()
+		var hand_pt: Vector2 = attacker.torso.to_global(Vector2(float(attacker.facing) * Judoka.SHOULDER_X, -20.0))
 		var tension: float = clampf(attacker.grip_tension, 0.0, 1.0)
 		var base_col: Color = Color("e3b84f") if attacker.judoka_id == 1 else Color("77b5f0")
 		var hot_col: Color = Color("d95b3c")
 		var tension_col: Color = base_col.lerp(hot_col, maxf(0.0, (tension - 0.35) / 0.65))
-		var r: float = 5.6 + tension * 0.9
-		if tension > 0.25:
-			grip_overlay.draw_circle(contact, r + 3.2, Color(tension_col.r, tension_col.g, tension_col.b, 0.22 + tension * 0.24))
-		grip_overlay.draw_circle(contact, r, tension_col)
-		grip_overlay.draw_arc(contact, r, 0.0, TAU, 16, Color("29211a"), 1.5)
+		if is_dom:
+			var dom_col: Color = Color("f6c959") if attacker.judoka_id == 1 else Color("5fd1ff")
+			var glow_a: float = 0.30 + minf(0.35, attacker.grip_dominant_flash * 0.6)
+			grip_overlay.draw_line(hand_pt, contact, Color(dom_col.r, dom_col.g, dom_col.b, 0.85), 3.6)
+			grip_overlay.draw_circle(contact, 11.5 + attacker.grip_dominant_flash * 6.0, Color(dom_col.r, dom_col.g, dom_col.b, glow_a))
+			grip_overlay.draw_arc(contact, 9.2, 0.0, TAU, 18, dom_col, 2.2)
+			grip_overlay.draw_circle(contact, 6.4, dom_col)
+			grip_overlay.draw_arc(contact, 6.4, 0.0, TAU, 16, Color("29211a"), 1.6)
+		else:
+			var r: float = 5.6 + tension * 0.9
+			if tension > 0.25:
+				grip_overlay.draw_circle(contact, r + 3.2, Color(tension_col.r, tension_col.g, tension_col.b, 0.22 + tension * 0.24))
+			grip_overlay.draw_circle(contact, r, tension_col)
+			grip_overlay.draw_arc(contact, r, 0.0, TAU, 16, Color("29211a"), 1.5)
 	if attacker.is_secondary_gripping:
 		var contact2: Vector2 = defender.get_secondary_target_world_pos()
 		var t2: float = clampf(attacker.secondary_grip_tension, 0.0, 1.0)

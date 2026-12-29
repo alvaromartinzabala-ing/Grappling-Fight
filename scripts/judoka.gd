@@ -4,6 +4,7 @@ extends Node2D
 signal impact_reported(judoka_id: int, impact_speed: float, back_dot: float, body_part: String)
 signal grip_changed(judoka_id: int, active: bool)
 signal grip_broken(breaker_id: int)
+signal grip_state_changed(player_id: int, event_type: String, tier: int)
 signal tsukuri_started(judoka_id: int, technique: String)
 signal shoot_started(judoka_id: int, technique: String)
 signal shoot_blocked_illegal(judoka_id: int)
@@ -42,6 +43,18 @@ const GRIP_DAMPING: float = 13.5
 const SECONDARY_GRIP_STIFFNESS: float = 42.0
 const SECONDARY_GRIP_DAMPING: float = 11.5
 const SWEAT_STAMINA_THRESHOLD: float = 35.0
+const DOMINANT_GRIP_COST: float = 10.0
+const DOMINANT_GRIP_MIN_STAMINA: float = 18.0
+const DOMINANT_GRIP_COOLDOWN: float = 0.55
+const DOMINANT_GRIP_RANGE_GI: float = 105.0
+const DOMINANT_GRIP_RANGE_NOGI: float = 92.0
+const DOMINANT_KUZUSHI_MULT: float = 1.18
+const DOMINANT_TSUKURI_PENALTY: float = 0.025
+const GRIP_BREAK_DEF_COST: float = 11.0
+const GRIP_BREAK_ATT_COST: float = 14.0
+const GRIP_BREAK_DOM_ATT_COST: float = 16.0
+const GRIP_BREAK_IMMUNITY_GI: float = 0.50
+const GRIP_BREAK_IMMUNITY_NOGI: float = 0.65
 
 const THROW_MAX_DIST: float = 98.0
 const TSUKURI_DURATION: float = 0.22
@@ -143,6 +156,11 @@ var _shoot_queued: bool = false
 var stamina: float = MAX_STAMINA
 var kuzushi: float = 0.0
 var grip_tension: float = 0.0
+var grip_tier: int = 0
+var dominant_grip_cooldown: float = 0.0
+var grip_break_immunity_timer: float = 0.0
+var grip_dominant_flash: float = 0.0
+var _sweat_slip_timer: float = 0.0
 var throw_cooldown: float = 0.0
 var grip_break_cooldown: float = 0.0
 var stun_timer: float = 0.0
@@ -263,7 +281,39 @@ func get_grip_rest_len() -> float:
 
 
 func get_grip_break_dist() -> float:
-	return NOGI_GRIP_BREAK_DIST if attire_mode == "nogi" else GI_GRIP_BREAK_DIST
+	if attire_mode == "nogi":
+		if not in_ground_exchange and grip_tier == 2 and is_sweaty_slip():
+			return NOGI_GRIP_BREAK_DIST * 0.90
+		return NOGI_GRIP_BREAK_DIST
+	if not in_ground_exchange and grip_tier == 2:
+		return GI_GRIP_BREAK_DIST * 1.12
+	return GI_GRIP_BREAK_DIST
+
+
+func get_dominant_grip_range() -> float:
+	return DOMINANT_GRIP_RANGE_NOGI if attire_mode == "nogi" else DOMINANT_GRIP_RANGE_GI
+
+
+func get_grip_break_immunity_val() -> float:
+	return GRIP_BREAK_IMMUNITY_NOGI if attire_mode == "nogi" else GRIP_BREAK_IMMUNITY_GI
+
+
+func can_upgrade_grip() -> bool:
+	if in_ground_exchange or round_ended or stun_timer > 0.0 or not is_gripping or grip_tier != 1:
+		return false
+	if dominant_grip_cooldown > 0.0 or stamina < DOMINANT_GRIP_MIN_STAMINA:
+		return false
+	if opponent == null or opponent.round_ended:
+		return false
+	return torso.global_position.distance_to(opponent.torso.global_position) <= get_dominant_grip_range()
+
+
+func get_dominant_contact_world_pos() -> Vector2:
+	if opponent == null:
+		return get_lapel_world_pos()
+	if attire_mode == "nogi":
+		return opponent.torso.to_global(Vector2(float(opponent.facing) * 12.0, -6.0))
+	return opponent.torso.to_global(Vector2(float(opponent.facing) * 10.0, -22.0))
 
 
 func get_grip_break_cooldown_val() -> float:
@@ -547,6 +597,10 @@ func set_round_ended(winner_id: int) -> void:
 	sub_progress_vis = 0.0
 	ground_sub_target_pos = Vector2.ZERO
 	_throw_pass_is_attacker = false
+	dominant_grip_cooldown = 0.0
+	grip_break_immunity_timer = 0.0
+	grip_dominant_flash = 0.0
+	_sweat_slip_timer = 0.0
 	reset_combat_states()
 	_clear_tech_tethers()
 	release_grip(false)
@@ -562,6 +616,11 @@ func reset_combat_states() -> void:
 	ukemi_window_timer = 0.0
 	head_slam_flash = 0.0
 	_throw_pass_is_attacker = false
+	grip_tier = 0
+	dominant_grip_cooldown = 0.0
+	grip_break_immunity_timer = 0.0
+	grip_dominant_flash = 0.0
+	_sweat_slip_timer = 0.0
 	last_impact_kind = ""
 	_impact_zone_cooldown = 0.0
 	_prev_posture_low = false
@@ -863,6 +922,12 @@ func _tick_timers(delta: float) -> void:
 		throw_cooldown = maxf(0.0, throw_cooldown - delta)
 	if grip_break_cooldown > 0.0:
 		grip_break_cooldown = maxf(0.0, grip_break_cooldown - delta)
+	if dominant_grip_cooldown > 0.0:
+		dominant_grip_cooldown = maxf(0.0, dominant_grip_cooldown - delta)
+	if grip_break_immunity_timer > 0.0:
+		grip_break_immunity_timer = maxf(0.0, grip_break_immunity_timer - delta)
+	if grip_dominant_flash > 0.0:
+		grip_dominant_flash = maxf(0.0, grip_dominant_flash - delta)
 	if stun_timer > 0.0:
 		stun_timer = maxf(0.0, stun_timer - delta)
 	if getup_timer > 0.0:
@@ -1062,36 +1127,80 @@ func _execute_kaeshi(counter_tech: String) -> void:
 
 
 func _handle_grab_action() -> void:
-	if is_gripping:
-		if move_input * float(-facing) > 0.2 or is_secondary_gripping:
-			release_grip(true)
+	if in_ground_exchange:
+		if is_gripping:
+			if move_input * float(-facing) > 0.2 or is_secondary_gripping:
+				release_grip(true)
+				return
+			if not try_secondary_grab():
+				release_grip(true)
 			return
-		if not try_secondary_grab():
-			release_grip(true)
+		try_grab()
 		return
-	if opponent != null and opponent.is_gripping and move_input * float(-facing) > 0.2:
+	var retreating: bool = move_input * float(-facing) > 0.2
+	var defending: bool = posture_input > LOW_POSTURE_THRESHOLD
+	if opponent != null and opponent.is_gripping and (retreating or defending):
 		try_grip_break()
 		return
+	if is_gripping:
+		if retreating:
+			release_grip(true)
+			return
+		if grip_tier == 1 and can_upgrade_grip():
+			try_dominant_grip()
+			return
+		if is_secondary_gripping or not try_secondary_grab():
+			release_grip(true)
+		return
 	try_grab()
+
+
+func try_dominant_grip() -> bool:
+	if not can_upgrade_grip():
+		return false
+	stamina = maxf(0.0, stamina - DOMINANT_GRIP_COST)
+	dominant_grip_cooldown = DOMINANT_GRIP_COOLDOWN
+	var f: float = float(facing)
+	if opponent.grip_tier == 2:
+		opponent.grip_tier = 1
+		opponent.grip_dominant_flash = 0.0
+		opponent.grip_state_changed.emit(opponent.judoka_id, "neutral", 1)
+		torso.apply_central_impulse(Vector2(-f * 180.0, 0.0))
+		opponent.torso.apply_central_impulse(Vector2(f * 180.0, 0.0))
+	grip_tier = 2
+	grip_dominant_flash = 0.55
+	grip_tension = maxf(grip_tension, 0.55)
+	grip_state_changed.emit(judoka_id, "dominant", 2)
+	return true
 
 
 func try_grip_break() -> bool:
 	if opponent == null or not opponent.is_gripping or grip_break_cooldown > 0.0:
 		return false
+	var opp_had_dom: bool = opponent.grip_tier == 2
+	var opp_imm: float = opponent.get_grip_break_immunity_val()
+	stamina = maxf(0.0, stamina - GRIP_BREAK_DEF_COST)
+	opponent.stamina = maxf(0.0, opponent.stamina - (GRIP_BREAK_DOM_ATT_COST if opp_had_dom else GRIP_BREAK_ATT_COST))
 	opponent.release_grip(true)
+	opponent.grip_break_immunity_timer = opp_imm
 	grip_break_cooldown = get_grip_break_cooldown_val()
 	grip_break_flash = 0.30
 	kuzushi = move_toward(kuzushi, 0.0, 0.22)
 	var f: float = float(facing)
-	opponent.torso.apply_central_impulse(Vector2(f * 860.0, -52.0))
-	torso.apply_central_impulse(Vector2(-f * 560.0, -52.0))
+	var opp_dv := Vector2(f * 105.0, -6.0)
+	var my_dv := Vector2(-f * 68.0, -6.0)
+	for op: RigidBody2D in opponent._get_all_parts():
+		op.apply_central_impulse(opp_dv * op.mass)
+	for mp: RigidBody2D in _get_all_parts():
+		mp.apply_central_impulse(my_dv * mp.mass)
 	opponent.kuzushi = clampf(opponent.kuzushi - 0.14, -1.0, 1.0)
 	grip_broken.emit(judoka_id)
+	grip_state_changed.emit(opponent.judoka_id, "broken", 0)
 	return true
 
 
 func try_grab() -> bool:
-	if opponent == null or opponent.round_ended or is_gripping or stun_timer > 0.0 or round_ended:
+	if opponent == null or opponent.round_ended or is_gripping or stun_timer > 0.0 or round_ended or grip_break_immunity_timer > 0.0:
 		return false
 	var lead_arm: RigidBody2D = _get_lead_arm()
 	var grab_rng: float = get_grab_range()
@@ -1120,8 +1229,10 @@ func try_grab() -> bool:
 	joint.node_b = opponent.torso.get_path()
 	_grip_joint = joint
 	is_gripping = true
+	grip_tier = 1
 	grip_tension = 0.25
 	grip_changed.emit(judoka_id, true)
+	grip_state_changed.emit(judoka_id, "neutral", 1)
 	return true
 
 
@@ -1184,6 +1295,9 @@ func release_grip(emit_evt: bool = true) -> void:
 		_grip_joint.queue_free()
 	_grip_joint = null
 	grip_tension = 0.0
+	grip_tier = 0
+	grip_dominant_flash = 0.0
+	_sweat_slip_timer = 0.0
 	var was_gripping: bool = is_gripping
 	is_gripping = false
 	if was_gripping and emit_evt:
@@ -1219,6 +1333,9 @@ func _update_grip(delta: float) -> void:
 		grip_broken.emit(judoka_id)
 		return
 	if in_ground_exchange:
+		grip_tier = 0
+		grip_dominant_flash = 0.0
+		_sweat_slip_timer = 0.0
 		grip_tension = lerpf(grip_tension, clampf((dist - get_grip_rest_len()) / 60.0, 0.22, 0.72), minf(1.0, delta * 8.0))
 		if is_secondary_gripping:
 			if _secondary_grip_joint == null or not is_instance_valid(_secondary_grip_joint):
@@ -1251,22 +1368,32 @@ func _update_grip(delta: float) -> void:
 				secondary_grip_tension = lerpf(secondary_grip_tension, clampf((sec_dist - get_grip_rest_len()) / 52.0, 0.18, 0.88), minf(1.0, delta * 9.0))
 	else:
 		secondary_grip_tension = move_toward(secondary_grip_tension, 0.0, delta * 4.0)
+	if attire_mode == "nogi" and grip_tier == 2 and is_sweaty_slip():
+		_sweat_slip_timer += delta
+		if _sweat_slip_timer >= 0.85:
+			_sweat_slip_timer = 0.0
+			grip_tier = 1
+			grip_dominant_flash = 0.0
+			grip_state_changed.emit(judoka_id, "neutral", 1)
+	else:
+		_sweat_slip_timer = 0.0
+	var dom_mult: float = DOMINANT_KUZUSHI_MULT if grip_tier == 2 else 1.0
 	var resist: float = LOW_POSTURE_KUZUSHI_RESIST if (opponent.is_low_posture() and opponent.dazed_timer <= 0.0) else 1.0
 	var toward_me: Vector2 = (torso.global_position - opponent.torso.global_position).normalized()
 	var pull_strength: float = move_input * float(-facing)
 	var target_tension: float = clampf((dist - get_grip_rest_len()) / 55.0, 0.15, 0.55)
 	if pull_strength > 0.2:
 		opponent.torso.apply_central_force(toward_me * 1380.0 * pull_strength * leverage)
-		opponent.kuzushi = clampf(opponent.kuzushi + 1.15 * pull_strength * leverage * resist * delta, -1.0, 1.0)
+		opponent.kuzushi = clampf(opponent.kuzushi + 1.15 * pull_strength * leverage * resist * dom_mult * delta, -1.0, 1.0)
 		target_tension = maxf(target_tension, clampf(0.65 + pull_strength * 0.35, 0.0, 1.0))
 	elif move_input * float(facing) > 0.2:
 		var push_strength: float = move_input * float(facing)
 		opponent.torso.apply_central_force(-toward_me * 1290.0 * push_strength * leverage)
-		opponent.kuzushi = clampf(opponent.kuzushi - 1.18 * push_strength * leverage * resist * delta, -1.0, 1.0)
+		opponent.kuzushi = clampf(opponent.kuzushi - 1.18 * push_strength * leverage * resist * dom_mult * delta, -1.0, 1.0)
 		target_tension = maxf(target_tension, clampf(0.60 + push_strength * 0.35, 0.0, 1.0))
 	if posture_input > LOW_POSTURE_THRESHOLD:
 		var dir_k: float = 1.0 if opponent.kuzushi >= -0.05 else -1.0
-		opponent.kuzushi = clampf(opponent.kuzushi + 0.28 * dir_k * leverage * resist * delta, -1.0, 1.0)
+		opponent.kuzushi = clampf(opponent.kuzushi + 0.28 * dir_k * leverage * resist * dom_mult * delta, -1.0, 1.0)
 	grip_tension = lerpf(grip_tension, target_tension, minf(1.0, delta * 10.0))
 
 
@@ -1354,7 +1481,7 @@ func _start_throw(tech: String, cost: float, cd: float) -> bool:
 		return false
 	stamina -= cost
 	throw_cooldown = cd
-	tsukuri_timer = TSUKURI_DURATION
+	tsukuri_timer = maxf(0.17, TSUKURI_DURATION - (DOMINANT_TSUKURI_PENALTY if grip_tier == 2 else 0.0))
 	tsukuri_technique = tech
 	active_technique = tech
 	tech_phase = 1
@@ -1392,7 +1519,8 @@ func _tick_tsukuri(delta: float) -> void:
 		return
 
 	var fav_kuzushi: float = maxf(0.0, opponent.kuzushi) if tech == "seoi" else maxf(0.0, -opponent.kuzushi)
-	if opponent.is_low_posture() and opponent.dazed_timer <= 0.0 and fav_kuzushi < 0.32:
+	var block_thresh: float = 0.38 if opponent.grip_tier == 2 else 0.32
+	if opponent.is_low_posture() and opponent.dazed_timer <= 0.0 and fav_kuzushi < block_thresh:
 		bogyo_flash = 0.18
 		opponent.bogyo_flash = 0.42
 		kuzushi = clampf(kuzushi + 0.25, -1.0, 1.0)

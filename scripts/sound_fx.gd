@@ -235,17 +235,58 @@ func play_grip() -> void:
 	})
 
 
-func play_grip_break() -> void:
+func play_grip_dominant(is_gi: bool = true) -> void:
+	if is_gi:
+		_push_voice({
+			"kind": "cloth",
+			"t": 0.0,
+			"dur": 0.11,
+			"lp": 0.0,
+			"cutoff": 0.44,
+			"atk": 0.006,
+			"gain": 0.68,
+		})
+		_push_voice({
+			"kind": "thud",
+			"t": 0.0,
+			"dur": 0.072,
+			"f0": 140.0,
+			"f1": 72.0,
+			"phase": 0.0,
+			"gain": 0.22,
+		})
+	else:
+		_push_voice({
+			"kind": "cloth",
+			"t": 0.0,
+			"dur": 0.068,
+			"lp": 0.0,
+			"cutoff": 0.68,
+			"atk": 0.003,
+			"gain": 0.64,
+		})
+		_push_voice({
+			"kind": "thud",
+			"t": 0.0,
+			"dur": 0.065,
+			"f0": 210.0,
+			"f1": 95.0,
+			"phase": 0.0,
+			"gain": 0.36,
+		})
+
+
+func play_grip_break(is_gi: bool = true) -> void:
 	_push_voice({
 		"kind": "cloth",
 		"t": 0.0,
-		"dur": 0.08,
+		"dur": 0.082 if is_gi else 0.062,
 		"lp": 0.0,
-		"cutoff": 0.52,
-		"atk": 0.005,
-		"gain": 0.62,
+		"cutoff": 0.52 if is_gi else 0.72,
+		"atk": 0.004,
+		"gain": 0.62 if is_gi else 0.58,
 	})
-	_spawn_hyoshigi(0.0, 0.16)
+	_spawn_hyoshigi(0.0, 0.18 if is_gi else 0.12)
 
 
 func play_entry() -> void:

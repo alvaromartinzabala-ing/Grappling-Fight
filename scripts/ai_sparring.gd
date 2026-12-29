@@ -12,6 +12,8 @@ var _kaeshi_chance: float = 0.22
 var _attack_cd_min: float = 1.10
 var _attack_cd_max: float = 1.75
 var _grip_break_kuz: float = 0.52
+var _dom_grip_chance: float = 0.32
+var _grip_break_chance: float = 0.35
 var _def_posture_kuz: float = 0.28
 var _sprawl_chance: float = 0.62
 var _ukemi_chance: float = 0.28
@@ -52,6 +54,8 @@ func set_difficulty(level: int) -> void:
 		_attack_cd_min = 1.65
 		_attack_cd_max = 2.45
 		_grip_break_kuz = 0.65
+		_dom_grip_chance = 0.12
+		_grip_break_chance = 0.15
 		_def_posture_kuz = 0.42
 		_sprawl_chance = 0.30
 		_ukemi_chance = 0.05
@@ -66,6 +70,8 @@ func set_difficulty(level: int) -> void:
 		_attack_cd_min = 1.28
 		_attack_cd_max = 1.95
 		_grip_break_kuz = 0.56
+		_dom_grip_chance = 0.32
+		_grip_break_chance = 0.35
 		_def_posture_kuz = 0.33
 		_sprawl_chance = 0.50
 		_ukemi_chance = 0.28
@@ -80,6 +86,8 @@ func set_difficulty(level: int) -> void:
 		_attack_cd_min = 0.96
 		_attack_cd_max = 1.52
 		_grip_break_kuz = 0.48
+		_dom_grip_chance = 0.55
+		_grip_break_chance = 0.58
 		_def_posture_kuz = 0.27
 		_sprawl_chance = 0.68
 		_ukemi_chance = 0.58
@@ -94,6 +102,8 @@ func set_difficulty(level: int) -> void:
 		_attack_cd_min = 0.66
 		_attack_cd_max = 1.10
 		_grip_break_kuz = 0.38
+		_dom_grip_chance = 0.78
+		_grip_break_chance = 0.78
 		_def_posture_kuz = 0.23
 		_sprawl_chance = 0.86
 		_ukemi_chance = 0.86
@@ -118,6 +128,14 @@ func get_sprawl_chance() -> float:
 
 func get_ukemi_chance() -> float:
 	return _ukemi_chance
+
+
+func get_dominant_grip_chance() -> float:
+	return _dom_grip_chance
+
+
+func get_grip_break_chance() -> float:
+	return _grip_break_chance
 
 
 func reset() -> void:
@@ -267,7 +285,7 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 		elif dist < 44.0:
 			move_x = -dir_to_opp * 0.45
 		elif _think_timer <= 0.0:
-			if opp.is_gripping and absf(self_j.kuzushi) > _grip_break_kuz and self_j.grip_break_cooldown <= 0.0:
+			if opp.is_gripping and (opp.grip_tier == 2 or absf(self_j.kuzushi) > _grip_break_kuz) and self_j.grip_break_cooldown <= 0.0 and _rng.randf() < _grip_break_chance:
 				move_x = -dir_to_opp
 				grab = true
 				_think_timer = _rng.randf_range(_think_min, _think_max)
@@ -277,8 +295,12 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 		if near_edge and signf(center_dir) != signf(move_x):
 			move_x = center_dir
 	else:
-		if absf(self_j.kuzushi) > _grip_break_kuz and opp.is_gripping and self_j.grip_break_cooldown <= 0.0 and _think_timer <= 0.0:
+		if (opp.grip_tier == 2 or absf(self_j.kuzushi) > _grip_break_kuz) and opp.is_gripping and self_j.grip_break_cooldown <= 0.0 and _think_timer <= 0.0 and _rng.randf() < _grip_break_chance:
 			move_x = -dir_to_opp
+			grab = true
+			_think_timer = _rng.randf_range(_think_min, _think_max)
+		elif self_j.grip_tier == 1 and self_j.can_upgrade_grip() and _think_timer <= 0.0 and _rng.randf() < _dom_grip_chance:
+			move_x = dir_to_opp * 0.45
 			grab = true
 			_think_timer = _rng.randf_range(_think_min, _think_max)
 		elif absf(self_j.kuzushi) > _def_posture_kuz:
