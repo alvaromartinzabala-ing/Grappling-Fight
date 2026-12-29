@@ -1598,9 +1598,132 @@ func _run_checks() -> void:
 	var is_surfing: bool = absf(main.p1.torso.global_position.x - main.p2.torso.global_position.x) < 42.0 and main.p1.torso.global_position.y < -76.0
 	_assert(not is_surfing, "Anti-surf failed: P1 stayed standing upright atop downed P2 (dx=%.1f y=%.1f)" % [absf(main.p1.torso.global_position.x - main.p2.torso.global_position.x), main.p1.torso.global_position.y])
 
+	# (18) Auditoría Integral — Regresiones C1/A1-A4/M1-M3/B1
+	# C1: Retreating Seoi Nage in GI and NO-GI (joint error must remain < MAX_JOINT_ERR_PX)
+	var seoi_ret_gi_max: float = 0.0
+	var seoi_ret_nogi_max: float = 0.0
+	for attire_c1: String in ["gi", "nogi"]:
+		main.start_match(false, 1, "judo", attire_c1)
+		await physics_frame
+		main.p1.stamina = 100.0
+		main.p2.stamina = 100.0
+		Input.action_press("p1_right")
+		Input.action_press("p2_left")
+		for _i in range(45):
+			await physics_frame
+			if main.p1.torso.global_position.distance_to(main.p2.torso.global_position) <= 68.0:
+				break
+		Input.action_release("p1_right")
+		main.p1.try_grab()
+		Input.action_press("p1_left")
+		for _i in range(14):
+			await physics_frame
+		var peak_c1: float = 0.0
+		main.p1.try_seoi_nage()
+		for _i in range(90):
+			await physics_frame
+			peak_c1 = maxf(peak_c1, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+			_assert(main.p1._throw_pass_elapsed <= 0.451 and main.p2._throw_pass_elapsed <= 0.451, "Throw passthrough exceeded 0.45s cap in C1 (%s)" % attire_c1)
+		Input.action_release("p1_left")
+		Input.action_release("p2_left")
+		if attire_c1 == "gi":
+			seoi_ret_gi_max = peak_c1
+		else:
+			seoi_ret_nogi_max = peak_c1
+		_assert(peak_c1 < MAX_JOINT_ERR_PX, "C1 retreating Seoi (%s) exploded joints: %.3f px" % [attire_c1, peak_c1])
+
+	# A1 & A2: Block R (restart_round) and Tab (toggle_ai) in official matches
+	main.start_match(true, 3, "grappling", "nogi")
+	await physics_frame
+	main._place_pair_on_mat(0.0, 2, 1)
+	main.ground_judge.force_start_submission(2, main.p1, main.p2, GroundJudge.POS_BACK_CONTROL)
+	var ev_r18 := InputEventAction.new()
+	ev_r18.action = "restart_round"
+	ev_r18.pressed = true
+	main._unhandled_input(ev_r18)
+	_assert(main.ground_judge.sub_active and main.round_number == 1, "A1 failed: R restarted/canceled submission in official match")
+	var ev_t18 := InputEventAction.new()
+	ev_t18.action = "toggle_ai"
+	ev_t18.pressed = true
+	main._unhandled_input(ev_t18)
+	_assert(main.vs_ai and main.ai_difficulty == 3, "A2 failed: Tab disabled AI in official match")
+
+	# A3: Restart from pause in Practice Free and Tutorial keeps isolated mode
+	main.start_practice_free("grappling", "nogi", "idle")
+	await physics_frame
+	main._on_start_pressed()
+	_assert(main.practice_free_active and not main.progression.persistence_enabled and main.ai.practice_mode == "idle", "A3 failed: restart left Practice Free mode")
+	main.start_tutorial()
+	await physics_frame
+	main._on_start_pressed()
+	_assert(main.tutorial.active and not main.practice_free_active, "A3 failed: restart left Tutorial mode")
+
+	# A4 + M3: boot.gd loads SettingsManager dynamically after try_apply_saved_patch() + boot_pending rollback
+	var bf_m3 := FileAccess.open("res://scripts/boot.gd", FileAccess.READ)
+	var boot_src: String = bf_m3.get_as_text() if bf_m3 != null else ""
+	if bf_m3 != null:
+		bf_m3.close()
+	_assert(boot_src != "" and not boot_src.contains("SettingsManager"), "A4 failed: boot.gd still references SettingsManager statically")
+	var idx_patch: int = boot_src.find("try_apply_saved_patch()")
+	var idx_load_cfg: int = boot_src.find("load(\"res://scripts/settings_manager.gd\")")
+	_assert(idx_patch != -1 and idx_load_cfg > idx_patch, "A4 failed: settings_manager.gd not loaded after try_apply_saved_patch()")
+	var m3_dir: String = "user://updates_test_m3"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(m3_dir))
+	var m3_state: String = m3_dir + "/state.json"
+	var m3_pck: String = m3_dir + "/patch.pck"
+	var m3_tmp: String = m3_dir + "/patch.pck.tmp"
+	var pf_m3 := FileAccess.open(m3_pck, FileAccess.WRITE)
+	if pf_m3 != null:
+		pf_m3.store_string("FAKEPCK_M3")
+		pf_m3.close()
+	var m3_sha: String = FileAccess.get_sha256(m3_pck)
+	var st_err: Error = BootLoader.write_saved_state_atomic({"build": AppVersion.BUILD_NUMBER + 1, "version": "9.9.9", "sha256": m3_sha, "boot_pending": true}, m3_state)
+	_assert(st_err == OK, "M3 setup failed to write atomic state")
+	var m3_applied: bool = BootLoader.try_apply_saved_patch(m3_state, m3_pck, m3_tmp, true)
+	_assert(not m3_applied and not FileAccess.file_exists(m3_state) and not FileAccess.file_exists(m3_pck), "M3 failed: boot_pending patch was not rolled back")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m3_dir))
+
+	# M1: Corrupt JSON backup + safe null/array/string field parsing
+	var bad_rec_path: String = "user://test_corrupt_rec_m1.json"
+	var cf_m1 := FileAccess.open(bad_rec_path, FileAccess.WRITE)
+	if cf_m1 != null:
+		cf_m1.store_string("{corrupt")
+		cf_m1.close()
+	var pm_bad := ProgressionManager.new()
+	pm_bad.load_records(bad_rec_path)
+	_assert(pm_bad.total_wins == 0 and FileAccess.file_exists(bad_rec_path + ".bak"), "M1 failed: corrupt JSON did not create .bak backup")
+	var nf_m1 := FileAccess.open(bad_rec_path, FileAccess.WRITE)
+	if nf_m1 != null:
+		nf_m1.store_string("{\"total_wins\":null,\"wins_by_mode\":[],\"ippons\":\"abc\",\"recent_matches\":null,\"unlocked_achievements\":[123,null,\"first_match\"]}")
+		nf_m1.close()
+	pm_bad.load_records(bad_rec_path)
+	_assert(pm_bad.total_wins == 0 and pm_bad.ippons == 0 and pm_bad.is_achievement_unlocked("first_match"), "M1 failed: null/array/string fields broke load_records")
+	for clean_p: String in [bad_rec_path, bad_rec_path + ".bak", bad_rec_path + ".tmp"]:
+		if FileAccess.file_exists(clean_p):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(clean_p))
+
+	# M2: Reject global reserved keys and P2 keys
+	var sp18 := SettingsManager.new()
+	_assert(not bool(sp18.rebind_p1_action("grip", KEY_R).get("ok", true)), "M2 failed: KEY_R must be blocked")
+	_assert(not bool(sp18.rebind_p1_action("grip", KEY_TAB).get("ok", true)), "M2 failed: KEY_TAB must be blocked")
+	_assert(not bool(sp18.rebind_p1_action("grip", KEY_M).get("ok", true)), "M2 failed: KEY_M must be blocked")
+	_assert(not bool(sp18.rebind_p1_action("grip", KEY_F11).get("ok", true)), "M2 failed: KEY_F11 must be blocked")
+	_assert(not bool(sp18.rebind_p1_action("grip", KEY_U).get("ok", true)), "M2 failed: P2 key KEY_U must be blocked")
+
+	# B1: set_practice_attire preserves equipped P1 cosmetic
+	main.progression.reset_records(false)
+	main.progression.unlocked_achievements.append("clean_ippon")
+	main.progression.select_cosmetic("crimson")
+	main.start_practice_free("grappling", "gi", "idle")
+	await physics_frame
+	main.set_practice_attire("nogi")
+	var exp_crimson_nogi: Color = ProgressionManager.get_cosmetic_palette("crimson", "nogi", false)["gi_main"] as Color
+	_assert(main.p1._gi_main.is_equal_approx(exp_crimson_nogi), "B1 failed: set_practice_attire lost equipped cosmetic")
+	main.progression.reset_records(false)
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()

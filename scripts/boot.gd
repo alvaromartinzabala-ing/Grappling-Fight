@@ -37,35 +37,74 @@ static func read_saved_state(state_path: String = AppVersion.STATE_PATH) -> Dict
 	return {}
 
 
+static func write_saved_state_atomic(state: Dictionary, state_path: String = AppVersion.STATE_PATH) -> Error:
+	var tmp_path: String = state_path + ".tmp"
+	var sf: FileAccess = FileAccess.open(tmp_path, FileAccess.WRITE)
+	if sf == null:
+		return FileAccess.get_open_error()
+	sf.store_string(JSON.stringify(state, "\t"))
+	sf.flush()
+	var write_err: Error = sf.get_error()
+	sf.close()
+	var abs_tmp: String = ProjectSettings.globalize_path(tmp_path)
+	if write_err != OK:
+		if FileAccess.file_exists(tmp_path):
+			DirAccess.remove_absolute(abs_tmp)
+		return write_err
+	var abs_dest: String = ProjectSettings.globalize_path(state_path)
+	var ren_err: Error = DirAccess.rename_absolute(abs_tmp, abs_dest)
+	if ren_err != OK and FileAccess.file_exists(tmp_path):
+		DirAccess.remove_absolute(abs_tmp)
+	return ren_err
+
+
+static func clear_boot_pending(state_path: String = AppVersion.STATE_PATH) -> void:
+	if not FileAccess.file_exists(state_path):
+		return
+	var state: Dictionary = read_saved_state(state_path)
+	if state.is_empty() or not bool(state.get("boot_pending", false)):
+		return
+	state["boot_pending"] = false
+	write_saved_state_atomic(state, state_path)
+
+
 static func cleanup_patch_files(state_path: String = AppVersion.STATE_PATH, pck_path: String = AppVersion.PATCH_PCK_PATH, tmp_path: String = AppVersion.PATCH_TMP_PATH) -> void:
-	for p: String in [state_path, pck_path, tmp_path]:
+	for p: String in [state_path, state_path + ".tmp", pck_path, pck_path + ".bak", tmp_path]:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 
 
-static func try_apply_saved_patch() -> bool:
-	if DisplayServer.get_name() == "headless" or OS.has_feature("editor"):
+static func try_apply_saved_patch(
+	state_path: String = AppVersion.STATE_PATH,
+	pck_path: String = AppVersion.PATCH_PCK_PATH,
+	tmp_path: String = AppVersion.PATCH_TMP_PATH,
+	allow_headless_test: bool = false
+) -> bool:
+	if not allow_headless_test and (DisplayServer.get_name() == "headless" or OS.has_feature("editor")):
 		return false
-	if not FileAccess.file_exists(AppVersion.STATE_PATH):
+	if not FileAccess.file_exists(state_path):
 		return false
-	var state: Dictionary = read_saved_state(AppVersion.STATE_PATH)
+	var state: Dictionary = read_saved_state(state_path)
 	if state.is_empty():
-		cleanup_patch_files()
+		cleanup_patch_files(state_path, pck_path, tmp_path)
 		return false
-	var pck_exists: bool = FileAccess.file_exists(AppVersion.PATCH_PCK_PATH)
+	if bool(state.get("boot_pending", false)):
+		cleanup_patch_files(state_path, pck_path, tmp_path)
+		return false
+	var pck_exists: bool = FileAccess.file_exists(pck_path)
 	var saved_build: int = int(state.get("build", 0))
-	if saved_build <= AppVersion.BUILD_NUMBER:
-		cleanup_patch_files()
+	if saved_build <= AppVersion.BUILD_NUMBER or not pck_exists:
+		cleanup_patch_files(state_path, pck_path, tmp_path)
 		return false
-	if not pck_exists:
-		cleanup_patch_files()
-		return false
-	var actual_sha: String = FileAccess.get_sha256(AppVersion.PATCH_PCK_PATH)
+	var actual_sha: String = FileAccess.get_sha256(pck_path)
 	if not is_valid_saved_patch(state, AppVersion.BUILD_NUMBER, actual_sha, true):
-		cleanup_patch_files()
+		cleanup_patch_files(state_path, pck_path, tmp_path)
 		return false
-	if not ProjectSettings.load_resource_pack(AppVersion.PATCH_PCK_PATH, true):
-		cleanup_patch_files()
+	state["boot_pending"] = true
+	if write_saved_state_atomic(state, state_path) != OK:
+		return false
+	if not ProjectSettings.load_resource_pack(pck_path, true):
+		cleanup_patch_files(state_path, pck_path, tmp_path)
 		return false
 	return true
 
@@ -81,10 +120,14 @@ static func should_skip_intro(skip_setting: bool, user_args: PackedStringArray, 
 
 func _ready() -> void:
 	try_apply_saved_patch()
-	var cfg := SettingsManager.new()
-	cfg.load_settings()
-	cfg.apply_display()
-	var skip: bool = should_skip_intro(cfg.skip_intro, OS.get_cmdline_user_args(), DisplayServer.get_name() == "headless")
+	var skip_setting: bool = false
+	var settings_script: GDScript = load("res://scripts/settings_manager.gd") as GDScript
+	if settings_script != null:
+		var cfg: Object = settings_script.new()
+		cfg.call("load_settings")
+		cfg.call("apply_display")
+		skip_setting = bool(cfg.get("skip_intro"))
+	var skip: bool = should_skip_intro(skip_setting, OS.get_cmdline_user_args(), DisplayServer.get_name() == "headless")
 	if skip:
 		call_deferred("_enter_main")
 		return

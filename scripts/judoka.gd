@@ -149,6 +149,7 @@ var stun_timer: float = 0.0
 var getup_timer: float = 0.0
 var _throw_pass_timer: float = 0.0
 var _throw_pass_elapsed: float = 0.0
+var _throw_pass_is_attacker: bool = false
 var tsukuri_timer: float = 0.0
 var tsukuri_technique: String = ""
 var shoot_timer: float = 0.0
@@ -384,7 +385,7 @@ func _update_limb_z_indices() -> void:
 
 
 func _should_bypass_opponent_collision() -> bool:
-	if _throw_pass_timer > 0.0 or sub_locked_as_attacker or sub_locked_as_defender:
+	if _throw_pass_timer > 0.0 or (opponent != null and is_instance_valid(opponent) and opponent._throw_pass_timer > 0.0) or sub_locked_as_attacker or sub_locked_as_defender:
 		return true
 	if in_ground_exchange and (ground_pos_label == "MONTADA" or ground_pos_label == "GUARDIA" or ground_pos_label == "ESPALDA" or ground_pos_label == "NORTE-SUR"):
 		return true
@@ -545,6 +546,7 @@ func set_round_ended(winner_id: int) -> void:
 	active_sub_id = ""
 	sub_progress_vis = 0.0
 	ground_sub_target_pos = Vector2.ZERO
+	_throw_pass_is_attacker = false
 	reset_combat_states()
 	_clear_tech_tethers()
 	release_grip(false)
@@ -559,6 +561,7 @@ func reset_combat_states() -> void:
 	ukemi_flash = 0.0
 	ukemi_window_timer = 0.0
 	head_slam_flash = 0.0
+	_throw_pass_is_attacker = false
 	last_impact_kind = ""
 	_impact_zone_cooldown = 0.0
 	_prev_posture_low = false
@@ -928,14 +931,22 @@ func _tick_timers(delta: float) -> void:
 			var a_err_f: float = wrapf(tgt_ang - torso.rotation, -PI, PI)
 			torso.apply_torque(clampf(a_err_f * 48000.0 - torso.angular_velocity * 12000.0, -68000.0, 68000.0))
 	if _throw_pass_timer > 0.0:
+		if _throw_pass_is_attacker and _throw_pass_timer <= 0.25 and opponent != null and is_instance_valid(opponent):
+			var sep_vec: Vector2 = torso.global_position - opponent.torso.global_position
+			if sep_vec.length() < 70.0:
+				var sep_sign: float = signf(sep_vec.x) if absf(sep_vec.x) > 2.0 else (-float(facing) if facing != 0 else -1.0)
+				var sep_dir := Vector2(sep_sign, 0.0)
+				for part_sep: RigidBody2D in _get_all_parts():
+					part_sep.apply_central_force(sep_dir * (4000.0 * part_sep.mass))
 		var pass_dt: float = minf(delta, _throw_pass_timer)
 		_throw_pass_elapsed = minf(0.45, _throw_pass_elapsed + pass_dt)
 		_throw_pass_timer = maxf(0.0, _throw_pass_timer - delta)
 		if _throw_pass_timer <= 0.0:
 			_throw_pass_elapsed = 0.0
-			var full_mask: int = 1 | (4 if judoka_id == 1 else 2)
-			for body: RigidBody2D in _get_all_parts():
-				body.collision_mask = full_mask
+			_throw_pass_is_attacker = false
+			_sync_sub_collision_mask()
+			if opponent != null and is_instance_valid(opponent):
+				opponent._sync_sub_collision_mask()
 
 
 func _update_downed_and_getup(_delta: float) -> void:
@@ -1520,11 +1531,11 @@ func _execute_kake(target: Judoka, tech: String, fav_kuzushi: float, is_kaeshi: 
 	elif fav_kuzushi < 0.55:
 		power = lerpf(0.76, 1.00, (fav_kuzushi - 0.25) / 0.30)
 		stun_dur = 0.95
-		pass_dur = 0.32
+		pass_dur = 0.42
 	else:
 		power = lerpf(1.12, 1.32, clampf((fav_kuzushi - 0.55) / 0.45, 0.0, 1.0))
 		stun_dur = 1.25
-		pass_dur = 0.45 if tech == "seoi" else 0.35
+		pass_dur = 0.45 if tech == "seoi" else 0.40
 
 	power *= get_throw_power_mult(tech)
 	var f: float = float(facing)
@@ -1532,6 +1543,8 @@ func _execute_kake(target: Judoka, tech: String, fav_kuzushi: float, is_kaeshi: 
 	target.getup_timer = 0.0
 	if pass_dur > 0.0:
 		target._set_throw_passthrough(pass_dur)
+		_throw_pass_is_attacker = true
+		target._throw_pass_is_attacker = false
 	target.kuzushi = 1.0 if tech == "seoi" else -1.0
 	target.mark_thrown(power)
 	target.release_grip(false)

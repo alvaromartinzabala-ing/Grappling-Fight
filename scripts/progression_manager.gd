@@ -102,6 +102,51 @@ func reset_records(save_now: bool = false, path: String = DEFAULT_PATH) -> void:
 		save_records(path)
 
 
+static func _safe_int(val: Variant, fallback: int = 0) -> int:
+	if val is int:
+		return val as int
+	if val is float:
+		var fv: float = val as float
+		if is_nan(fv) or is_inf(fv):
+			return fallback
+		return int(fv)
+	if val is String:
+		var sv: String = (val as String).strip_edges()
+		if sv.is_valid_int():
+			return sv.to_int()
+	return fallback
+
+
+static func _safe_float(val: Variant, fallback: float = 0.0) -> float:
+	if val is float or val is int:
+		var fv: float = float(val)
+		if is_nan(fv) or is_inf(fv):
+			return fallback
+		return fv
+	if val is String:
+		var sv: String = (val as String).strip_edges()
+		if sv.is_valid_float():
+			var pf: float = sv.to_float()
+			if not is_nan(pf) and not is_inf(pf):
+				return pf
+	return fallback
+
+
+static func _safe_str(val: Variant, fallback: String = "") -> String:
+	return (val as String) if val is String else fallback
+
+
+static func _backup_corrupt_file(path: String, raw: String) -> void:
+	if raw == "":
+		return
+	var bak_path: String = path + ".bak"
+	var bf: FileAccess = FileAccess.open(bak_path, FileAccess.WRITE)
+	if bf != null:
+		bf.store_string(raw)
+		bf.flush()
+		bf.close()
+
+
 func load_records(path: String = DEFAULT_PATH) -> void:
 	reset_records(false)
 	if not FileAccess.file_exists(path):
@@ -115,36 +160,38 @@ func load_records(path: String = DEFAULT_PATH) -> void:
 		return
 	var json := JSON.new()
 	if json.parse(raw) != OK:
+		_backup_corrupt_file(path, raw)
 		return
 	var parsed: Variant = json.data
 	if not (parsed is Dictionary):
+		_backup_corrupt_file(path, raw)
 		return
 	var d: Dictionary = parsed as Dictionary
-	total_wins = maxi(0, int(d.get("total_wins", 0)))
-	total_losses = maxi(0, int(d.get("total_losses", 0)))
+	total_wins = maxi(0, _safe_int(d.get("total_wins", 0), 0))
+	total_losses = maxi(0, _safe_int(d.get("total_losses", 0), 0))
 	var wbm: Variant = d.get("wins_by_mode", {})
 	if wbm is Dictionary:
 		for mode_k: String in MODE_IDS:
-			wins_by_mode[mode_k] = maxi(0, int((wbm as Dictionary).get(mode_k, 0)))
+			wins_by_mode[mode_k] = maxi(0, _safe_int((wbm as Dictionary).get(mode_k, 0), 0))
 
 	# Migration-safe matches_by_mode
 	var mbm: Variant = d.get("matches_by_mode", null)
 	if mbm is Dictionary:
 		for mode_k: String in MODE_IDS:
-			matches_by_mode[mode_k] = maxi(int(wins_by_mode[mode_k]), int((mbm as Dictionary).get(mode_k, 0)))
+			matches_by_mode[mode_k] = maxi(int(wins_by_mode[mode_k]), _safe_int((mbm as Dictionary).get(mode_k, 0), 0))
 	else:
 		for mode_k: String in MODE_IDS:
 			matches_by_mode[mode_k] = int(wins_by_mode[mode_k])
 
-	ippons = maxi(0, int(d.get("ippons", 0)))
-	submissions = maxi(0, int(d.get("submissions", 0)))
-	pins = maxi(0, int(d.get("pins", 0)))
+	ippons = maxi(0, _safe_int(d.get("ippons", 0), 0))
+	submissions = maxi(0, _safe_int(d.get("submissions", 0), 0))
+	pins = maxi(0, _safe_int(d.get("pins", 0), 0))
 
 	# Migration-safe finishes
 	var fin: Variant = d.get("finishes", null)
 	if fin is Dictionary:
 		for fk: String in ["ippon", "submission", "pin", "points", "tech_fall"]:
-			finishes[fk] = maxi(0, int((fin as Dictionary).get(fk, 0)))
+			finishes[fk] = maxi(0, _safe_int((fin as Dictionary).get(fk, 0), 0))
 	else:
 		finishes["ippon"] = ippons
 		finishes["submission"] = submissions
@@ -153,10 +200,10 @@ func load_records(path: String = DEFAULT_PATH) -> void:
 	var su: Variant = d.get("subs_used", null)
 	if su is Dictionary:
 		for sk: String in SUB_IDS:
-			subs_used[sk] = maxi(0, int((su as Dictionary).get(sk, 0)))
+			subs_used[sk] = maxi(0, _safe_int((su as Dictionary).get(sk, 0), 0))
 
-	total_match_seconds = maxf(0.0, float(d.get("total_match_seconds", 0.0)))
-	total_matches_timed = maxi(0, int(d.get("total_matches_timed", 0)))
+	total_match_seconds = maxf(0.0, _safe_float(d.get("total_match_seconds", 0.0), 0.0))
+	total_matches_timed = maxi(0, _safe_int(d.get("total_matches_timed", 0), 0))
 
 	var rm: Variant = d.get("recent_matches", [])
 	if rm is Array:
@@ -164,9 +211,9 @@ func load_records(path: String = DEFAULT_PATH) -> void:
 			if entry is Dictionary and recent_matches.size() < MAX_RECENT_MATCHES:
 				recent_matches.append((entry as Dictionary).duplicate())
 
-	current_streak = maxi(0, int(d.get("current_streak", 0)))
-	best_streak = maxi(current_streak, int(d.get("best_streak", 0)))
-	highest_ai_belt_beaten = clampi(int(d.get("highest_ai_belt_beaten", -1)), -1, 3)
+	current_streak = maxi(0, _safe_int(d.get("current_streak", 0), 0))
+	best_streak = maxi(current_streak, _safe_int(d.get("best_streak", 0), 0))
+	highest_ai_belt_beaten = clampi(_safe_int(d.get("highest_ai_belt_beaten", -1), -1), -1, 3)
 
 	var ua: Variant = d.get("unlocked_achievements", [])
 	if ua is Array:
@@ -174,17 +221,18 @@ func load_records(path: String = DEFAULT_PATH) -> void:
 		for info: Dictionary in ACHIEVEMENTS:
 			valid_ids.append(str(info["id"]))
 		for item: Variant in (ua as Array):
-			var aid: String = str(item)
-			if aid in valid_ids and aid not in unlocked_achievements:
-				unlocked_achievements.append(aid)
+			if item is String:
+				var aid: String = item as String
+				if aid in valid_ids and aid not in unlocked_achievements:
+					unlocked_achievements.append(aid)
 
-	var cos_id: String = str(d.get("selected_p1_cosmetic", "ivory"))
+	var cos_id: String = _safe_str(d.get("selected_p1_cosmetic", "ivory"), "ivory")
 	selected_p1_cosmetic = cos_id if is_cosmetic_unlocked(cos_id) else "ivory"
 
-	var belt_id: String = str(d.get("equipped_p1_belt", "auto"))
+	var belt_id: String = _safe_str(d.get("equipped_p1_belt", "auto"), "auto")
 	equipped_p1_belt = belt_id if (belt_id == "auto" or is_belt_unlocked(belt_id)) else "auto"
 
-	var theme_id: String = str(d.get("selected_dojo_theme", "traditional"))
+	var theme_id: String = _safe_str(d.get("selected_dojo_theme", "traditional"), "traditional")
 	selected_dojo_theme = theme_id if is_dojo_theme_unlocked(theme_id) else "traditional"
 
 
@@ -212,12 +260,24 @@ func save_records(path: String = DEFAULT_PATH) -> Error:
 		"equipped_p1_belt": equipped_p1_belt,
 		"selected_dojo_theme": selected_dojo_theme,
 	}
-	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	var tmp_path: String = path + ".tmp"
+	var f: FileAccess = FileAccess.open(tmp_path, FileAccess.WRITE)
 	if f == null:
 		return FileAccess.get_open_error()
 	f.store_string(JSON.stringify(data, "\t"))
+	f.flush()
+	var write_err: Error = f.get_error()
 	f.close()
-	return OK
+	var abs_tmp: String = ProjectSettings.globalize_path(tmp_path)
+	if write_err != OK:
+		if FileAccess.file_exists(tmp_path):
+			DirAccess.remove_absolute(abs_tmp)
+		return write_err
+	var abs_path: String = ProjectSettings.globalize_path(path)
+	var ren_err: Error = DirAccess.rename_absolute(abs_tmp, abs_path)
+	if ren_err != OK and FileAccess.file_exists(tmp_path):
+		DirAccess.remove_absolute(abs_tmp)
+	return ren_err
 
 
 func record_match(

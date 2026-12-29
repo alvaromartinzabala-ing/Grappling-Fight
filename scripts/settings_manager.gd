@@ -10,7 +10,15 @@ const ALLOWED_RESOLUTIONS: Array[Vector2i] = [
 ]
 const ALLOWED_FPS_LIMITS: Array[int] = [30, 60, 120, 0]
 const PARTICLE_LABELS: Array[String] = ["Apagada", "Baja", "Media", "Alta"]
-const RESERVED_KEYS: Array[int] = [KEY_ESCAPE, KEY_F3, KEY_F11]
+const RESERVED_KEYS: Array[int] = [KEY_ESCAPE, KEY_F1, KEY_F3, KEY_F11, KEY_R, KEY_TAB, KEY_M]
+const GLOBAL_GUARDED_ACTIONS: Array[String] = [
+	"restart_round",
+	"toggle_ai",
+	"pause_game",
+	"toggle_fullscreen",
+	"toggle_mute",
+	"toggle_perf",
+]
 
 const KEYBIND_SLOTS: Array[String] = [
 	"move_left",
@@ -71,7 +79,30 @@ static func _sanitize_fps_limit(val: int) -> int:
 
 
 static func is_reserved_key(physical_keycode: int) -> bool:
-	return physical_keycode in RESERVED_KEYS
+	if physical_keycode in RESERVED_KEYS:
+		return true
+	for act_name: String in GLOBAL_GUARDED_ACTIONS:
+		if InputMap.has_action(act_name) and _action_uses_key(act_name, physical_keycode):
+			return true
+	return false
+
+
+static func _action_uses_key(action_name: String, physical_keycode: int) -> bool:
+	for ev: InputEvent in InputMap.action_get_events(action_name):
+		if ev is InputEventKey:
+			var kev := ev as InputEventKey
+			var code: int = kev.physical_keycode if kev.physical_keycode > 0 else kev.keycode
+			if code == physical_keycode:
+				return true
+	return false
+
+
+static func is_p2_key(physical_keycode: int) -> bool:
+	for act: StringName in InputMap.get_actions():
+		var name_s: String = String(act)
+		if name_s.begins_with("p2_") and _action_uses_key(name_s, physical_keycode):
+			return true
+	return false
 
 
 static func format_key_label(physical_keycode: int) -> String:
@@ -181,6 +212,8 @@ func rebind_p1_action(slot: String, physical_keycode: int) -> Dictionary:
 		return {"ok": false, "reason": "invalid_key"}
 	if is_reserved_key(physical_keycode):
 		return {"ok": false, "reason": "reserved", "key_label": format_key_label(physical_keycode)}
+	if is_p2_key(physical_keycode):
+		return {"ok": false, "reason": "conflict_p2", "key_label": format_key_label(physical_keycode)}
 	var old_key: int = int(p1_keybinds.get(slot, DEFAULT_KEYBINDS[slot]))
 	var swapped_with: String = ""
 	for other_slot: String in KEYBIND_SLOTS:

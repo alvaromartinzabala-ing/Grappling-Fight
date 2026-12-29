@@ -388,6 +388,7 @@ var _capture_pilar6_subs: bool = false
 var _capture_pilar6_subs_v2: bool = false
 var _capture_pilar6_ground: bool = false
 var _capture_pilar6_ns: bool = false
+var _boot_pending_cleared: bool = false
 var _capture_release_check: bool = false
 var _capture_frame: int = 0
 var _capture_phase: int = 0
@@ -2353,6 +2354,7 @@ func set_practice_attire(attire: String) -> void:
 		p2.wrestling_singlet = ruleset_mode == "wrestling" and attire_mode == "nogi"
 		p1._setup_palette()
 		p2._setup_palette()
+		_apply_p1_cosmetic()
 	ground_judge.configure(ruleset_mode, attire_mode)
 	_refresh_practice_buttons()
 
@@ -2448,6 +2450,12 @@ func _on_tutorial_finished() -> void:
 
 
 func _on_start_pressed() -> void:
+	if practice_free_active:
+		start_practice_free(_free_ruleset, _free_attire, _free_dummy_mode)
+		return
+	if tutorial.active:
+		start_tutorial()
+		return
 	start_match(vs_ai, ai_difficulty, ruleset_mode, attire_mode)
 
 
@@ -2752,6 +2760,9 @@ func return_to_title() -> void:
 		start_title_demo()
 	if dojo_music != null:
 		dojo_music.set_intensity_mode("menu")
+	if not _boot_pending_cleared and DisplayServer.get_name() != "headless":
+		_boot_pending_cleared = true
+		BootLoader.clear_boot_pending()
 	if update_manager != null and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
@@ -2944,7 +2955,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				_update_action_dock()
 				sound_fx.play_ui_confirm()
 			else:
-				bind_status_label.text = "Tecla reservada (%s). Elige otra." % str(res.get("key_label", ""))
+				var bad_reason: String = str(res.get("reason", ""))
+				if bad_reason == "conflict_p2":
+					bind_status_label.text = "Tecla usada por J2 (%s). Elige otra." % str(res.get("key_label", ""))
+				else:
+					bind_status_label.text = "Tecla reservada (%s). Elige otra." % str(res.get("key_label", ""))
 				sound_fx.play_ui_back()
 			return
 	if event is InputEventKey:
@@ -3041,12 +3056,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			slow_mo_toggle_practice = not slow_mo_toggle_practice
 			_spawn_callout(Vector2(0.0, -180.0), "FOCO ON" if slow_mo_toggle_practice else "FOCO OFF", Color("7CC8E8"))
 			return
-		vs_ai = not vs_ai
-		ai.reset()
-		_update_hud()
-		_spawn_callout(Vector2(0.0, -180.0), "VS IA" if vs_ai else "2P LOCAL", Color("f2dfb8"))
+		if tutorial.active:
+			vs_ai = not vs_ai
+			ai.reset()
+			_update_hud()
+			_spawn_callout(Vector2(0.0, -180.0), "VS IA" if vs_ai else "2P LOCAL", Color("f2dfb8"))
+			return
+		return
 	elif event.is_action_pressed("restart_round"):
-		reset_round()
+		if practice_free_active or tutorial.active:
+			reset_round()
 
 
 func _process(_delta: float) -> void:

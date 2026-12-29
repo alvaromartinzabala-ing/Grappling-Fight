@@ -29,13 +29,32 @@ jobs:
       - name: Resolve release metadata
         id: meta
         shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          set -euo pipefail
+          TAG="${INPUT_TAG:-$REF_NAME}"
+          if ! echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$'; then
+            echo "Invalid release tag format: '$TAG'" >&2
+            exit 1
+          fi
           VERSION="$(sed -n 's/^const VERSION: String = "\(.*\)"/\1/p' scripts/app_version.gd)"
           BUILD_NUM="$(sed -n 's/^const BUILD_NUMBER: int = \([0-9][0-9]*\)/\1/p' scripts/app_version.gd)"
           MIN_BASE_BUILD="$(sed -n 's/^const MIN_BASE_BUILD: int = \([0-9][0-9]*\)/\1/p' scripts/app_version.gd)"
           if [ -z "$VERSION" ] || [ -z "$BUILD_NUM" ] || [ -z "$MIN_BASE_BUILD" ]; then
             echo "Failed to read VERSION, BUILD_NUMBER, or MIN_BASE_BUILD from scripts/app_version.gd" >&2
+            exit 1
+          fi
+          if [ "${TAG#v}" != "$VERSION" ]; then
+            echo "Tag '$TAG' does not match VERSION '$VERSION' in scripts/app_version.gd" >&2
+            exit 1
+          fi
+          case "$BUILD_NUM" in
+            ''|*[!0-9]*) echo "Invalid BUILD_NUMBER: '$BUILD_NUM'" >&2; exit 1 ;;
+          esac
+          if [ "$BUILD_NUM" -lt 1 ]; then
+            echo "BUILD_NUMBER must be >= 1 (got '$BUILD_NUM')" >&2
             exit 1
           fi
           IS_PRERELEASE="false"
@@ -79,13 +98,13 @@ jobs:
 
       - name: Export Linux, Windows, and patch.pck
         shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_NUM: ${{ steps.meta.outputs.build }}
+          MIN_BASE_BUILD: ${{ steps.meta.outputs.min_base_build }}
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
-          VERSION="${{ steps.meta.outputs.version }}"
-          BUILD_NUM="${{ steps.meta.outputs.build }}"
-          MIN_BASE_BUILD="${{ steps.meta.outputs.min_base_build }}"
-          TAG="${{ steps.meta.outputs.tag }}"
-
           mkdir -p builds/linux builds/windows release
           godot --headless --path . --export-release "Linux" builds/linux/Grappling-Fight.x86_64
           godot --headless --path . --export-release "Windows Desktop" builds/windows/Grappling-Fight.exe
