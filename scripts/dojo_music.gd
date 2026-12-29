@@ -13,12 +13,14 @@ const SCALE_TENSION: Array[float] = [146.83, 155.56, 220.00, 261.63, 293.66, 311
 const PATTERN_MENU: Array[int] = [0, -1, 2, -1, 3, -1, 5, -1, 3, -1, 1, -1, 2, -1, 0, -1]
 const PATTERN_STANDING: Array[int] = [0, -1, 3, -1, 2, -1, 5, -1, 4, -1, 3, -1, 2, 1, 0, -1]
 const PATTERN_GROUND: Array[int] = [0, -1, 2, 1, 0, -1, 3, -1, 2, -1, 4, 2, 1, -1, 0, -1]
+const PATTERN_VS: Array[int] = [0, -1, 0, 3, 2, 4, 3, 5, 4, 6, 5, 7, 6, 7, 7, 7]
 const PATTERN_TENSION: Array[int] = [0, 3, 2, 5, 4, 6, 5, 3, 1, 4, 3, 6, 5, 7, 4, 2]
 
 var muted: bool = false
 var master_volume: float = 0.85
 var music_volume: float = 0.55
 var intensity_mode: String = "menu"
+var _current_intensity: float = 0.20
 
 var _player: AudioStreamPlayer
 var _playback: AudioStreamGeneratorPlayback
@@ -61,6 +63,7 @@ func _exit_tree() -> void:
 
 func shutdown() -> void:
 	_playback = null
+	_current_intensity = 0.0
 	if _player != null and is_instance_valid(_player):
 		_player.stop()
 		_player.stream = null
@@ -78,15 +81,38 @@ func set_volumes(master: float, music: float) -> void:
 	music_volume = clampf(music, 0.0, 1.0)
 
 
+static func _get_target_intensity(mode: String) -> float:
+	match mode:
+		"tension": return 1.0
+		"ground": return 0.72
+		"vs_buildup": return 0.68
+		"standing": return 0.48
+		_: return 0.20
+
+
+func get_current_mode() -> String:
+	return intensity_mode
+
+
+func get_intensity() -> float:
+	return _current_intensity
+
+
 func set_intensity_mode(mode: String) -> void:
 	if mode == intensity_mode:
 		return
-	if mode in ["menu", "standing", "ground", "tension"]:
+	if mode in ["menu", "vs_buildup", "standing", "ground", "tension"]:
 		intensity_mode = mode
+		_current_intensity = _get_target_intensity(mode)
+		if mode == "vs_buildup":
+			_step_idx = 0
+			_step_timer = 0.0
 
 
 func _get_step_duration() -> float:
 	match intensity_mode:
+		"vs_buildup":
+			return 0.15
 		"tension":
 			return 0.165
 		"ground":
@@ -102,6 +128,13 @@ func _trigger_step() -> void:
 	var note_i: int = -1
 	var scale: Array[float] = SCALE_MENU
 	match intensity_mode:
+		"vs_buildup":
+			note_i = PATTERN_VS[idx]
+			scale = SCALE_TENSION
+			if idx % 2 == 0 or idx >= 12:
+				_drum_env = lerpf(0.38, 0.90, float(idx) / 15.0)
+				_drum_pitch = lerpf(70.0, 126.0, float(idx) / 15.0)
+				_drum_phase = 0.0
 		"tension":
 			note_i = PATTERN_TENSION[idx]
 			scale = SCALE_TENSION
@@ -148,8 +181,8 @@ func _process(_delta: float) -> void:
 	var paused_duck: float = 0.32 if (get_tree() != null and get_tree().paused) else 1.0
 	var target_gain: float = 0.0 if muted else (master_volume * music_volume * paused_duck)
 	var step_dur: float = _get_step_duration()
-	var drone_freq: float = 73.42 if intensity_mode != "tension" else 82.41
-	var drone_amp: float = 0.14 if intensity_mode == "menu" else (0.18 if intensity_mode == "standing" else 0.22)
+	var drone_freq: float = 82.41 if (intensity_mode == "tension" or intensity_mode == "vs_buildup") else 73.42
+	var drone_amp: float = lerpf(0.13, 0.24, _current_intensity)
 
 	for _i in range(avail):
 		_smoothed_gain = lerpf(_smoothed_gain, target_gain, 0.0025)

@@ -70,7 +70,7 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var action_dock: Control = $HUD/ActionDock
 @onready var dock_row: HBoxContainer = $HUD/ActionDock/DockPanel/Row
 
-const VS_DURATION_REAL_SEC: float = 1.25
+const VS_DURATION_REAL_SEC: float = 1.20
 const AMBIENT_MOTE_COUNT: int = 24
 const BELT_NAMES: Array[String] = ["CINTURÓN BLANCO", "CINTURÓN AZUL", "CINTURÓN VIOLETA", "CINTURÓN NEGRO"]
 const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4EB8"), Color("1D1B18")]
@@ -424,6 +424,26 @@ var _capture_pilar6_7: bool = false
 var _capture_pilar6_8: bool = false
 var _capture_pilar6_9: bool = false
 var _capture_pilar6_10a: bool = false
+var _capture_pilar6_10b: bool = false
+var _vs_pro_root: Control
+var _vs_p1_card: PanelContainer
+var _vs_p2_card: PanelContainer
+var _vs_p1_belt: ColorRect
+var _vs_p2_belt: ColorRect
+var _vs_p1_name: Label
+var _vs_p1_sub: Label
+var _vs_p2_name: Label
+var _vs_p2_sub: Label
+var _vs_emblem_label: Label
+var _vs_header_label: Label
+var _vs_round_pill: PanelContainer
+var _vs_round_label: Label
+var _vs_skip_label: Label
+var _vs_tweens: Array[Tween] = []
+var _demo_slowmo_timer: float = 0.0
+var _demo_slowmo_cd: float = 0.0
+var _demo_zoom_boost: float = 0.0
+var _demo_parallax: Vector2 = Vector2.ZERO
 var _title_intro_shown_once: bool = false
 var _title_intro_active: bool = false
 var _title_intro_overlay: Control
@@ -623,6 +643,7 @@ func _ready() -> void:
 	_build_drill_pill()
 	_build_tournament_overlay()
 	_build_title_pro_ux()
+	_build_vs_pro_ui()
 	_wire_ground_signals()
 	tutorial.lesson_started.connect(_on_tutorial_lesson_started)
 	tutorial.lesson_completed.connect(_on_tutorial_lesson_completed)
@@ -637,7 +658,17 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar6-10a" in uargs:
+	if "--capture-pilar6-10b" in uargs:
+		_capture_pilar6_10b = true
+		_capture_dir = "/tmp/gf_pilar6_10b"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_frame = 0
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+		progression.persistence_enabled = false
+	elif "--capture-pilar6-10a" in uargs:
 		_capture_pilar6_10a = true
 		_capture_dir = "/tmp/gf_pilar6_10a"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -2050,6 +2081,7 @@ func _wire_ui() -> void:
 
 func open_setup_screen() -> void:
 	stop_title_demo()
+	_reset_demo_cinematic()
 	_hide_title_context_ui()
 	match_state = "setup"
 	title_screen.visible = false
@@ -2156,13 +2188,188 @@ func set_achievements_open(open: bool) -> void:
 		_ach_return_focus = null
 
 
+func _kill_vs_tweens() -> void:
+	for tw: Tween in _vs_tweens:
+		if tw != null and tw.is_valid():
+			tw.kill()
+	_vs_tweens.clear()
+
+
+func _refresh_vs_skip_text() -> void:
+	if _vs_skip_label == null:
+		return
+	var k: String = "vs.skip_btn" if settings.active_input_device == "gamepad" else "vs.skip_key"
+	_vs_skip_label.text = I18n.t(k)
+
+
+func _build_vs_pro_ui() -> void:
+	if vs_screen == null:
+		return
+	var old_center := vs_screen.get_node_or_null("Center") as Control
+	if old_center != null:
+		old_center.visible = false
+	var bold_font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
+
+	_vs_pro_root = Control.new()
+	_vs_pro_root.name = "VsProRoot"
+	_vs_pro_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vs_pro_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vs_screen.add_child(_vs_pro_root)
+
+	var top_vb := VBoxContainer.new()
+	top_vb.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	top_vb.offset_left = -460.0
+	top_vb.offset_right = 460.0
+	top_vb.offset_top = 86.0
+	top_vb.offset_bottom = 186.0
+	top_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_vb.add_theme_constant_override("separation", 10)
+	top_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vs_pro_root.add_child(top_vb)
+
+	_vs_round_pill = PanelContainer.new()
+	_vs_round_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_vs_round_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var rpsb := StyleBoxFlat.new()
+	rpsb.bg_color = Color(0.659, 0.196, 0.157, 0.92)
+	rpsb.border_color = UiThemeBuilder.GOLD_BRIGHT
+	rpsb.set_border_width_all(2)
+	rpsb.set_corner_radius_all(14)
+	rpsb.content_margin_left = 18.0
+	rpsb.content_margin_right = 18.0
+	rpsb.content_margin_top = 4.0
+	rpsb.content_margin_bottom = 4.0
+	_vs_round_pill.add_theme_stylebox_override("panel", rpsb)
+	_vs_round_pill.visible = false
+	_vs_round_label = Label.new()
+	_vs_round_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_vs_round_label.add_theme_font_override("font", bold_font)
+	_vs_round_label.add_theme_font_size_override("font_size", 15)
+	_vs_round_label.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT)
+	_vs_round_pill.add_child(_vs_round_label)
+	top_vb.add_child(_vs_round_pill)
+
+	_vs_header_label = Label.new()
+	_vs_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_vs_header_label.add_theme_font_override("font", bold_font)
+	_vs_header_label.add_theme_font_size_override("font_size", 24)
+	_vs_header_label.add_theme_color_override("font_color", UiThemeBuilder.WASHI)
+	_vs_header_label.add_theme_color_override("font_outline_color", Color(0.03, 0.04, 0.06, 0.95))
+	_vs_header_label.add_theme_constant_override("outline_size", 5)
+	top_vb.add_child(_vs_header_label)
+
+	var make_side_card := func(accent: Color, align_right: bool) -> Dictionary:
+		var card := PanelContainer.new()
+		card.size = Vector2(396.0, 152.0)
+		card.custom_minimum_size = Vector2(396.0, 152.0)
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sb := UiThemeBuilder.make_broadcast_card(accent)
+		sb.bg_color = Color(0.065, 0.082, 0.122, 0.96)
+		sb.content_margin_left = 18.0
+		sb.content_margin_right = 18.0
+		sb.content_margin_top = 16.0
+		sb.content_margin_bottom = 16.0
+		card.add_theme_stylebox_override("panel", sb)
+		var vb := VBoxContainer.new()
+		vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		vb.add_theme_constant_override("separation", 8)
+		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var nm := Label.new()
+		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if align_right else HORIZONTAL_ALIGNMENT_LEFT
+		nm.clip_text = true
+		nm.add_theme_font_override("font", bold_font)
+		nm.add_theme_font_size_override("font_size", 38)
+		nm.add_theme_color_override("font_color", UiThemeBuilder.WASHI if not align_right else Color("7DB0FF"))
+		vb.add_child(nm)
+		var belt_frame := PanelContainer.new()
+		belt_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var bfsb := StyleBoxFlat.new()
+		bfsb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+		bfsb.border_color = Color(1.0, 0.96, 0.86, 0.42)
+		bfsb.set_border_width_all(1)
+		bfsb.set_content_margin_all(0)
+		belt_frame.add_theme_stylebox_override("panel", bfsb)
+		var belt := ColorRect.new()
+		belt.custom_minimum_size = Vector2(0.0, 10.0)
+		belt.color = accent
+		belt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		belt_frame.add_child(belt)
+		vb.add_child(belt_frame)
+		var sub := Label.new()
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if align_right else HORIZONTAL_ALIGNMENT_LEFT
+		sub.add_theme_font_override("font", bold_font)
+		sub.add_theme_font_size_override("font_size", 15)
+		sub.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT)
+		vb.add_child(sub)
+		card.add_child(vb)
+		_vs_pro_root.add_child(card)
+		return {"card": card, "name": nm, "belt": belt, "sub": sub}
+
+	var p1d: Dictionary = make_side_card.call(UiThemeBuilder.WASHI, false)
+	_vs_p1_card = p1d["card"] as PanelContainer
+	_vs_p1_name = p1d["name"] as Label
+	_vs_p1_belt = p1d["belt"] as ColorRect
+	_vs_p1_sub = p1d["sub"] as Label
+
+	var p2d: Dictionary = make_side_card.call(Color("3E7FE0"), true)
+	_vs_p2_card = p2d["card"] as PanelContainer
+	_vs_p2_name = p2d["name"] as Label
+	_vs_p2_belt = p2d["belt"] as ColorRect
+	_vs_p2_sub = p2d["sub"] as Label
+
+	_vs_emblem_label = Label.new()
+	_vs_emblem_label.text = "VS"
+	_vs_emblem_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_vs_emblem_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_vs_emblem_label.size = Vector2(180.0, 120.0)
+	_vs_emblem_label.pivot_offset = Vector2(90.0, 60.0)
+	_vs_emblem_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vs_emblem_label.add_theme_font_override("font", bold_font)
+	_vs_emblem_label.add_theme_font_size_override("font_size", 88)
+	_vs_emblem_label.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT)
+	_vs_emblem_label.add_theme_color_override("font_outline_color", Color(0.03, 0.04, 0.06, 1.0))
+	_vs_emblem_label.add_theme_constant_override("outline_size", 10)
+	_vs_pro_root.add_child(_vs_emblem_label)
+
+	_vs_skip_label = Label.new()
+	_vs_skip_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_vs_skip_label.offset_left = -360.0
+	_vs_skip_label.offset_right = 360.0
+	_vs_skip_label.offset_top = -92.0
+	_vs_skip_label.offset_bottom = -56.0
+	_vs_skip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_vs_skip_label.add_theme_font_override("font", bold_font)
+	_vs_skip_label.add_theme_font_size_override("font_size", 16)
+	_vs_skip_label.add_theme_color_override("font_color", Color(0.95, 0.91, 0.82, 0.88))
+	_vs_pro_root.add_child(_vs_skip_label)
+	_refresh_vs_skip_text()
+
+
+func _layout_vs_pro_targets() -> Dictionary:
+	var vp: Vector2 = vs_screen.size if vs_screen.size.x > 100.0 else Vector2(1280.0, 720.0)
+	var cy: float = vp.y * 0.5 - 76.0
+	var cx: float = vp.x * 0.5
+	return {
+		"p1": Vector2(cx - 88.0 - 396.0, cy),
+		"p2": Vector2(cx + 88.0, cy),
+		"vs": Vector2(cx - 90.0, vp.y * 0.5 - 60.0),
+	}
+
+
 func open_vs_screen() -> void:
 	if _setup_tournament_mode and tournament.state != "in_match":
 		start_tournament(_setup_tournament_size, ruleset_mode, attire_mode, ai_difficulty)
 		return
+	stop_title_demo()
+	_hide_title_context_ui()
+	_kill_vs_tweens()
+	Engine.time_scale = 1.0
 	match_state = "vs"
 	if menu_fx_overlay != null:
 		menu_fx_overlay.clear_ribbon()
+		menu_fx_overlay.clear_wipe()
+	if dojo_music != null:
+		dojo_music.set_intensity_mode("vs_buildup")
 	title_screen.visible = false
 	setup_screen.visible = false
 	options_screen.visible = false
@@ -2173,23 +2380,48 @@ func open_vs_screen() -> void:
 		_tournament_overlay.visible = false
 	top_bar.visible = false
 	_vs_remaining = VS_DURATION_REAL_SEC
-	_vs_grace = 0.16
+	_vs_grace = 0.12
 	var rule_tag: String = get_mode_display_label(ruleset_mode)
-	var att_tag: String = "NO-GI" if attire_mode == "nogi" else "GI"
-	if tournament.state == "in_match":
+	var att_tag: String = I18n.t("common.nogi") if attire_mode == "nogi" else I18n.t("common.gi")
+	var p1_cos_lbl: String = ProgressionManager.get_cosmetic_label(progression.selected_p1_cosmetic).to_upper()
+	var p1_belt_col: Color = progression.get_effective_p1_belt_color()
+	var is_tour_vs: bool = tournament.state == "in_match"
+	vs_p1_name_label.text = I18n.t("fighter.white")
+	if _vs_p1_name != null:
+		_vs_p1_name.text = I18n.t("fighter.white")
+		_vs_p1_belt.color = p1_belt_col
+		_vs_p1_sub.text = "%s · %s" % [I18n.t("vs.role_p1"), p1_cos_lbl]
+
+	if is_tour_vs:
 		var opp_vs: Dictionary = tournament.get_current_opponent()
-		var opp_name_vs: String = str(opp_vs.get("name", "AZUL")).to_upper()
+		var opp_belt_vs: int = tournament.get_current_opponent_belt()
+		var opp_name_vs: String = str(opp_vs.get("name", I18n.t("fighter.blue"))).to_upper()
+		var opp_arch_vs: String = TournamentManager.get_archetype_label(ai.archetype).to_upper()
 		vs_p2_name_label.text = opp_name_vs
-		vs_meta_label.text = "%s · %s · %s · %s" % [
-			tournament.get_round_short_label(),
-			rule_tag,
-			att_tag,
-			TournamentManager.get_archetype_label(ai.archetype).to_upper(),
-		]
+		vs_meta_label.text = "%s · %s · %s · %s" % [tournament.get_round_short_label(), rule_tag, att_tag, opp_arch_vs]
+		if _vs_header_label != null:
+			_vs_header_label.text = "%s · %s" % [rule_tag, att_tag]
+		if _vs_round_pill != null:
+			_vs_round_pill.visible = true
+			_vs_round_label.text = tournament.get_round_title()
+		if _vs_p2_name != null:
+			_vs_p2_name.text = opp_name_vs
+			_vs_p2_belt.color = BELT_COLORS[clampi(opp_belt_vs, 0, 3)]
+			_vs_p2_sub.text = "%s · %s" % [I18n.t("belt.full.%d" % clampi(opp_belt_vs, 0, 3)), opp_arch_vs]
 	else:
-		vs_p2_name_label.text = "AZUL"
-		var rival_tag: String = BELT_NAMES[clampi(ai_difficulty, 0, 3)] if vs_ai else "2P LOCAL"
+		var rival_tag: String = I18n.t("belt.full.%d" % clampi(ai_difficulty, 0, 3)) if vs_ai else I18n.t("setup.2p")
+		vs_p2_name_label.text = I18n.t("fighter.blue")
 		vs_meta_label.text = "%s · %s · %s" % [rule_tag, att_tag, rival_tag]
+		if _vs_header_label != null:
+			_vs_header_label.text = "%s · %s" % [rule_tag, att_tag]
+		if _vs_round_pill != null:
+			_vs_round_pill.visible = false
+		if _vs_p2_name != null:
+			_vs_p2_name.text = I18n.t("fighter.blue")
+			_vs_p2_belt.color = BELT_COLORS[clampi(ai_difficulty, 0, 3)] if vs_ai else Color("3E7FE0")
+			_vs_p2_sub.text = ("%s · %s" % [I18n.t("vs.role_ai"), rival_tag]) if vs_ai else I18n.t("vs.role_p2")
+
+	_refresh_vs_skip_text()
 	vs_sash.scale = Vector2(1.0, 0.2)
 	vs_sash.pivot_offset = vs_sash.size * 0.5
 	_fade_in_screen(vs_screen)
@@ -2198,13 +2430,53 @@ func open_vs_screen() -> void:
 	stw.set_trans(Tween.TRANS_CUBIC)
 	stw.set_ease(Tween.EASE_OUT)
 	stw.tween_property(vs_sash, "scale", Vector2(1.0, 1.0), 0.22)
+	_vs_tweens.append(stw)
+
+	if _vs_p1_card != null and _vs_p2_card != null and _vs_emblem_label != null:
+		var pos_map: Dictionary = _layout_vs_pro_targets()
+		var p1_tgt: Vector2 = pos_map["p1"]
+		var p2_tgt: Vector2 = pos_map["p2"]
+		var vs_tgt: Vector2 = pos_map["vs"]
+		_vs_p1_card.position = p1_tgt + Vector2(-460.0, 0.0)
+		_vs_p2_card.position = p2_tgt + Vector2(460.0, 0.0)
+		_vs_emblem_label.position = vs_tgt
+		_vs_emblem_label.scale = Vector2(1.55, 1.55)
+		_vs_emblem_label.modulate.a = 0.0
+		var ctw: Tween = create_tween()
+		ctw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		ctw.set_parallel(true)
+		ctw.set_trans(Tween.TRANS_EXPO)
+		ctw.set_ease(Tween.EASE_OUT)
+		ctw.tween_property(_vs_p1_card, "position", p1_tgt, 0.28)
+		ctw.tween_property(_vs_p2_card, "position", p2_tgt, 0.28)
+		_vs_tweens.append(ctw)
+		var vtw: Tween = create_tween()
+		vtw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		vtw.tween_interval(0.14)
+		vtw.tween_callback(func() -> void:
+			if match_state == "vs":
+				if menu_fx_overlay != null:
+					menu_fx_overlay.trigger_vs_flash(UiThemeBuilder.GOLD_BRIGHT, 0.26)
+				if sound_fx != null:
+					sound_fx.play_intro_impact()
+		)
+		vtw.set_parallel(true)
+		vtw.set_trans(Tween.TRANS_BACK)
+		vtw.set_ease(Tween.EASE_OUT)
+		vtw.tween_property(_vs_emblem_label, "scale", Vector2(1.0, 1.0), 0.22)
+		vtw.tween_property(_vs_emblem_label, "modulate:a", 1.0, 0.12)
+		_vs_tweens.append(vtw)
 	sound_fx.play_signal("start")
 
 
 func skip_vs_screen() -> void:
 	if match_state != "vs":
 		return
+	_kill_vs_tweens()
 	vs_screen.visible = false
+	Engine.time_scale = 1.0
+	if sound_fx != null:
+		sound_fx.play_ui_confirm()
 	start_match(vs_ai, ai_difficulty, ruleset_mode, attire_mode, false, tournament.state == "in_match")
 
 
@@ -3323,7 +3595,11 @@ func _reset_stats() -> void:
 
 
 func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: String = "gi", keep_training: bool = false, keep_tournament: bool = false) -> void:
+	_kill_vs_tweens()
 	stop_title_demo()
+	_reset_demo_cinematic()
+	if menu_fx_overlay != null:
+		menu_fx_overlay.clear_wipe()
 	wardrobe_screen.visible = false
 	records_overlay.visible = false
 	if _tournament_overlay != null:
@@ -3472,8 +3748,28 @@ func trigger_demo_anti_stall() -> void:
 	_clear_all_grips()
 
 
+func trigger_demo_cinematic() -> void:
+	if not title_demo_active or _demo_slowmo_cd > 0.0:
+		return
+	_demo_slowmo_timer = 0.42
+	_demo_slowmo_cd = 3.2
+	_demo_zoom_boost = 0.08
+	if not get_tree().paused:
+		Engine.time_scale = 0.58
+
+
+func _reset_demo_cinematic() -> void:
+	_demo_slowmo_timer = 0.0
+	_demo_slowmo_cd = 0.0
+	_demo_zoom_boost = 0.0
+	_demo_parallax = Vector2.ZERO
+	if not get_tree().paused:
+		Engine.time_scale = 1.0
+
+
 func stop_title_demo() -> void:
 	if not title_demo_active:
+		_reset_demo_cinematic()
 		return
 	title_demo_active = false
 	_demo_elapsed = 0.0
@@ -3482,7 +3778,7 @@ func stop_title_demo() -> void:
 	attire_mode = _demo_saved_attire
 	ground_judge.reset()
 	_clear_all_grips()
-	Engine.time_scale = 1.0
+	_reset_demo_cinematic()
 	if p1 != null and is_instance_valid(p1):
 		p1.set_controls_enabled(false)
 		p1.ambient_idle = true
@@ -3572,6 +3868,8 @@ func return_to_title() -> void:
 		menu_fx_overlay.clear_ribbon()
 		if came_from_menu:
 			menu_fx_overlay.play_diagonal_wipe(0.28)
+		else:
+			menu_fx_overlay.clear_wipe()
 	_fade_in_screen(title_screen)
 	if not _title_intro_active:
 		if _title_chrome_bg != null:
@@ -3597,7 +3895,7 @@ func return_to_title() -> void:
 	if not _boot_pending_cleared and DisplayServer.get_name() != "headless":
 		_boot_pending_cleared = true
 		BootLoader.clear_boot_pending()
-	if update_manager != null and not _capture_pilar6_10a and not _capture_pilar6_9 and not _capture_pilar6_8 and not _capture_pilar6_7 and not _capture_pilar6_6 and not _capture_pilar6_5 and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar6_10b and not _capture_pilar6_10a and not _capture_pilar6_9 and not _capture_pilar6_8 and not _capture_pilar6_7 and not _capture_pilar6_6 and not _capture_pilar6_5 and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -3606,6 +3904,8 @@ func set_paused(paused: bool) -> void:
 	if paused:
 		if match_state != "playing":
 			return
+		_demo_slowmo_timer = 0.0
+		_demo_zoom_boost = 0.0
 		_saved_time_scale = Engine.time_scale
 		Engine.time_scale = 1.0
 		get_tree().paused = true
@@ -3868,7 +4168,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		_on_toggle_mute()
 		return
 	if match_state == "vs":
-		if _vs_grace <= 0.0 and (event.is_action_pressed("ui_accept") or event.is_action_pressed("p1_special") or (event is InputEventMouseButton and (event as InputEventMouseButton).pressed)):
+		if _vs_grace <= 0.0 and (
+			(event is InputEventKey and (event as InputEventKey).pressed)
+			or (event is InputEventMouseButton and (event as InputEventMouseButton).pressed)
+			or (event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed)
+			or (event is InputEventAction and event.is_pressed())
+		):
+			get_viewport().set_input_as_handled()
 			skip_vs_screen()
 		return
 	if event.is_action_pressed("pause_game"):
@@ -3977,10 +4283,28 @@ func _process(_delta: float) -> void:
 			_title_intro_overlay.position = Vector2.ZERO
 	elif title_screen != null and title_screen.visible and records_belt_label != null:
 		records_belt_label.modulate.a = 0.86 + 0.14 * sin(Time.get_ticks_msec() * 0.004)
+	if match_state == "title" and title_demo_active:
+		_demo_slowmo_cd = maxf(0.0, _demo_slowmo_cd - real_dt)
+		if _demo_slowmo_timer > 0.0:
+			_demo_slowmo_timer = maxf(0.0, _demo_slowmo_timer - real_dt)
+			var p_demo: float = _demo_slowmo_timer / 0.42
+			if not get_tree().paused:
+				Engine.time_scale = lerpf(1.0, 0.58, clampf(p_demo * 1.4, 0.0, 1.0))
+			_demo_zoom_boost = lerpf(0.0, 0.08, clampf(p_demo * 1.3, 0.0, 1.0))
+		else:
+			if not get_tree().paused:
+				Engine.time_scale = 1.0
+			_demo_zoom_boost = lerpf(_demo_zoom_boost, 0.0, minf(1.0, real_dt * 3.5))
+		var vp_d: Vector2 = get_viewport_rect().size
+		var mp_d: Vector2 = get_viewport().get_mouse_position()
+		var norm_d := Vector2(clampf((mp_d.x / maxf(1.0, vp_d.x)) * 2.0 - 1.0, -1.0, 1.0), clampf((mp_d.y / maxf(1.0, vp_d.y)) * 2.0 - 1.0, -1.0, 1.0))
+		_demo_parallax = _demo_parallax.lerp(norm_d * 5.0, minf(1.0, real_dt * 4.0))
 	if dojo_music != null:
-		if match_state != "playing":
+		if match_state == "vs":
+			dojo_music.set_intensity_mode("vs_buildup")
+		elif match_state != "playing":
 			dojo_music.set_intensity_mode("menu")
-		elif ground_judge.sub_active or golden_score or (not practice_free_active and not tutorial.active and clock_sec <= 30.0):
+		elif ground_judge.sub_active or golden_score or (ground_judge.pin_enabled and ground_judge.pin_timer > 0.4) or (not practice_free_active and not tutorial.active and clock_sec <= 30.0):
 			dojo_music.set_intensity_mode("tension")
 		elif ground_judge.active:
 			dojo_music.set_intensity_mode("ground")
@@ -4075,7 +4399,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar6_10a:
+	if _capture_pilar6_10b:
+		_step_capture_pilar6_10b(real_dt)
+	elif _capture_pilar6_10a:
 		_step_capture_pilar6_10a(real_dt)
 	elif _capture_pilar6_9:
 		_step_capture_pilar6_9(real_dt)
@@ -4652,6 +4978,10 @@ func _on_sprawl_executed(defender_id: int, _attacker_id: int) -> void:
 
 
 func _on_throw_executed(_judoka_id: int, technique: String, power: float) -> void:
+	if title_demo_active:
+		if power >= 0.55:
+			trigger_demo_cinematic()
+		return
 	if match_state != "playing":
 		return
 	if power > 0.0:
@@ -4774,6 +5104,8 @@ func _on_judoka_impact(judoka_id: int, impact_speed: float, back_dot: float, _bo
 		var fallen_d: Judoka = p1 if judoka_id == 1 else p2
 		if fallen_d != null and impact_speed >= 120.0:
 			_spawn_dust(Vector2(fallen_d.torso.global_position.x, -2.0), 5, 0.7, 0.9, fallen_d.last_torso_vel)
+		if impact_speed >= 150.0:
+			trigger_demo_cinematic()
 		return
 	if match_state != "playing":
 		return
@@ -5431,11 +5763,11 @@ func _update_camera(real_dt: float) -> void:
 		if title_demo_active:
 			var d_mid: Vector2 = (p1.get_center_world_pos() + p2.get_center_world_pos()) * 0.5
 			var d_dist: float = absf(p1.torso.global_position.x - p2.torso.global_position.x)
-			target_pos = Vector2(clampf(d_mid.x - 195.0, -410.0, 50.0), clampf(d_mid.y * 0.35 - 98.0, -180.0, -76.0))
-			desired_zoom = clampf(1.16 - maxf(0.0, d_dist - 200.0) / 860.0, 0.88, 1.16)
+			target_pos = Vector2(clampf(d_mid.x - 195.0, -410.0, 50.0), clampf(d_mid.y * 0.35 - 98.0, -180.0, -76.0)) + _demo_parallax
+			desired_zoom = clampf(1.16 - maxf(0.0, d_dist - 200.0) / 860.0 + _demo_zoom_boost, 0.88, 1.24)
 		else:
-			target_pos = Vector2(-132.0, -102.0)
-			desired_zoom = 1.18
+			target_pos = Vector2(-132.0, -102.0) + _demo_parallax
+			desired_zoom = 1.18 + _demo_zoom_boost
 	elif match_state == "wardrobe":
 		target_pos = Vector2(p1.torso.global_position.x - 210.0, -90.0)
 		desired_zoom = 1.62
@@ -5845,6 +6177,20 @@ func _draw_dojo() -> void:
 		backdrop.draw_rect(Rect2(-SPAWN_OFFSET_X - 24.0, 1.0, 48.0, 6.0), Color("f5f2ea"))
 		backdrop.draw_rect(Rect2(SPAWN_OFFSET_X - 24.0, 1.0, 48.0, 6.0), Color("2859ad"))
 	backdrop.draw_line(Vector2(BG_X0, 44.0), Vector2(BG_X0 + BG_W, 44.0), Color("2e2016"), 3.0)
+
+	if match_state in ["title", "setup", "wardrobe", "options", "practice_select", "tournament"]:
+		var pulse_l: float = 0.068 + 0.015 * sin(_ambient_time * 0.45)
+		var shaft_col: Color = Color(1.0, 0.90, 0.65, pulse_l) if theme_id != "night" else Color(0.68, 0.82, 1.0, pulse_l * 0.85)
+		var p_shift: float = _demo_parallax.x * 0.6
+		for sx_base: float in [-260.0, -10.0, 220.0]:
+			var sx0: float = sx_base + p_shift
+			var shaft := PackedVector2Array([
+				Vector2(sx0, -420.0),
+				Vector2(sx0 + 130.0, -420.0),
+				Vector2(sx0 + 275.0, 88.0),
+				Vector2(sx0 + 105.0, 88.0),
+			])
+			backdrop.draw_colored_polygon(shaft, shaft_col)
 
 	var mote_col: Color = Color("F7E9C4", 0.34) if theme_id == "traditional" else (Color("BFD5FF", 0.28) if theme_id == "tournament" else Color("F5CA6E", 0.44))
 	var mote_limit: int = int(round(float(_ambient_motes.size()) * settings.get_particle_mult()))
@@ -7890,6 +8236,7 @@ func apply_localization() -> void:
 	if _focus_hint_label != null:
 		_focus_hint_label.text = I18n.t("hud.focus_hint")
 	_refresh_intro_prompt_text()
+	_refresh_vs_skip_text()
 	_refresh_wardrobe_new_badge()
 	_refresh_title_shortcut_strip()
 	if _title_context_card != null and match_state == "title" and not _title_intro_active:
@@ -8300,6 +8647,83 @@ func _update_title_context_card(slot_id: String, animate: bool = true) -> void:
 		_ctx_card_tween.set_trans(Tween.TRANS_CUBIC)
 		_ctx_card_tween.set_ease(Tween.EASE_OUT)
 		_ctx_card_tween.tween_property(_title_context_card, "modulate:a", 1.0, 0.14)
+
+
+func _step_capture_pilar6_10b(_real_dt: float) -> void:
+	if _capture_saving:
+		return
+	var names: Array[String] = [
+		"01_vs_screen_clash.png",
+		"02_vs_screen_tournament_en.png",
+		"03_title_living_backdrop.png",
+	]
+	if _capture_phase >= names.size():
+		_capture_pilar6_10b = false
+		request_quit()
+		return
+	if not _capture_placed_pin:
+		_capture_placed_pin = true
+		_capture_frame = 0
+		if _capture_phase == 0:
+			settings.set_language("es")
+			apply_localization()
+			_clear_tournament_state()
+			vs_ai = true
+			ai_difficulty = 1
+			ruleset_mode = "judo"
+			attire_mode = "gi"
+			open_vs_screen()
+		elif _capture_phase == 1:
+			settings.set_language("en")
+			apply_localization()
+			start_tournament(8, "grappling", "gi", 1, 2026)
+			tournament.begin_current_p1_match()
+			tournament.report_p1_result(true, "Ippon", 0.68, 22.0)
+			start_next_tournament_match(false)
+		elif _capture_phase == 2:
+			_kill_vs_tweens()
+			vs_screen.visible = false
+			settings.set_language("es")
+			_clear_tournament_state()
+			match_state = "title"
+			return_to_title()
+			apply_localization()
+			settings.particle_level = 3
+			start_title_demo(0)
+			_demo_zoom_boost = 0.06
+			_demo_parallax = Vector2(4.0, -2.0)
+	_capture_frame += 1
+	if (_capture_phase == 0 or _capture_phase == 1) and match_state == "vs":
+		_vs_remaining = 9.0
+		if _capture_frame >= 9:
+			_kill_vs_tweens()
+			vs_screen.modulate.a = 1.0
+			vs_screen.position.y = 0.0
+			vs_sash.scale = Vector2(1.0, 1.0)
+			var pm_cap: Dictionary = _layout_vs_pro_targets()
+			_vs_p1_card.position = pm_cap["p1"]
+			_vs_p2_card.position = pm_cap["p2"]
+			_vs_emblem_label.position = pm_cap["vs"]
+			_vs_emblem_label.scale = Vector2(1.0, 1.0)
+			_vs_emblem_label.modulate.a = 1.0
+			if menu_fx_overlay != null:
+				menu_fx_overlay.trigger_vs_flash(UiThemeBuilder.GOLD_BRIGHT, 0.35)
+				menu_fx_overlay._flash_t = 0.14
+				menu_fx_overlay.queue_redraw()
+	if _capture_frame >= 10:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, names[_capture_phase]])
+		print("CAP_P610B %s state=%s lang=%s demo=%s music=%s ts=%.2f" % [
+			names[_capture_phase], match_state, I18n.get_locale(), str(title_demo_active),
+			dojo_music.get_current_mode() if dojo_music != null else "?", Engine.time_scale,
+		])
+		_capture_phase += 1
+		_capture_placed_pin = false
+		_capture_frame = 0
+		_capture_saving = false
 
 
 func _step_capture_pilar6_10a(_real_dt: float) -> void:

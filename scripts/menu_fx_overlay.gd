@@ -21,6 +21,9 @@ var _wipe_active: bool = false
 var _wipe_t: float = 0.0
 var _wipe_dur: float = 0.28
 var _wipe_accent: Color = CRIMSON
+var _flash_t: float = 0.0
+var _flash_dur: float = 0.26
+var _flash_accent: Color = GOLD_BRIGHT
 var _font_bold: Font
 
 
@@ -39,7 +42,15 @@ func shutdown() -> void:
 	_ribbon_alpha = 0.0
 	_wipe_active = false
 	_wipe_t = 0.0
+	_flash_t = 0.0
 	set_process(false)
+
+
+func trigger_vs_flash(accent: Color = GOLD_BRIGHT, duration: float = 0.26) -> void:
+	_flash_dur = maxf(0.12, duration)
+	_flash_t = _flash_dur
+	_flash_accent = accent
+	queue_redraw()
 
 
 func play_diagonal_wipe(duration: float = 0.28, accent: Color = CRIMSON) -> void:
@@ -63,6 +74,13 @@ func is_wipe_active() -> bool:
 func clear_ribbon() -> void:
 	_ribbon_active = false
 	_ribbon_text = ""
+
+
+func clear_wipe() -> void:
+	_wipe_active = false
+	_wipe_t = 0.0
+	_flash_t = 0.0
+	queue_redraw()
 
 
 func trigger_hover_fx(btn: Control, context_tag: String = "", accent: Color = GOLD_BRIGHT) -> void:
@@ -166,6 +184,10 @@ func _process(delta: float) -> void:
 		if _wipe_t >= _wipe_dur:
 			_wipe_active = false
 			_wipe_t = 0.0
+		dirty = true
+
+	if _flash_t > 0.0:
+		_flash_t = maxf(0.0, _flash_t - delta)
 		dirty = true
 
 	if dirty:
@@ -274,6 +296,15 @@ func _draw() -> void:
 		draw_line(Vector2(right_top, -4.0), Vector2(right_bot, vp_w_sz.y + 4.0), Color(GOLD_BRIGHT.r, GOLD_BRIGHT.g, GOLD_BRIGHT.b, 0.96 * fade_w), 4.0)
 		draw_line(Vector2(left_top, -4.0), Vector2(left_bot, vp_w_sz.y + 4.0), Color(GOLD.r, GOLD.g, GOLD.b, 0.88 * fade_w), 3.5)
 		draw_line(Vector2(left_top + 10.0, -4.0), Vector2(left_bot + 10.0, vp_w_sz.y + 4.0), Color(_wipe_accent.r, _wipe_accent.g, _wipe_accent.b, 0.85 * fade_w), 5.0)
+
+	if _flash_t > 0.0:
+		var vp_f: Vector2 = size if size.x > 10.0 else get_viewport_rect().size
+		var fp: float = clampf(_flash_t / maxf(0.001, _flash_dur), 0.0, 1.0)
+		var f_cy: float = vp_f.y * 0.5
+		draw_rect(Rect2(Vector2.ZERO, vp_f), Color(_flash_accent.r, _flash_accent.g, _flash_accent.b, 0.16 * fp))
+		var h_band: float = lerpf(8.0, 52.0, fp)
+		draw_rect(Rect2(0.0, f_cy - h_band * 0.5, vp_f.x, h_band), Color(CRIMSON.r, CRIMSON.g, CRIMSON.b, 0.22 * fp))
+		draw_line(Vector2(0.0, f_cy), Vector2(vp_f.x, f_cy), Color(GOLD_BRIGHT.r, GOLD_BRIGHT.g, GOLD_BRIGHT.b, 0.42 * fp), 2.0)
 
 
 static func draw_title_rail_chrome(target: Control, rail_size: Vector2) -> void:

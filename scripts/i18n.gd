@@ -115,6 +115,11 @@ const STRINGS_ES: Dictionary = {
 	"setup.start_match": "COMENZAR COMBATE",
 	"setup.start_tournament": "INICIAR TORNEO",
 	"vs.skip_hint": "Clic o Espacio para saltar",
+	"vs.skip_key": "Pulsá una tecla para saltar",
+	"vs.skip_btn": "Pulsá un botón para saltar",
+	"vs.role_p1": "JUGADOR 1",
+	"vs.role_p2": "JUGADOR 2",
+	"vs.role_ai": "IA",
 
 	# Tournament
 	"tour.title": "TORNEO RÁPIDO · %d LUCHADORES",
@@ -551,6 +556,11 @@ const STRINGS_EN: Dictionary = {
 	"setup.start_match": "START MATCH",
 	"setup.start_tournament": "START TOURNAMENT",
 	"vs.skip_hint": "Click or Space to skip",
+	"vs.skip_key": "Press any key to skip",
+	"vs.skip_btn": "Press any button to skip",
+	"vs.role_p1": "PLAYER 1",
+	"vs.role_p2": "PLAYER 2",
+	"vs.role_ai": "AI",
 
 	# Tournament
 	"tour.title": "QUICK TOURNAMENT · %d FIGHTERS",

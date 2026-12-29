@@ -2529,9 +2529,67 @@ func _run_checks() -> void:
 	var i18n_val_610: Dictionary = I18n.validate_dictionaries()
 	_assert(bool(i18n_val_610.get("ok", false)), "P6.10a I18n validation failed after adding Menu Pro keys")
 
+	# (29) Pilar 6.10b — Animated VS screen, demo slow-mo/zoom safety & progressive DojoMusic
+	main.settings.set_language("es")
+	main.apply_localization()
+	main._setup_tournament_mode = false
+	main.vs_ai = true
+	main.ai_difficulty = 2
+	main.ruleset_mode = "judo"
+	main.attire_mode = "gi"
+	main.open_vs_screen()
+	_assert(main.match_state == "vs" and main.vs_screen.visible and main._vs_p2_belt.color == main.BELT_COLORS[2], "P6.10b official VS screen did not open with belt strip")
+	_assert(main.dojo_music.get_current_mode() == "vs_buildup" and main.dojo_music.get_intensity() > 0.5, "P6.10b VS screen must trigger vs_buildup music")
+	main._vs_grace = 0.0
+	var ev_vs := InputEventAction.new()
+	ev_vs.action = "ui_accept"
+	ev_vs.pressed = true
+	main._unhandled_input(ev_vs)
+	_assert(main.match_state == "playing" and not main.vs_screen.visible and absf(Engine.time_scale - 1.0) < 0.001, "P6.10b skipping VS screen must start match cleanly with time_scale=1.0")
+
+	# Tournament VS screen in English
+	main.settings.set_language("en")
+	main.apply_localization()
+	main.start_tournament(8, "grappling", "gi", 1, 707)
+	main.start_next_tournament_match(false)
+	_assert(main.match_state == "vs" and main._vs_round_pill.visible and main._vs_round_label.text == "QUARTERFINALS", "P6.10b Tournament VS screen EN round pill mismatch: %s" % main._vs_round_label.text)
+	_assert("Press any key to skip" in main._vs_skip_label.text, "P6.10b Tournament VS EN skip hint mismatch: %s" % main._vs_skip_label.text)
+	main.skip_vs_screen()
+	_assert(main.match_state == "playing" and not main.vs_screen.visible, "P6.10b Tournament VS skip failed")
+
+	# Demo slow-mo/zoom safety reset
+	main.return_to_title()
+	main.settings.set_language("es")
+	main.apply_localization()
+	main.start_title_demo(0)
+	main.trigger_demo_cinematic()
+	_assert(main._demo_slowmo_timer > 0.0 and main._demo_zoom_boost > 0.0 and Engine.time_scale < 0.9, "P6.10b demo cinematic slow-mo/zoom did not activate")
+	main.stop_title_demo()
+	_assert(absf(Engine.time_scale - 1.0) < 0.001 and main._demo_slowmo_timer == 0.0 and main._demo_zoom_boost == 0.0, "P6.10b stop_title_demo must reset time_scale=1.0 and demo zoom")
+	main.start_title_demo(0)
+	main.trigger_demo_cinematic()
+	main.start_match(true, 1, "judo", "gi", false)
+	_assert(absf(Engine.time_scale - 1.0) < 0.001 and not main.title_demo_active, "P6.10b start_match must reset time_scale=1.0 and stop demo")
+
+	# Progressive DojoMusic transitions & intensity ordering
+	main.dojo_music.set_intensity_mode("menu")
+	var mi_menu: float = main.dojo_music.get_intensity()
+	main.dojo_music.set_intensity_mode("vs_buildup")
+	var mi_vs: float = main.dojo_music.get_intensity()
+	main.dojo_music.set_intensity_mode("standing")
+	var mi_stand: float = main.dojo_music.get_intensity()
+	main.dojo_music.set_intensity_mode("tension")
+	var mi_tens: float = main.dojo_music.get_intensity()
+	main.dojo_music.set_intensity_mode("menu")
+	_assert(mi_menu < mi_stand and mi_stand < mi_vs and mi_vs < mi_tens and main.dojo_music.get_current_mode() == "menu", "P6.10b DojoMusic intensity ordering failed: %.2f %.2f %.2f %.2f" % [mi_menu, mi_stand, mi_vs, mi_tens])
+	main.return_to_title()
+
+	var i18n_val_610b: Dictionary = I18n.validate_dictionaries()
+	_assert(bool(i18n_val_610b.get("ok", false)), "P6.10b I18n validation failed")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DRILL_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 PILAR6_5_STATS_DRILLS_OK=1 PILAR6_6_AUDIO_ATMOS_OK=1 PILAR6_7_GAMEPAD_OK=1 PILAR6_8_TOURNAMENT_OK=1 PILAR6_9_I18N_OK=1 PILAR6_10A_MENU_UX_OK=1 I18N_KEYS=%d AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, sweep_jerr, drill_jerr, dl_dx, head_ang_vel, head_rel_rot, int(i18n_val_610.get("count", 0)), at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DRILL_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 PILAR6_5_STATS_DRILLS_OK=1 PILAR6_6_AUDIO_ATMOS_OK=1 PILAR6_7_GAMEPAD_OK=1 PILAR6_8_TOURNAMENT_OK=1 PILAR6_9_I18N_OK=1 PILAR6_10A_MENU_UX_OK=1 PILAR6_10B_MENU_POLISH_OK=1 I18N_KEYS=%d AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, sweep_jerr, drill_jerr, dl_dx, head_ang_vel, head_rel_rot, int(i18n_val_610b.get("count", 0)), at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()
