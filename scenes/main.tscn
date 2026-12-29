@@ -1428,6 +1428,11 @@ text = "75 %"
 layout_mode = 2
 text = "Silenciar todo el audio (M)"
 
+[node name="CrowdAmbientToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane"]
+layout_mode = 2
+button_pressed = true
+text = "Ambiente y público — ACTIVADO"
+
 [node name="AudioNote" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/AudioPane"]
 layout_mode = 2
 text = "Los sonidos de interfaz usan un canal independiente de los impactos de combate."

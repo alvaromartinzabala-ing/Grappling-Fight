@@ -52,6 +52,7 @@ var master_volume: float = 0.85
 var music_volume: float = 0.55
 var sfx_volume: float = 0.90
 var ui_volume: float = 0.75
+var crowd_ambient_enabled: bool = true
 var fullscreen: bool = false
 var window_size: Vector2i = Vector2i(1280, 720)
 var fps_limit: int = 0
@@ -120,6 +121,7 @@ func load_settings(path: String = DEFAULT_PATH) -> void:
 	music_volume = clampf(float(cfg.get_value("audio", "music_volume", 0.55)), 0.0, 1.0)
 	sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.90)), 0.0, 1.0)
 	ui_volume = clampf(float(cfg.get_value("audio", "ui_volume", 0.75)), 0.0, 1.0)
+	crowd_ambient_enabled = bool(cfg.get_value("audio", "crowd_ambient_enabled", true))
 	fullscreen = bool(cfg.get_value("display", "fullscreen", false))
 	var w: int = int(cfg.get_value("display", "window_w", 1280))
 	var h: int = int(cfg.get_value("display", "window_h", 720))
@@ -160,6 +162,7 @@ func save_settings(path: String = DEFAULT_PATH) -> Error:
 	cfg.set_value("audio", "music_volume", clampf(music_volume, 0.0, 1.0))
 	cfg.set_value("audio", "sfx_volume", clampf(sfx_volume, 0.0, 1.0))
 	cfg.set_value("audio", "ui_volume", clampf(ui_volume, 0.0, 1.0))
+	cfg.set_value("audio", "crowd_ambient_enabled", crowd_ambient_enabled)
 	cfg.set_value("display", "fullscreen", fullscreen)
 	var clean_sz: Vector2i = _sanitize_window_size(window_size)
 	cfg.set_value("display", "window_w", clean_sz.x)
@@ -189,6 +192,7 @@ func reset_defaults(save_now: bool = false, path: String = DEFAULT_PATH) -> void
 	music_volume = 0.55
 	sfx_volume = 0.90
 	ui_volume = 0.75
+	crowd_ambient_enabled = true
 	fullscreen = false
 	window_size = Vector2i(1280, 720)
 	fps_limit = 0
@@ -260,6 +264,7 @@ func get_particle_mult() -> float:
 func apply_to_sound(sfx: SoundFx) -> void:
 	if sfx != null and is_instance_valid(sfx):
 		sfx.set_volumes(master_volume, sfx_volume, ui_volume)
+		sfx.set_crowd_ambient_enabled(crowd_ambient_enabled)
 
 
 func apply_to_music(music: DojoMusic) -> void:

@@ -154,6 +154,7 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var ui_slider: HSlider = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/UiRow/UiSlider
 @onready var ui_val_label: Label = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/UiRow/UiVal
 @onready var mute_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/MuteToggle
+@onready var crowd_ambient_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/AudioPane/CrowdAmbientToggle
 @onready var btn_ctrl_mouse: Button = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/CtrlRow/CtrlMouseBtn
 @onready var btn_ctrl_kb: Button = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/CtrlRow/CtrlKbBtn
 @onready var bind_grid: GridContainer = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/BindGrid
@@ -393,6 +394,8 @@ var _capture_pilar6_2: bool = false
 var _capture_pilar6_3: bool = false
 var _capture_pilar6_4: bool = false
 var _capture_pilar6_5: bool = false
+var _capture_pilar6_6: bool = false
+var _last_sub_prog_seen: float = 0.0
 const DRILL_ORDER: Array[String] = [
 	"free",
 	"guard_bottom",
@@ -570,7 +573,17 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar6-5" in uargs:
+	if "--capture-pilar6-6" in uargs:
+		_capture_pilar6_6 = true
+		_capture_dir = "/tmp/gf_pilar6_6"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_frame = 0
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+		progression.persistence_enabled = false
+	elif "--capture-pilar6-5" in uargs:
 		_capture_pilar6_5 = true
 		_capture_dir = "/tmp/gf_pilar6_5"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -1864,6 +1877,10 @@ func _wire_ui() -> void:
 	sfx_slider.value_changed.connect(_on_sfx_slider_changed)
 	ui_slider.value_changed.connect(_on_ui_slider_changed)
 	mute_toggle.toggled.connect(_on_mute_toggled)
+	crowd_ambient_toggle.toggled.connect(_on_crowd_ambient_toggled)
+	mute_toggle.focus_neighbor_bottom = crowd_ambient_toggle.get_path()
+	crowd_ambient_toggle.focus_neighbor_top = mute_toggle.get_path()
+	crowd_ambient_toggle.focus_neighbor_bottom = btn_opt_back.get_path()
 	fullscreen_toggle.toggled.connect(_on_fullscreen_toggled)
 	dock_toggle.toggled.connect(_on_dock_toggled)
 	btn_ctrl_mouse.pressed.connect(_on_select_p1_mouse.bind(true))
@@ -2223,6 +2240,8 @@ func _sync_options_ui() -> void:
 	sfx_val_label.text = "%d %%" % int(roundf(settings.sfx_volume * 100.0))
 	ui_val_label.text = "%d %%" % int(roundf(settings.ui_volume * 100.0))
 	mute_toggle.button_pressed = sound_fx.muted if sound_fx != null else false
+	crowd_ambient_toggle.button_pressed = settings.crowd_ambient_enabled
+	crowd_ambient_toggle.text = "Ambiente y público — %s" % ("ACTIVADO" if settings.crowd_ambient_enabled else "DESACTIVADO")
 	fullscreen_toggle.button_pressed = settings.fullscreen
 	show_fps_toggle.button_pressed = settings.show_fps
 	skip_intro_toggle.button_pressed = settings.skip_intro
@@ -2286,6 +2305,16 @@ func _on_mute_toggled(toggled_on: bool) -> void:
 	sound_fx.set_muted(toggled_on)
 	if dojo_music != null:
 		dojo_music.set_muted(toggled_on)
+
+
+func _on_crowd_ambient_toggled(toggled_on: bool) -> void:
+	if _syncing_options:
+		return
+	settings.crowd_ambient_enabled = toggled_on
+	crowd_ambient_toggle.text = "Ambiente y público — %s" % ("ACTIVADO" if toggled_on else "DESACTIVADO")
+	if sound_fx != null:
+		sound_fx.set_crowd_ambient_enabled(toggled_on)
+	settings.save_settings()
 
 
 func _on_fullscreen_toggled(toggled_on: bool) -> void:
@@ -3092,6 +3121,10 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 	round_number = 0
 	_reset_stats()
 	_reset_match_stats()
+	if sound_fx != null:
+		sound_fx.set_atmosphere_profile(ruleset_mode)
+		sound_fx.set_atmosphere_duck(1.0)
+		sound_fx.set_atmosphere_active(true)
 
 	match_state = "playing"
 	_input_grace_timer = 0.14
@@ -3164,6 +3197,8 @@ func start_title_demo(preset_idx: int = -1) -> void:
 	ai.practice_drill = ""
 	_demo_ai_p1.reset()
 	_demo_ai_p2.reset()
+	if sound_fx != null:
+		sound_fx.set_atmosphere_active(false)
 	round_active = false
 	top_bar.visible = false
 	ground_hud.visible = false
@@ -3253,6 +3288,9 @@ func return_to_title() -> void:
 	ai.practice_mode = ""
 	ai.practice_drill = ""
 	_update_drill_pill()
+	if sound_fx != null:
+		sound_fx.set_atmosphere_active(false)
+		sound_fx.set_atmosphere_duck(1.0)
 	_vfx_particles.clear()
 	_vfx_rings.clear()
 	_vfx_callouts.clear()
@@ -3290,7 +3328,7 @@ func return_to_title() -> void:
 	if not _boot_pending_cleared and DisplayServer.get_name() != "headless":
 		_boot_pending_cleared = true
 		BootLoader.clear_boot_pending()
-	if update_manager != null and not _capture_pilar6_5 and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar6_6 and not _capture_pilar6_5 and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -3312,6 +3350,8 @@ func set_paused(paused: bool) -> void:
 		if practice_free_active:
 			_refresh_practice_buttons()
 		_rebuild_pause_tech_list()
+		if sound_fx != null:
+			sound_fx.set_atmosphere_duck(0.32)
 		_fade_in_screen(pause_overlay)
 		btn_resume.grab_focus()
 	else:
@@ -3328,6 +3368,8 @@ func set_paused(paused: bool) -> void:
 		guide_overlay.visible = false
 		options_screen.visible = false
 		pause_overlay.visible = false
+		if sound_fx != null:
+			sound_fx.set_atmosphere_duck(1.0)
 		_update_hud()
 
 
@@ -3708,11 +3750,15 @@ func _process(_delta: float) -> void:
 
 	if match_state == "playing" or (match_state == "title" and title_demo_active):
 		_update_vfx(real_dt)
+	if sound_fx != null:
+		sound_fx.update_atmosphere(real_dt)
 	_update_camera(real_dt)
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar6_5:
+	if _capture_pilar6_6:
+		_step_capture_pilar6_6(real_dt)
+	elif _capture_pilar6_5:
 		_step_capture_pilar6_5(real_dt)
 	elif _capture_pilar6_4:
 		_step_capture_pilar6_4(real_dt)
@@ -3811,7 +3857,8 @@ func _on_clock_expired() -> void:
 	else:
 		golden_score = true
 		clock_sec = 0.0
-		sound_fx.play_signal("ippon")
+		if not title_demo_active:
+			sound_fx.play_referee_cue("golden_score", ruleset_mode)
 		_show_banner("GOLDEN SCORE", "El próximo punto gana el combate", Color("f5c556"), 1.6)
 		_update_hud()
 
@@ -3996,6 +4043,8 @@ func _physics_process(delta: float) -> void:
 					p2_stand_held
 				)
 
+		if ground_judge.sub_active:
+			_last_sub_prog_seen = ground_judge.sub_progress
 		ground_judge.step(delta, p1, p2)
 		if round_active and _can_record_match_stats() and ground_judge.active and ground_judge.top_id in [1, 2]:
 			if ground_judge.current_pos in [GroundJudge.POS_GUARD, GroundJudge.POS_NORTH_SOUTH, GroundJudge.POS_MOUNT, GroundJudge.POS_BACK_CONTROL]:
@@ -4179,6 +4228,8 @@ func _on_feint_chain_event(player_id: int, event_type: String, _from_tech: Strin
 		if round_active and _can_record_match_stats() and player_id in [1, 2]:
 			(_match_stats[player_id] as Dictionary)["chains_landed"] = int((_match_stats[player_id] as Dictionary)["chains_landed"]) + 1
 		sound_fx.play_chain_whoosh()
+		if not title_demo_active:
+			sound_fx.trigger_crowd_reaction("renraku" if ruleset_mode == "judo" else "chain", 0.55)
 		_shake_power = maxf(_shake_power, 3.0)
 		var ci: int = _vfx_callouts.size() - 1
 		while ci >= 0:
@@ -4280,6 +4331,13 @@ func _on_throw_executed(_judoka_id: int, technique: String, power: float) -> voi
 		var j: Judoka = p1 if _judoka_id == 1 else p2
 		if technique == "uchi_mata" or technique == "single_leg_trip" or technique == "suplex":
 			sound_fx.play_signature_throw(technique)
+			if not title_demo_active:
+				if technique == "uchi_mata":
+					sound_fx.trigger_crowd_reaction("uchi_mata", 0.62)
+					if ruleset_mode == "judo":
+						sound_fx.play_kiai_accent()
+				elif technique == "suplex":
+					sound_fx.trigger_crowd_reaction("suplex", 0.85)
 			var base_shake: float = 8.5 if technique == "suplex" else clampf(power * 5.6, 4.0, 9.5)
 			_shake_power = maxf(_shake_power, base_shake)
 			var ci_s: int = _vfx_callouts.size() - 1
@@ -4298,6 +4356,8 @@ func _on_throw_executed(_judoka_id: int, technique: String, power: float) -> voi
 				_spawn_ring(j.torso.global_position, 48.0 if technique == "suplex" else 40.0, col_s, 0.30)
 		else:
 			sound_fx.play_entry()
+			if not title_demo_active and ruleset_mode == "judo" and power >= 0.72:
+				sound_fx.play_kiai_accent()
 			_shake_power = maxf(_shake_power, clampf(power * 4.8, 2.5, 9.5))
 		if _judoka_id == 1:
 			tutorial.notify_throw(power)
@@ -4326,6 +4386,8 @@ func _on_kaeshi_executed(defender_id: int, _attacker_id: int, technique: String)
 	stats[key] = int(stats[key]) + 1
 	_last_technique_name = "Kaeshi — %s" % _format_technique(technique)
 	sound_fx.play_signal("waza_ari")
+	if not title_demo_active:
+		sound_fx.trigger_crowd_reaction("kaeshi", 0.72)
 	_shake_power = maxf(_shake_power, 12.0)
 	_trigger_hitstop(false)
 	var def_j: Judoka = p1 if defender_id == 1 else p2
@@ -4548,6 +4610,8 @@ func _on_submission_completed(attacker_id: int, _defender_id: int, sub_id: Strin
 	var key: String = "p1_sub" if attacker_id == 1 else "p2_sub"
 	stats[key] = int(stats[key]) + 1
 	sound_fx.play_tap()
+	if not title_demo_active:
+		sound_fx.trigger_crowd_reaction("tap", 0.88)
 	_spawn_dust(Vector2(ground_judge.origin_x, -2.0), 10, 1.0, 1.1)
 	_spawn_ring(Vector2(ground_judge.origin_x, -14.0), 96.0, Color("f5b942"), 0.48)
 	_spawn_callout(Vector2(ground_judge.origin_x, -116.0), "TAP!", Color("f56c54"))
@@ -4566,7 +4630,11 @@ func _on_submission_completed(attacker_id: int, _defender_id: int, sub_id: Strin
 func _on_submission_escaped(_defender_id: int, _attacker_id: int, _sub_id: String) -> void:
 	if match_state != "playing":
 		return
+	var clutch: bool = _last_sub_prog_seen >= 0.65
+	_last_sub_prog_seen = 0.0
 	sound_fx.play_grip_break()
+	if clutch and not title_demo_active:
+		sound_fx.trigger_crowd_reaction("sub_escape_clutch", 0.78)
 	_shake_power = maxf(_shake_power, 6.0)
 	_spawn_ring(Vector2(ground_judge.origin_x, -24.0), 62.0, Color("72c79a"), 0.34)
 	_spawn_callout(Vector2(ground_judge.origin_x, -102.0), "ESCAPA!", Color("8cd6ad"))
@@ -4576,6 +4644,8 @@ func _on_pin_count_tick(count: int) -> void:
 	if match_state != "playing" or not round_active:
 		return
 	sound_fx.play_block()
+	if not title_demo_active:
+		sound_fx.trigger_crowd_reaction("pin_tick", 0.52 + float(count) * 0.16)
 	_shake_power = maxf(_shake_power, 6.0)
 	_spawn_callout(Vector2(ground_judge.origin_x, -112.0), "%d!" % count, Color("f56c54"))
 
@@ -4590,7 +4660,7 @@ func _on_pin_completed(top_id: int, _bottom_id: int) -> void:
 	var key: String = "p1_pin" if top_id == 1 else "p2_pin"
 	stats[key] = int(stats[key]) + 1
 	sound_fx.play_tap()
-	sound_fx.play_signal("ippon")
+	sound_fx.trigger_crowd_reaction("pin", 0.95)
 	_spawn_dust(Vector2(ground_judge.origin_x, -2.0), 12, 1.15, 1.15)
 	_spawn_ring(Vector2(ground_judge.origin_x, -14.0), 104.0, Color("f56c54"), 0.50)
 	_trigger_hitstop(false)
@@ -4622,6 +4692,8 @@ func _on_scissor_sweep_executed(sweeper_id: int) -> void:
 	if match_state != "playing" or not round_active:
 		return
 	sound_fx.play_guard_sweep()
+	if not title_demo_active:
+		sound_fx.trigger_crowd_reaction("sweep", 0.68)
 	_shake_power = maxf(_shake_power, 9.5)
 	_spawn_dust(Vector2(ground_judge.origin_x, -2.0), 10, 1.05, 1.05)
 	_spawn_ring(Vector2(ground_judge.origin_x, -18.0), 68.0, Color("5ad1eb", 0.85), 0.34)
@@ -4646,6 +4718,8 @@ func _on_submission_active_defense(defender_id: int, perfect_dir: bool) -> void:
 	if _can_record_match_stats() and defender_id in [1, 2]:
 		(_match_stats[defender_id] as Dictionary)["sub_active_defenses"] = int((_match_stats[defender_id] as Dictionary)["sub_active_defenses"]) + 1
 	sound_fx.play_sub_active_defense()
+	if not title_demo_active:
+		sound_fx.trigger_crowd_reaction("active_defense", 0.58 if perfect_dir else 0.42)
 	_shake_power = maxf(_shake_power, 5.2)
 	var def_j: Judoka = p1 if defender_id == 1 else p2
 	if def_j != null:
@@ -4662,6 +4736,8 @@ func award_grappling_points(winner_id: int, pts: int, reason: String, keep_groun
 	else:
 		p2_points += pts
 	sound_fx.play_signal("waza_ari")
+	if not title_demo_active and reason == "Near Fall":
+		sound_fx.trigger_crowd_reaction("near_fall", 0.70)
 	_shake_power = maxf(_shake_power, 11.0)
 	if not practice_free_active and not tutorial.active:
 		if golden_score:
@@ -4671,7 +4747,8 @@ func award_grappling_points(winner_id: int, pts: int, reason: String, keep_groun
 			return
 		var diff_pts: int = absi(p1_points - p2_points)
 		if ruleset_mode == "wrestling" and diff_pts >= WRESTLING_TECH_FALL_DIFF:
-			sound_fx.play_signal("ippon")
+			if not title_demo_active:
+				sound_fx.trigger_crowd_reaction("tech_fall", 0.98)
 			_trigger_hitstop(false)
 			_finish_match(1 if p1_points > p2_points else 2, "TECH FALL — +%d PTS" % diff_pts)
 			return
@@ -4763,6 +4840,8 @@ func _award_ippon(winner_id: int, title: String) -> void:
 		p2_points += 1
 
 	sound_fx.play_signal("ippon")
+	if not title_demo_active:
+		sound_fx.trigger_crowd_reaction("ippon", 0.90)
 	_shake_power = maxf(_shake_power, 20.0)
 	if not practice_free_active and not tutorial.active and ruleset_mode == "judo":
 		_finish_match(winner_id, "")
@@ -4786,6 +4865,8 @@ func _finish_draw() -> void:
 	draw_result = true
 	win_reason = "Sin sumisión"
 	match_state = "match_over"
+	if not title_demo_active and sound_fx != null:
+		sound_fx.play_referee_cue("finish", ruleset_mode)
 	Engine.time_scale = 1.0
 	_saved_time_scale = 1.0
 	_reset_focus_state()
@@ -4822,6 +4903,8 @@ func _finish_match(win_id: int, reason: String) -> void:
 	draw_result = false
 	win_reason = reason
 	match_state = "match_over"
+	if not title_demo_active and sound_fx != null:
+		sound_fx.play_referee_cue("finish", ruleset_mode)
 	_reset_focus_state()
 	_reset_remaining = 0.0
 	if p1 != null and p2 != null:
@@ -4908,7 +4991,8 @@ func trigger_mate() -> void:
 	p2.set_controls_enabled(false)
 	_clear_all_grips()
 	_reset_remaining = MATE_RESET_REAL_SEC
-	sound_fx.play_signal("mate")
+	if not title_demo_active:
+		sound_fx.play_referee_cue("mate", ruleset_mode)
 	_show_banner("MATE", "Fuera de tatami — regreso al centro", Color("ef8e63"), 1.15)
 
 
@@ -4949,11 +5033,13 @@ func reset_round() -> void:
 		if _practice_drill != "free":
 			_apply_practice_drill_setup()
 		else:
-			sound_fx.play_signal("start")
+			if not title_demo_active:
+				sound_fx.play_referee_cue("start", ruleset_mode)
 			_show_banner("HAJIME!", "Asalto %d" % round_number, Color("f4ead4"), 0.9)
 	else:
 		ai.practice_drill = ""
-		sound_fx.play_signal("start")
+		if not title_demo_active:
+			sound_fx.play_referee_cue("start", ruleset_mode)
 		_show_banner("HAJIME!", "Asalto %d" % round_number, Color("f4ead4"), 0.9)
 	_update_drill_pill()
 	_update_hud()
@@ -6792,6 +6878,59 @@ func _setup_pilar6_sub_case(phase: int) -> void:
 		p1.stamina = 100.0
 		p2.stamina = 100.0
 		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+
+
+func _step_capture_pilar6_6(_real_dt: float) -> void:
+	if _capture_saving:
+		return
+	var names: Array[String] = [
+		"01_options_audio_ambient.png",
+		"02_wrestling_stadium_pin_crowd.png",
+	]
+	if _capture_phase >= names.size():
+		_capture_pilar6_6 = false
+		request_quit()
+		return
+	if not _capture_placed_pin:
+		_capture_placed_pin = true
+		_capture_frame = 0
+		if _capture_phase == 0:
+			open_options_screen("title")
+			set_options_tab("audio")
+		elif _capture_phase == 1:
+			sound_fx.set_crowd_ambient_enabled(true)
+			start_match(false, 1, "wrestling", "nogi", false)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p1.place_in_pose(Vector2(0.0, -22.0), -PI * 0.5)
+			p2.place_in_pose(Vector2(-4.0, -52.0), -0.55)
+			p1.facing = 1
+			p2.facing = -1
+			ground_judge.active = true
+			ground_judge.current_pos = GroundJudge.POS_MOUNT
+			ground_judge.top_id = 2
+			ground_judge.bottom_id = 1
+			ground_judge.pin_active = true
+			ground_judge.pin_timer = 0.95
+			sound_fx.trigger_crowd_reaction("pin_tick", 0.78)
+	_capture_frame += 1
+	var wait_frames: int = 8 if _capture_phase == 0 else 20
+	if _capture_frame >= wait_frames:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, names[_capture_phase]])
+		var jerr_c: float = maxf(p1.get_max_joint_deviation(), p2.get_max_joint_deviation()) if (p1 != null and p2 != null) else 0.0
+		print("CAP_P66 %s atmos=%s energy=%.2f pin=%.2f jerr=%.3f" % [
+			names[_capture_phase], sound_fx.get_atmosphere_profile(),
+			sound_fx.get_crowd_energy(), ground_judge.pin_timer, jerr_c,
+		])
+		_capture_phase += 1
+		_capture_placed_pin = false
+		_capture_frame = 0
+		_capture_saving = false
 
 
 func _step_capture_pilar6_5(_real_dt: float) -> void:

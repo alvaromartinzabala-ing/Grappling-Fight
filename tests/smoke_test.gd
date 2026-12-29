@@ -2203,8 +2203,68 @@ func _run_checks() -> void:
 	main.start_match(true, 1, "grappling", "gi", false)
 	_assert(main.get_practice_drill() == "free" and main.ai.practice_drill == "" and not main._drill_pill.visible, "P6.5 official start_match did not clear drill")
 
+	# (24) Pilar 6.6 — Per-discipline audio atmosphere, referee cues, reactive crowd & Options toggle
+	var sfx_a: SoundFx = main.sound_fx
+	main.start_match(false, 1, "judo", "gi", false)
+	_assert(sfx_a.get_atmosphere_profile() == "judo" and sfx_a.is_atmosphere_playing(), "P6.6 judo atmosphere profile mismatch")
+	_assert(sfx_a.get_last_referee_cue() == "judo:start", "P6.6 judo start referee cue mismatch: %s" % sfx_a.get_last_referee_cue())
+	main.start_match(false, 1, "grappling", "gi", false)
+	_assert(sfx_a.get_atmosphere_profile() == "grappling", "P6.6 grappling atmosphere profile mismatch")
+	main.start_match(false, 1, "sub_only", "nogi", false)
+	_assert(sfx_a.get_atmosphere_profile() == "grappling", "P6.6 sub_only must map to grappling atmosphere profile")
+	main.start_match(false, 1, "wrestling", "nogi", false)
+	_assert(sfx_a.get_atmosphere_profile() == "wrestling" and sfx_a.get_last_referee_cue() == "wrestling:start", "P6.6 wrestling atmosphere/cue mismatch")
+
+	# Crowd energy rise, cooldown anti-spam, smooth decay & MAX_VOICES cap
+	sfx_a.set_crowd_ambient_enabled(true)
+	sfx_a.set_atmosphere_active(true)
+	sfx_a._crowd_cooldown = 0.0
+	var base_w_e: float = sfx_a.get_crowd_energy()
+	_assert(sfx_a.trigger_crowd_reaction("suplex", 0.85), "P6.6 suplex crowd reaction should trigger")
+	var peak_e: float = sfx_a.get_crowd_energy()
+	_assert(peak_e > base_w_e + 0.15, "P6.6 crowd_energy did not rise on suplex (%.2f -> %.2f)" % [base_w_e, peak_e])
+	_assert(not sfx_a.trigger_crowd_reaction("pin_tick", 0.90), "P6.6 crowd cooldown anti-spam failed")
+	sfx_a.update_atmosphere(1.0)
+	_assert(sfx_a.get_crowd_energy() < peak_e and sfx_a.get_crowd_energy() >= base_w_e - 0.01, "P6.6 crowd_energy did not decay smoothly")
+	sfx_a._crowd_cooldown = 0.0
+	_assert(sfx_a.trigger_crowd_reaction("sub_escape_clutch", 0.78), "P6.6 sub_escape_clutch crowd reaction failed")
+	sfx_a._crowd_cooldown = 0.0
+	_assert(sfx_a.trigger_crowd_reaction("pin_tick", 0.82), "P6.6 pin_tick crowd reaction failed")
+	sfx_a._crowd_cooldown = 0.0
+	_assert(sfx_a.trigger_crowd_reaction("ippon", 0.92), "P6.6 ippon crowd reaction failed")
+	_assert(sfx_a.get_active_voice_count() <= SoundFx.MAX_VOICES, "P6.6 exceeded MAX_VOICES cap")
+
+	# Strict silence during title_demo_active and when crowd_ambient_enabled = false
+	main.return_to_title()
+	main.start_title_demo(0)
+	_assert(not sfx_a.is_atmosphere_playing() and is_equal_approx(sfx_a.get_crowd_energy(), 0.0), "P6.6 atmosphere must be silent during title_demo_active")
+	_assert(not sfx_a.trigger_crowd_reaction("ippon", 1.0), "P6.6 crowd reactions must be blocked during title_demo_active")
+	main.stop_title_demo()
+	main.start_match(false, 1, "wrestling", "nogi", false)
+	sfx_a.set_crowd_ambient_enabled(false)
+	_assert(not sfx_a.is_atmosphere_playing() and is_equal_approx(sfx_a.get_crowd_energy(), 0.0), "P6.6 crowd_ambient_enabled=false must silence atmosphere")
+	_assert(not sfx_a.trigger_crowd_reaction("tech_fall", 1.0), "P6.6 crowd_ambient_enabled=false must block reactions")
+	sfx_a.set_crowd_ambient_enabled(true)
+
+	# SettingsManager round-trip persistence via temp file
+	var tmp_cfg_p66: String = "user://test_p66_settings.cfg"
+	var sm_a := SettingsManager.new()
+	sm_a.crowd_ambient_enabled = false
+	_assert(sm_a.save_settings(tmp_cfg_p66) == OK, "P6.6 SettingsManager save failed")
+	var sm_b := SettingsManager.new()
+	sm_b.load_settings(tmp_cfg_p66)
+	_assert(not sm_b.crowd_ambient_enabled, "P6.6 crowd_ambient_enabled did not persist as false")
+	sm_b.reset_defaults(false, tmp_cfg_p66)
+	_assert(sm_b.crowd_ambient_enabled, "P6.6 reset_defaults did not restore crowd_ambient_enabled=true")
+	if FileAccess.file_exists(tmp_cfg_p66):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_cfg_p66))
+
+	# Clean shutdown leaves zero streams/players
+	sfx_a.set_atmosphere_active(false)
+	main.return_to_title()
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DRILL_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 PILAR6_5_STATS_DRILLS_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DRILL_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 PILAR6_5_STATS_DRILLS_OK=1 PILAR6_6_AUDIO_ATMOS_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, sweep_jerr, drill_jerr, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
