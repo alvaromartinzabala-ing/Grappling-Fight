@@ -49,6 +49,7 @@ const JUDOKA_SCENE: PackedScene = preload("res://scenes/judoka.tscn")
 @onready var p1_score_label: Label = $HUD/TopBar/P1Card/P1Row/P1Panel/HBox/ScoreValue
 @onready var p2_name_label: Label = $HUD/TopBar/P2Card/P2Row/P2Panel/HBox/NameLabel
 @onready var p2_score_label: Label = $HUD/TopBar/P2Card/P2Row/P2Panel/HBox/ScoreValue
+@onready var p1_name_label: Label = $HUD/TopBar/P1Card/P1Row/P1Panel/HBox/NameLabel
 @onready var p1_waza_label: Label = $HUD/TopBar/P1Card/P1Row/P1Panel/HBox/WazaPips
 @onready var p2_waza_label: Label = $HUD/TopBar/P2Card/P2Row/P2Panel/HBox/WazaPips
 @onready var p1_kuzushi_track: Control = $HUD/TopBar/P1Card/P1Row/P1Panel/KuzushiTrack
@@ -89,6 +90,7 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var btn_update: Button = $HUD/TitleScreen/LeftRail/VBox/FooterRow/UpdateBtn
 @onready var btn_github: Button = $HUD/TitleScreen/LeftRail/VBox/FooterRow/GithubBtn
 @onready var btn_report_issue: Button = $HUD/TitleScreen/LeftRail/VBox/FooterRow/ReportIssueBtn
+@onready var btn_lang_pill: Button = $HUD/TitleScreen/LeftRail/VBox/FooterRow/LangPillBtn
 @onready var update_status_label: Label = $HUD/TitleScreen/LeftRail/VBox/UpdateStatusLabel
 @onready var records_belt_label: Label = $HUD/TitleScreen/RecordsCard/VBox/HeaderRow/RecordsBeltLabel
 @onready var records_stats_label: Label = $HUD/TitleScreen/RecordsCard/VBox/RecordsStatsLabel
@@ -123,6 +125,7 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 
 @onready var vs_screen: Control = $HUD/VsScreen
 @onready var vs_sash: ColorRect = $HUD/VsScreen/Sash
+@onready var vs_p1_name_label: Label = $HUD/VsScreen/Center/VBox/MatchRow/P1Name
 @onready var vs_p2_name_label: Label = $HUD/VsScreen/Center/VBox/MatchRow/P2Name
 @onready var vs_meta_label: Label = $HUD/VsScreen/Center/VBox/VsMetaLabel
 
@@ -131,6 +134,7 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var tab_audio_btn: Button = $HUD/OptionsScreen/Center/Card/VBox/TabRow/TabAudioBtn
 @onready var tab_controls_btn: Button = $HUD/OptionsScreen/Center/Card/VBox/TabRow/TabControlsBtn
 @onready var video_pane: Control = $HUD/OptionsScreen/Center/Card/VBox/VideoPane
+@onready var btn_opt_language: Button = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/LanguageBtn
 @onready var audio_pane: Control = $HUD/OptionsScreen/Center/Card/VBox/AudioPane
 @onready var controls_pane: Control = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane
 @onready var fullscreen_toggle: CheckButton = $HUD/OptionsScreen/Center/Card/VBox/VideoPane/FullscreenToggle
@@ -418,6 +422,17 @@ var _capture_pilar6_5: bool = false
 var _capture_pilar6_6: bool = false
 var _capture_pilar6_7: bool = false
 var _capture_pilar6_8: bool = false
+var _capture_pilar6_9: bool = false
+var _keybind_labels: Dictionary = {}
+var _stats_hdr_h1: Label
+var _stats_hdr_hm: Label
+var _stats_hdr_h2: Label
+var _free_drill_heading: Label
+var _pause_drill_heading: Label
+var _last_update_state: String = "idle"
+var _last_update_msg: String = ""
+var _last_update_prog: float = 0.0
+var _active_tour_round_idx: int = -1
 var _last_sub_prog_seen: float = 0.0
 const DRILL_ORDER: Array[String] = [
 	"free",
@@ -592,11 +607,22 @@ func _ready() -> void:
 	update_manager.name = "UpdateManager"
 	add_child(update_manager)
 	update_manager.state_changed.connect(_on_update_state_changed)
-	version_label.text = "%s · Desarrollo activo" % update_manager.get_effective_version_label()
+	version_label.text = I18n.t("title.version_suffix", [update_manager.get_effective_version_label()])
+	apply_localization()
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar6-8" in uargs:
+	if "--capture-pilar6-9" in uargs:
+		_capture_pilar6_9 = true
+		_capture_dir = "/tmp/gf_pilar6_9"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_frame = 0
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+		progression.persistence_enabled = false
+	elif "--capture-pilar6-8" in uargs:
 		_capture_pilar6_8 = true
 		_capture_dir = "/tmp/gf_pilar6_8"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -906,7 +932,7 @@ func _build_focus_hud() -> void:
 	_focus_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_focus_bar_wrap.add_child(_focus_bar_fill)
 	_focus_hint_label = Label.new()
-	_focus_hint_label.text = "[Shift / Q] Foco"
+	_focus_hint_label.text = I18n.t("hud.focus_hint")
 	_focus_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_focus_hint_label.position = Vector2(0.0, 7.0)
 	_focus_hint_label.size = Vector2(168.0, 18.0)
@@ -980,21 +1006,24 @@ func _build_match_stats_card() -> void:
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 8)
 	var h1 := Label.new()
-	h1.text = "BLANCO (P1)"
+	h1.text = I18n.t("fighter.white_p1")
+	_stats_hdr_h1 = h1
 	h1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h1.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	h1.add_theme_font_override("font", bold_font)
 	h1.add_theme_font_size_override("font_size", 14)
 	h1.add_theme_color_override("font_color", Color("F2E8D0"))
 	var hm := Label.new()
-	hm.text = "ESTADÍSTICA"
+	hm.text = I18n.t("stats.header")
+	_stats_hdr_hm = hm
 	hm.custom_minimum_size.x = 200.0
 	hm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hm.add_theme_font_override("font", bold_font)
 	hm.add_theme_font_size_override("font_size", 13)
 	hm.add_theme_color_override("font_color", UiThemeBuilder.GOLD)
 	var h2 := Label.new()
-	h2.text = "AZUL (P2)"
+	h2.text = I18n.t("fighter.blue_p2")
+	_stats_hdr_h2 = h2
 	h2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h2.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	h2.add_theme_font_override("font", bold_font)
@@ -1083,7 +1112,7 @@ func _refresh_match_stats_card() -> void:
 	var uk2: int = int(s2["ukemi_saved"])
 	var gb2: int = int(s2["grip_breaks"])
 	var use_subs: bool = ruleset_mode == "grappling" or ruleset_mode == "sub_only"
-	var m4_lbl: String = "Sumisiones · Cadera" if use_subs else "Cadenas · Fintas"
+	var m4_lbl: String = I18n.t("stats.subs_hip") if use_subs else I18n.t("stats.chains_feints")
 	var m4_1_a: int = int(s1["sub_attempts"]) if use_subs else int(s1["chains_landed"])
 	var m4_1_b: int = int(s1["sub_active_defenses"]) if use_subs else int(s1["feints"])
 	var m4_2_a: int = int(s2["sub_attempts"]) if use_subs else int(s2["chains_landed"])
@@ -1092,11 +1121,11 @@ func _refresh_match_stats_card() -> void:
 	var dmg2: int = int(round(float(s2["impact_damage"])))
 
 	var rows: Array[Dictionary] = [
-		{"lbl": "Derribos", "t1": "%d / %d" % [td1_l, td1_a], "t2": "%d / %d" % [td2_l, td2_a], "n1": float(td1_l) + float(td1_a) * 0.01, "n2": float(td2_l) + float(td2_a) * 0.01},
-		{"lbl": "Control superior", "t1": _format_mm_ss(c1), "t2": _format_mm_ss(c2), "n1": c1, "n2": c2},
-		{"lbl": "Ukemi · Romper", "t1": "%d · %d" % [uk1, gb1], "t2": "%d · %d" % [uk2, gb2], "n1": float(uk1 + gb1), "n2": float(uk2 + gb2)},
+		{"lbl": I18n.t("stats.takedowns"), "t1": "%d / %d" % [td1_l, td1_a], "t2": "%d / %d" % [td2_l, td2_a], "n1": float(td1_l) + float(td1_a) * 0.01, "n2": float(td2_l) + float(td2_a) * 0.01},
+		{"lbl": I18n.t("stats.top_control"), "t1": _format_mm_ss(c1), "t2": _format_mm_ss(c2), "n1": c1, "n2": c2},
+		{"lbl": I18n.t("stats.ukemi_breaks"), "t1": "%d · %d" % [uk1, gb1], "t2": "%d · %d" % [uk2, gb2], "n1": float(uk1 + gb1), "n2": float(uk2 + gb2)},
 		{"lbl": m4_lbl, "t1": "%d · %d" % [m4_1_a, m4_1_b], "t2": "%d · %d" % [m4_2_a, m4_2_b], "n1": float(m4_1_a + m4_1_b), "n2": float(m4_2_a + m4_2_b)},
-		{"lbl": "Daño por impacto", "t1": "%d" % dmg1, "t2": "%d" % dmg2, "n1": float(dmg1), "n2": float(dmg2)},
+		{"lbl": I18n.t("stats.impact_damage"), "t1": "%d" % dmg1, "t2": "%d" % dmg2, "n1": float(dmg1), "n2": float(dmg2)},
 	]
 	const BAR_HALF: float = 270.0
 	for idx in range(rows.size()):
@@ -1156,7 +1185,8 @@ func _build_drill_selectors() -> void:
 	var free_vbox: VBoxContainer = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox as VBoxContainer
 	if free_vbox != null:
 		var lbl := Label.new()
-		lbl.text = "DRILL SITUACIONAL"
+		lbl.text = I18n.t("practice.drill_heading")
+		_free_drill_heading = lbl
 		lbl.add_theme_font_override("font", bold_font)
 		lbl.add_theme_font_size_override("font_size", 14)
 		lbl.add_theme_color_override("font_color", UiThemeBuilder.GOLD)
@@ -1168,7 +1198,7 @@ func _build_drill_selectors() -> void:
 		_free_drill_buttons.clear()
 		for did: String in DRILL_ORDER:
 			var b := Button.new()
-			b.text = str(DRILL_LABELS[did])
+			b.text = I18n.t("drill." + did)
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b.custom_minimum_size.y = 34.0
 			b.add_theme_font_size_override("font_size", 12)
@@ -1183,7 +1213,8 @@ func _build_drill_selectors() -> void:
 
 	if practice_pause_section != null:
 		var plbl := Label.new()
-		plbl.text = "DRILL SITUACIONAL"
+		plbl.text = I18n.t("practice.drill_heading")
+		_pause_drill_heading = plbl
 		plbl.add_theme_font_override("font", bold_font)
 		plbl.add_theme_font_size_override("font_size", 14)
 		plbl.add_theme_color_override("font_color", UiThemeBuilder.GOLD)
@@ -1195,7 +1226,7 @@ func _build_drill_selectors() -> void:
 		_pause_drill_buttons.clear()
 		for did: String in DRILL_ORDER:
 			var pb := Button.new()
-			pb.text = str(DRILL_LABELS[did])
+			pb.text = I18n.t("drill." + did)
 			pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			pb.custom_minimum_size.y = 32.0
 			pb.add_theme_font_size_override("font_size", 12)
@@ -1242,7 +1273,7 @@ func _update_drill_pill() -> void:
 	var show_pill: bool = match_state == "playing" and practice_free_active and _practice_drill != "free"
 	_drill_pill.visible = show_pill
 	if show_pill:
-		_drill_pill_label.text = "DRILL · %s · [R] Repetir" % str(DRILL_SHORT_LABELS.get(_practice_drill, _practice_drill.to_upper()))
+		_drill_pill_label.text = I18n.t("practice.pill", [I18n.t("drill." + _practice_drill)])
 
 
 func _apply_practice_drill_setup() -> void:
@@ -1396,9 +1427,9 @@ func _update_ambient_motes(dt: float) -> void:
 
 func _build_mode_cards() -> void:
 	var cards: Array[Dictionary] = [
-		{"btn": btn_rule_judo, "id": "judo", "title": "JUDO", "desc": "Ippon / Waza-ari · 02:00"},
-		{"btn": btn_rule_grappling, "id": "grappling", "title": "FULL GRAPPLING", "desc": "Pie + Suelo + Sum. · 03:00"},
-		{"btn": btn_rule_wrestling, "id": "wrestling", "title": "WRESTLING", "desc": "Pin / Tech Fall · 02:00"},
+		{"btn": btn_rule_judo, "id": "judo", "title": I18n.t("mode.judo"), "desc": I18n.t("mode.judo_desc")},
+		{"btn": btn_rule_grappling, "id": "grappling", "title": I18n.t("mode.full_grappling"), "desc": I18n.t("mode.grappling_desc")},
+		{"btn": btn_rule_wrestling, "id": "wrestling", "title": I18n.t("mode.wrestling"), "desc": I18n.t("mode.wrestling_desc")},
 	]
 	for info: Dictionary in cards:
 		var btn: Button = info["btn"] as Button
@@ -1472,20 +1503,20 @@ func _build_visual_guide() -> void:
 	var ks: String = settings.get_key_label("leg_attack")
 	var kq: String = settings.get_key_label("slow_mo")
 
-	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(kl), UiGlyphs.make_keycap(kr)], "Avanzar / retroceder"))
-	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(kd, Color("72C79A"))], "Defender: Bogyo y Sprawl"))
-	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("left"), UiGlyphs.make_keycap(kg)], "Agarrar (atrás+%s rompe agarre)" % kg))
-	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("right"), UiGlyphs.make_keycap(kt)], "Proyectar (Seoi/Osoto) · Kaeshi"))
-	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Espacio"), UiGlyphs.make_keycap(ks)], "Derribo a pierna (no Judo)"))
-	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("L", UiThemeBuilder.MUTED)], "Atajo directo Osoto-gari"))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(kl), UiGlyphs.make_keycap(kr)], I18n.t("guide.s_move")))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(kd, Color("72C79A"))], I18n.t("guide.s_def")))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("left"), UiGlyphs.make_keycap(kg)], I18n.t("guide.s_grab", [kg])))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("right"), UiGlyphs.make_keycap(kt)], I18n.t("guide.s_throw")))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(I18n.t("prompt.space")), UiGlyphs.make_keycap(ks)], I18n.t("guide.s_leg")))
+	guide_stand_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("L", UiThemeBuilder.MUTED)], I18n.t("guide.s_osoto")))
 
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(kl), UiGlyphs.make_keycap(kr)], "Peso / palanca en sumisión"))
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(kd, Color("72C79A"))], "Framing y defensa de manos"))
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("left"), UiGlyphs.make_keycap(kg)], "Presión · apretar llave / Pin"))
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("right"), UiGlyphs.make_keycap(kt)], "Pasar / barrer / escapar"))
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Espacio"), UiGlyphs.make_keycap(ks)], "Sumisión (arriba) · Pararse (abajo)"))
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("L", UiThemeBuilder.MUTED)], "Sumisión (Tri. Brazo / Tobillo / Armbar)"))
-	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Shift"), UiGlyphs.make_keycap(kq)], "Foco: cámara lenta (Tab en Práctica)"))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(kl), UiGlyphs.make_keycap(kr)], I18n.t("guide.g_move")))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(kd, Color("72C79A"))], I18n.t("guide.g_def")))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("left"), UiGlyphs.make_keycap(kg)], I18n.t("guide.g_grab")))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.MouseGlyph.new("right"), UiGlyphs.make_keycap(kt)], I18n.t("guide.g_throw")))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap(I18n.t("prompt.space")), UiGlyphs.make_keycap(ks)], I18n.t("guide.g_spec")))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("L", UiThemeBuilder.MUTED)], I18n.t("guide.g_lsub")))
+	guide_ground_rows.add_child(_make_guide_row([UiGlyphs.make_keycap("Shift"), UiGlyphs.make_keycap(kq)], I18n.t("guide.g_focus")))
 
 
 func _rebuild_pause_tech_list() -> void:
@@ -1493,24 +1524,24 @@ func _rebuild_pause_tech_list() -> void:
 		c.queue_free()
 	var m_key: String = "%s / %s" % [settings.get_key_label("move_left"), settings.get_key_label("move_right")]
 	var d_key: String = settings.get_key_label("defend")
-	var g_key: String = ("Clic Izq / " + settings.get_key_label("grip")) if p1_mouse_enabled else settings.get_key_label("grip")
-	var t_key: String = ("Clic Der / " + settings.get_key_label("throw")) if p1_mouse_enabled else settings.get_key_label("throw")
-	var s_key: String = ("Espacio / " + settings.get_key_label("leg_attack")) if p1_mouse_enabled else settings.get_key_label("leg_attack")
+	var g_key: String = (I18n.t("prompt.lmb") + " / " + settings.get_key_label("grip")) if p1_mouse_enabled else settings.get_key_label("grip")
+	var t_key: String = (I18n.t("prompt.rmb") + " / " + settings.get_key_label("throw")) if p1_mouse_enabled else settings.get_key_label("throw")
+	var s_key: String = (I18n.t("prompt.space") + " / " + settings.get_key_label("leg_attack")) if p1_mouse_enabled else settings.get_key_label("leg_attack")
 	var sl_key: String = "Shift / " + settings.get_key_label("slow_mo")
 	var rows: Array[Array] = [
-		[m_key, "Mover · peso · palanca"],
-		[d_key, "Bogyo · Sprawl · Framing · Def."],
-		[g_key, "Agarrar · presión · apretar"],
-		[t_key, "Proyectar · Kaeshi · Pasar · Barrer"],
+		[m_key, I18n.t("pause.row_move")],
+		[d_key, I18n.t("pause.row_def")],
+		[g_key, I18n.t("pause.row_grip")],
+		[t_key, I18n.t("pause.row_throw")],
 	]
 	if ruleset_mode != "judo":
-		rows.append([s_key, "Derribo a pierna · pararse (abajo)"])
+		rows.append([s_key, I18n.t("pause.row_legs")])
 	if ruleset_mode == "wrestling":
-		rows.append([g_key + " / L", "Sostener Pin (2.2 s)"])
+		rows.append([g_key + " / L", I18n.t("pause.row_pin")])
 	elif ruleset_mode != "judo":
-		rows.append([s_key + " / L", "Atacar sumisión (tap-out)"])
-	rows.append(["L", "Atajo Osoto / sumisión"])
-	rows.append([sl_key, "Foco (cámara lenta · Tab en Práctica)"])
+		rows.append([s_key + " / L", I18n.t("pause.row_sub")])
+	rows.append(["L", I18n.t("guide.s_osoto")])
+	rows.append([sl_key, I18n.t("pause.row_focus")])
 	for item: Array in rows:
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 10)
@@ -1871,6 +1902,15 @@ func _wire_ui() -> void:
 	btn_quit.pressed.connect(_on_quit_pressed)
 	btn_update.pressed.connect(_on_update_btn_pressed)
 	btn_github.pressed.connect(func() -> void: OS.shell_open("https://github.com/" + AppVersion.REPO_SLUG))
+	btn_lang_pill.pressed.connect(_on_toggle_language)
+	btn_opt_language.pressed.connect(_on_toggle_language)
+	btn_lang_pill.add_theme_stylebox_override("normal", UiThemeBuilder.make_pill_button(false))
+	btn_lang_pill.add_theme_stylebox_override("hover", UiThemeBuilder.make_pill_button(true))
+	btn_lang_pill.add_theme_stylebox_override("focus", UiThemeBuilder.make_pill_button(true))
+	btn_lang_pill.add_theme_font_size_override("font_size", 11)
+	btn_opt_language.focus_neighbor_bottom = fullscreen_toggle.get_path()
+	fullscreen_toggle.focus_neighbor_top = btn_opt_language.get_path()
+	_wire_button_fx(btn_opt_language, "confirm")
 	btn_report_issue.pressed.connect(_on_report_issue_pressed)
 	btn_career.add_theme_stylebox_override("disabled", UiThemeBuilder.make_locked_button())
 	btn_career.add_theme_color_override("font_disabled_color", Color(0.604, 0.639, 0.71, 0.62))
@@ -1878,7 +1918,7 @@ func _wire_ui() -> void:
 	btn_title_guide.add_theme_stylebox_override("hover", UiThemeBuilder.make_pill_button(true))
 	btn_title_guide.add_theme_stylebox_override("focus", UiThemeBuilder.make_pill_button(true))
 	btn_title_guide.add_theme_font_size_override("font_size", 14)
-	for small_btn: Button in [btn_update, btn_github, btn_report_issue]:
+	for small_btn: Button in [btn_update, btn_github, btn_report_issue, btn_lang_pill]:
 		small_btn.add_theme_stylebox_override("normal", UiThemeBuilder.make_mini_normal())
 		small_btn.add_theme_stylebox_override("hover", UiThemeBuilder.make_mini_hover())
 		small_btn.add_theme_font_size_override("font_size", 11)
@@ -2196,14 +2236,14 @@ func _refresh_guide_tech_detail(tid: String) -> void:
 		guide_tech_badges_row.add_child(UiGlyphs.make_keycap(str(m), UiThemeBuilder.GOLD))
 	for a: Variant in info["attires"]:
 		guide_tech_badges_row.add_child(UiGlyphs.make_keycap(str(a), Color("6ea8ff") if str(a) == "NO-GI" else Color("72C79A")))
-	guide_tech_key_label.text = "Tecla actual: %s  ·  %s" % [_get_guide_key_text(str(info["key_slot"])), str(info["key_note"])]
-	guide_tech_exec_label.text = "Ejecutar: %s" % str(info["exec"])
-	guide_tech_defend_label.text = "Defender: %s" % str(info["defend"])
+	guide_tech_key_label.text = I18n.t("guide.key_fmt", [_get_guide_key_text(str(info["key_slot"])), str(info["key_note"])])
+	guide_tech_exec_label.text = I18n.t("guide.exec_fmt", [str(info["exec"])])
+	guide_tech_defend_label.text = I18n.t("guide.defend_fmt", [str(info["defend"])])
 
 
 func set_records_open(open: bool) -> void:
 	_reset_confirm_armed = false
-	btn_rec_reset.text = "Reiniciar récords"
+	btn_rec_reset.text = I18n.t("rec.reset")
 	if open:
 		if menu_fx_overlay != null:
 			menu_fx_overlay.clear_ribbon()
@@ -2221,10 +2261,10 @@ func set_records_open(open: bool) -> void:
 func _on_records_reset_pressed() -> void:
 	if not _reset_confirm_armed:
 		_reset_confirm_armed = true
-		btn_rec_reset.text = "¿Confirmar borrado?"
+		btn_rec_reset.text = I18n.t("rec.reset_confirm")
 		return
 	_reset_confirm_armed = false
-	btn_rec_reset.text = "Reiniciar récords"
+	btn_rec_reset.text = I18n.t("rec.reset")
 	progression.reset_records(true)
 	_refresh_records_card()
 	_rebuild_records_modal()
@@ -2236,18 +2276,17 @@ func _on_records_reset_pressed() -> void:
 
 
 func _rebuild_records_modal() -> void:
-	var belt_name: String = ProgressionManager.BELT_NAMES[progression.get_highest_unlocked_belt_idx()]
+	var belt_name: String = ProgressionManager.get_highest_belt_label(progression.get_highest_unlocked_belt_idx())
 	var avg_s: int = int(round(progression.get_avg_duration_sec()))
-	rec_summary_label.text = "Rango: %s   ·   Victorias: %d  |  Derrotas: %d  |  Racha máx.: %d   ·   Duración prom.: %s" % [
+	rec_summary_label.text = I18n.t("rec.summary", [
 		belt_name,
 		progression.total_wins,
 		progression.total_losses,
 		progression.best_streak,
-		_format_clock(float(avg_s)) if avg_s > 0 else "—",
-	]
-	for c: Node in disc_stats_list.get_children():
-		c.queue_free()
-	var mode_names: Dictionary = {"judo": "Judo", "grappling": "Full Grappling · Clásico", "sub_only": "Full Grappling · Sub Only", "wrestling": "Wrestling"}
+		_format_clock(float(avg_s)) if avg_s > 0 else I18n.t("common.none_dash"),
+	])
+	_clear_container_children(disc_stats_list)
+	var mode_names: Dictionary = {"judo": I18n.t("mode.judo"), "grappling": I18n.t("mode.grappling"), "sub_only": I18n.t("mode.sub_only"), "wrestling": I18n.t("mode.wrestling")}
 	for mid: String in ProgressionManager.MODE_IDS:
 		var played: int = int(progression.matches_by_mode.get(mid, 0))
 		var won_m: int = int(progression.wins_by_mode.get(mid, 0))
@@ -2265,7 +2304,7 @@ func _rebuild_records_modal() -> void:
 		row.add_child(vl)
 		disc_stats_list.add_child(row)
 
-	finish_stats_label.text = "Ippon: %d   ·   Sumisión: %d   ·   Pin: %d\nPuntos: %d   ·   Tech Fall: %d\nFavorita: %s   ·   Sum. top: %s" % [
+	finish_stats_label.text = I18n.t("rec.finish_stats", [
 		int(progression.finishes.get("ippon", 0)),
 		int(progression.finishes.get("submission", 0)),
 		int(progression.finishes.get("pin", 0)),
@@ -2273,31 +2312,33 @@ func _rebuild_records_modal() -> void:
 		int(progression.finishes.get("tech_fall", 0)),
 		progression.get_favorite_finish_label(),
 		progression.get_top_submission_label(),
-	]
+	])
 
-	for c: Node in recent_matches_list.get_children():
-		c.queue_free()
+	_clear_container_children(recent_matches_list)
 	if progression.recent_matches.is_empty():
 		var empty_l := Label.new()
-		empty_l.text = "Aún no hay combates oficiales registrados."
+		empty_l.text = I18n.t("rec.empty")
 		empty_l.add_theme_font_size_override("font_size", 14)
 		empty_l.add_theme_color_override("font_color", UiThemeBuilder.MUTED)
 		recent_matches_list.add_child(empty_l)
 		return
 	for entry: Dictionary in progression.recent_matches:
 		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", UiThemeBuilder.make_card_style(str(entry.get("result", "")) == "VICTORIA"))
+		var raw_res: String = str(entry.get("result", "—"))
+		var res_key: String = "rec.res_win" if raw_res == "VICTORIA" else ("rec.res_loss" if raw_res == "DERROTA" else "rec.res_draw")
+		var res_disp: String = I18n.t(res_key) if raw_res in ["VICTORIA", "DERROTA", "EMPATE"] else raw_res
+		card.add_theme_stylebox_override("panel", UiThemeBuilder.make_card_style(raw_res == "VICTORIA"))
 		var vb := VBoxContainer.new()
 		vb.add_theme_constant_override("separation", 2)
 		var l1 := Label.new()
-		var res_s: String = str(entry.get("result", "—"))
-		l1.text = "%s · %s (%s)" % [res_s, str(mode_names.get(str(entry.get("mode", "")), entry.get("mode", ""))), str(entry.get("attire", "gi")).to_upper()]
+		l1.text = "%s · %s (%s)" % [res_disp, str(mode_names.get(str(entry.get("mode", "")), entry.get("mode", ""))), str(entry.get("attire", "gi")).to_upper()]
 		l1.add_theme_font_size_override("font_size", 14)
-		l1.add_theme_color_override("font_color", Color("72C79A") if res_s == "VICTORIA" else (Color("E07B63") if res_s == "DERROTA" else UiThemeBuilder.GOLD_BRIGHT))
+		l1.add_theme_color_override("font_color", Color("72C79A") if raw_res == "VICTORIA" else (Color("E07B63") if raw_res == "DERROTA" else UiThemeBuilder.GOLD_BRIGHT))
 		vb.add_child(l1)
 		var l2 := Label.new()
 		var dur_i: int = int(entry.get("duration_sec", 0))
-		l2.text = "%s · %s · %s" % [str(entry.get("method", "—")), str(entry.get("opponent", "—")), _format_clock(float(dur_i)) if dur_i > 0 else "—"]
+		var m_disp: String = TournamentManager.get_method_label(str(entry.get("method", "—"))) if str(entry.get("method", "")) != "EMPATE" else I18n.t("rec.res_draw")
+		l2.text = "%s · %s · %s" % [m_disp, str(entry.get("opponent", "—")), _format_clock(float(dur_i)) if dur_i > 0 else I18n.t("common.none_dash")]
 		l2.add_theme_font_size_override("font_size", 13)
 		l2.add_theme_color_override("font_color", UiThemeBuilder.WASHI)
 		vb.add_child(l2)
@@ -2317,7 +2358,9 @@ func _sync_options_ui() -> void:
 	ui_val_label.text = "%d %%" % int(roundf(settings.ui_volume * 100.0))
 	mute_toggle.button_pressed = sound_fx.muted if sound_fx != null else false
 	crowd_ambient_toggle.button_pressed = settings.crowd_ambient_enabled
-	crowd_ambient_toggle.text = "Ambiente y público — %s" % ("ACTIVADO" if settings.crowd_ambient_enabled else "DESACTIVADO")
+	crowd_ambient_toggle.text = I18n.t("opt.crowd_fmt", [I18n.t("common.on") if settings.crowd_ambient_enabled else I18n.t("common.off")])
+	if btn_opt_language != null:
+		btn_opt_language.text = I18n.t("opt.lang_btn")
 	fullscreen_toggle.button_pressed = settings.fullscreen
 	show_fps_toggle.button_pressed = settings.show_fps
 	skip_intro_toggle.button_pressed = settings.skip_intro
@@ -2339,7 +2382,7 @@ func _sync_options_ui() -> void:
 	UiThemeBuilder.apply_toggle_button(btn_ctrl_mouse, settings.p1_mouse_enabled)
 	UiThemeBuilder.apply_toggle_button(btn_ctrl_kb, not settings.p1_mouse_enabled)
 	joy_status_label.text = settings.get_connected_joypads_status()
-	btn_glyph_mode.text = "Íconos de mando: %s" % settings.get_gamepad_glyph_mode_label()
+	btn_glyph_mode.text = I18n.t("opt.glyph_mode", [settings.get_gamepad_glyph_mode_label()])
 	_sync_rebind_buttons()
 	_syncing_options = false
 
@@ -2490,7 +2533,7 @@ func _on_select_p1_mouse(enabled: bool) -> void:
 func _on_reset_keybinds() -> void:
 	_rebinding_slot = ""
 	settings.reset_keybinds(true)
-	bind_status_label.text = "Controles P1 restablecidos."
+	bind_status_label.text = I18n.t("opt.bind_reset_done")
 	_refresh_controls_guide_label()
 	_sync_rebind_buttons()
 	_update_action_dock()
@@ -2507,7 +2550,7 @@ func _on_options_reset() -> void:
 	_apply_brightness()
 	_apply_fps_overlay()
 	_refresh_controls_guide_label()
-	bind_status_label.text = "Opciones restablecidas a valores por defecto."
+	bind_status_label.text = I18n.t("opt.all_reset_done")
 	_sync_options_ui()
 	_update_action_dock()
 
@@ -2529,17 +2572,19 @@ func _build_keybind_rows() -> void:
 	for c: Node in bind_grid.get_children():
 		c.queue_free()
 	_rebind_buttons.clear()
+	_keybind_labels.clear()
 	for slot: String in SettingsManager.KEYBIND_SLOTS:
 		var row := HBoxContainer.new()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_theme_constant_override("separation", 8)
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.text = str(SettingsManager.KEYBIND_LABELS[slot])
+		lbl.text = I18n.t("key." + slot)
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.add_theme_font_size_override("font_size", 15)
 		lbl.add_theme_color_override("font_color", UiThemeBuilder.WASHI)
 		row.add_child(lbl)
+		_keybind_labels[slot] = lbl
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(120, 34)
 		btn.text = settings.get_key_label(slot)
@@ -2553,7 +2598,7 @@ func _build_keybind_rows() -> void:
 
 func _start_rebind(slot: String) -> void:
 	_rebinding_slot = slot
-	bind_status_label.text = "Presiona una nueva tecla para '%s' (Esc cancela)." % str(SettingsManager.KEYBIND_LABELS.get(slot, slot))
+	bind_status_label.text = I18n.t("opt.bind_press", [I18n.t("key." + slot)])
 	_sync_rebind_buttons()
 
 
@@ -2563,7 +2608,7 @@ func _sync_rebind_buttons() -> void:
 		if btn == null or not is_instance_valid(btn):
 			continue
 		if _rebinding_slot == slot:
-			btn.text = "[ Tecla... ]"
+			btn.text = I18n.t("opt.bind_waiting")
 			UiThemeBuilder.apply_toggle_button(btn, true)
 		else:
 			btn.text = settings.get_key_label(slot)
@@ -2576,17 +2621,17 @@ func _refresh_controls_guide_label() -> void:
 	var k_l: String = settings.get_key_label("move_left")
 	var k_r: String = settings.get_key_label("move_right")
 	var k_d: String = settings.get_key_label("defend")
-	var k_g: String = ("Clic Izq/" + settings.get_key_label("grip")) if p1_mouse_enabled else settings.get_key_label("grip")
-	var k_t: String = ("Clic Der/" + settings.get_key_label("throw")) if p1_mouse_enabled else settings.get_key_label("throw")
-	var k_s: String = ("Espacio/" + settings.get_key_label("leg_attack")) if p1_mouse_enabled else settings.get_key_label("leg_attack")
-	controls_guide_label.text = "P1: %s/%s · %s Def · %s Agarrar · %s Proy. · %s Esp.  |  P2: ←/→ ↓ U/I/O P  |  F1 · F3 · F11 · Esc" % [k_l, k_r, k_d, k_g, k_t, k_s]
+	var k_g: String = (I18n.t("prompt.lmb") + "/" + settings.get_key_label("grip")) if p1_mouse_enabled else settings.get_key_label("grip")
+	var k_t: String = (I18n.t("prompt.rmb") + "/" + settings.get_key_label("throw")) if p1_mouse_enabled else settings.get_key_label("throw")
+	var k_s: String = (I18n.t("prompt.space") + "/" + settings.get_key_label("leg_attack")) if p1_mouse_enabled else settings.get_key_label("leg_attack")
+	controls_guide_label.text = I18n.t("hud.controls_bar", [k_l, k_r, k_d, k_g, k_t, k_s])
 
 
 func _refresh_records_card() -> void:
 	if records_stats_label == null:
 		return
 	var belt_idx: int = progression.get_effective_p1_belt_idx()
-	var belt_name: String = ProgressionManager.BELT_NAMES[belt_idx]
+	var belt_name: String = ProgressionManager.get_highest_belt_label(belt_idx)
 	var belt_col: Color = progression.get_effective_p1_belt_color()
 	if records_card != null:
 		var accent_b: Color = UiThemeBuilder.GOLD if belt_idx == 3 else belt_col
@@ -2595,7 +2640,7 @@ func _refresh_records_card() -> void:
 		records_belt_label.text = "● " + belt_name
 		records_belt_label.add_theme_color_override("font_color", belt_col.lightened(0.28) if belt_idx == 3 else belt_col)
 	var highest_ai_str: String = ProgressionManager.get_highest_belt_label(progression.highest_ai_belt_beaten)
-	records_stats_label.text = "Victorias: %d  ·  Racha máx.: %d\nIppon: %d  ·  Sum.: %d  ·  Pin: %d\nIA máx.: %s  ·  Logros: %d/%d" % [
+	records_stats_label.text = I18n.t("title.records_stats", [
 		progression.total_wins,
 		progression.best_streak,
 		progression.ippons,
@@ -2604,15 +2649,14 @@ func _refresh_records_card() -> void:
 		highest_ai_str,
 		progression.unlocked_achievements.size(),
 		ProgressionManager.ACHIEVEMENTS.size(),
-	]
+	])
 
 
 func _rebuild_achievements_grid() -> void:
 	if ach_grid == null:
 		return
-	for c: Node in ach_grid.get_children():
-		c.queue_free()
-	ach_summary_label.text = "%d / %d desbloqueados" % [progression.unlocked_achievements.size(), ProgressionManager.ACHIEVEMENTS.size()]
+	_clear_container_children(ach_grid)
+	ach_summary_label.text = I18n.t("ach.summary", [progression.unlocked_achievements.size(), ProgressionManager.ACHIEVEMENTS.size()])
 	for info: Dictionary in ProgressionManager.ACHIEVEMENTS:
 		var aid: String = str(info["id"])
 		var unlocked: bool = progression.is_achievement_unlocked(aid)
@@ -2622,12 +2666,12 @@ func _rebuild_achievements_grid() -> void:
 		var vb := VBoxContainer.new()
 		vb.add_theme_constant_override("separation", 3)
 		var title_lbl := Label.new()
-		title_lbl.text = ("%s %s" % ["★" if unlocked else "○", str(info["title"])])
+		title_lbl.text = ("%s %s" % ["★" if unlocked else "○", ProgressionManager.get_achievement_title(aid)])
 		title_lbl.add_theme_font_size_override("font_size", 16)
 		title_lbl.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT if unlocked else UiThemeBuilder.MUTED)
 		vb.add_child(title_lbl)
 		var desc_lbl := Label.new()
-		desc_lbl.text = str(info["desc"])
+		desc_lbl.text = ProgressionManager.get_achievement_desc(aid)
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_lbl.add_theme_font_size_override("font_size", 13)
 		desc_lbl.add_theme_color_override("font_color", UiThemeBuilder.WASHI if unlocked else UiThemeBuilder.MUTED.darkened(0.2))
@@ -2711,16 +2755,16 @@ func _refresh_wardrobe_ui() -> void:
 	var cur_i: int = int(prog["current_idx"])
 	var nxt_i: int = int(prog["next_idx"])
 	if cur_i >= 3:
-		ward_belt_summary.text = "Rango máximo alcanzado: Cinturón Negro (%d victorias)" % progression.total_wins
+		ward_belt_summary.text = I18n.t("ward.belt_max", [progression.total_wins])
 	else:
-		ward_belt_summary.text = "Rango actual: %s · Próximo: %s (%d/%d victorias)" % [
-			ProgressionManager.BELT_NAMES[cur_i],
-			ProgressionManager.BELT_NAMES[nxt_i],
+		ward_belt_summary.text = I18n.t("ward.belt_prog", [
+			I18n.t("belt.%d" % cur_i),
+			I18n.t("belt.%d" % nxt_i),
 			int(prog["current_wins"]),
 			int(prog["target_wins"]),
-		]
+		])
 	var track_w: float = maxf(240.0, ward_belt_fill.get_parent_control().size.x if ward_belt_fill.get_parent_control() != null else 480.0)
-	ward_belt_fill.size.x = track_w * float(prog["ratio"])
+	ward_belt_fill.offset_right = track_w * float(prog["ratio"])
 
 	var belt_map: Dictionary = {
 		"auto": btn_belt_auto,
@@ -2733,7 +2777,7 @@ func _refresh_wardrobe_ui() -> void:
 		var bb: Button = belt_map[bid] as Button
 		var unlocked_b: bool = progression.is_belt_unlocked(bid)
 		bb.disabled = not unlocked_b
-		var base_lbl: String = "AUTO" if bid == "auto" else ProgressionManager.BELT_NAMES[ProgressionManager.BELT_IDS.find(bid)].to_upper()
+		var base_lbl: String = I18n.t("common.auto") if bid == "auto" else I18n.t("belt.%d" % ProgressionManager.BELT_IDS.find(bid)).to_upper()
 		bb.text = base_lbl if unlocked_b else ("🔒 " + base_lbl)
 		UiThemeBuilder.apply_toggle_button(bb, progression.equipped_p1_belt == bid and unlocked_b)
 
@@ -2748,12 +2792,13 @@ func _refresh_wardrobe_ui() -> void:
 		var cid: String = str(info["id"])
 		var cb: Button = cos_map[cid] as Button
 		var unlocked_c: bool = progression.is_cosmetic_unlocked(cid)
+		var c_lbl: String = ProgressionManager.get_cosmetic_label(cid)
 		cb.disabled = not unlocked_c
-		cb.text = str(info["label"]).to_upper() if unlocked_c else ("🔒 " + str(info["label"]).to_upper())
+		cb.text = c_lbl.to_upper() if unlocked_c else ("🔒 " + c_lbl.to_upper())
 		UiThemeBuilder.apply_toggle_button(cb, progression.selected_p1_cosmetic == cid and unlocked_c)
 		if not unlocked_c:
-			locked_notes.append("%s: %s" % [str(info["label"]), str(info["req_text"])])
-	ward_cos_req_label.text = ("Bloqueados → " + " · ".join(locked_notes)) if not locked_notes.is_empty() else "Todos los estilos desbloqueados."
+			locked_notes.append("%s: %s" % [c_lbl, ProgressionManager.get_cosmetic_req_label(cid)])
+	ward_cos_req_label.text = (" → ".join(["🔒", " · ".join(locked_notes)])) if not locked_notes.is_empty() else ""
 
 	var th_map: Dictionary = {
 		"traditional": btn_ward_theme_trad,
@@ -2765,12 +2810,13 @@ func _refresh_wardrobe_ui() -> void:
 		var tid: String = str(tinfo["id"])
 		var tb: Button = th_map[tid] as Button
 		var unlocked_t: bool = progression.is_dojo_theme_unlocked(tid)
+		var t_lbl: String = ProgressionManager.get_theme_label(tid)
 		tb.disabled = not unlocked_t
-		tb.text = str(tinfo["label"]).to_upper() if unlocked_t else ("🔒 " + str(tinfo["label"]).to_upper())
+		tb.text = t_lbl.to_upper() if unlocked_t else ("🔒 " + t_lbl.to_upper())
 		UiThemeBuilder.apply_toggle_button(tb, progression.selected_dojo_theme == tid and unlocked_t)
 		if not unlocked_t:
-			th_notes.append("%s: %s" % [str(tinfo["label"]), str(tinfo["req_text"])])
-	ward_theme_req_label.text = ("Bloqueados → " + " · ".join(th_notes)) if not th_notes.is_empty() else "Todos los temas de dojo desbloqueados."
+			th_notes.append("%s: %s" % [t_lbl, ProgressionManager.get_theme_req_label(tid)])
+	ward_theme_req_label.text = (" → ".join(["🔒", " · ".join(th_notes)])) if not th_notes.is_empty() else ""
 
 
 func _apply_p1_cosmetic() -> void:
@@ -2814,11 +2860,11 @@ func _refresh_preview_fighters() -> void:
 
 static func get_mode_display_label(mode: String) -> String:
 	match mode:
-		"judo": return "JUDO"
-		"grappling": return "FULL GRAPPLING · CLÁSICO"
-		"sub_only": return "FULL GRAPPLING · SUB ONLY"
-		"wrestling": return "WRESTLING"
-		_: return "JUDO"
+		"judo": return I18n.t("mode.judo")
+		"grappling": return I18n.t("mode.grappling")
+		"sub_only": return I18n.t("mode.sub_only")
+		"wrestling": return I18n.t("mode.wrestling")
+		_: return I18n.t("mode.judo")
 
 
 func _on_select_full_grappling() -> void:
@@ -2931,7 +2977,7 @@ func _refresh_practice_buttons() -> void:
 	UiThemeBuilder.apply_toggle_button(btn_fmode_sub, _free_ruleset == "sub_only")
 	btn_fatt_gi.visible = not free_wrest
 	btn_fatt_gi.disabled = free_wrest
-	btn_fatt_nogi.text = "NO-GI (SINGLET)" if free_wrest else "NO-GI"
+	btn_fatt_nogi.text = I18n.t("common.nogi_singlet") if free_wrest else I18n.t("common.nogi")
 	UiThemeBuilder.apply_toggle_button(btn_fatt_gi, _free_attire == "gi" and not free_wrest)
 	UiThemeBuilder.apply_toggle_button(btn_fatt_nogi, _free_attire == "nogi" or free_wrest)
 	UiThemeBuilder.apply_toggle_button(btn_fdummy_idle, _free_dummy_mode == "idle")
@@ -2943,7 +2989,7 @@ func _refresh_practice_buttons() -> void:
 	var live_wrest: bool = ruleset_mode == "wrestling"
 	btn_live_gi.visible = not live_wrest
 	btn_live_gi.disabled = live_wrest
-	btn_live_nogi.text = "NO-GI (SINGLET)" if live_wrest else "NO-GI"
+	btn_live_nogi.text = I18n.t("common.nogi_singlet") if live_wrest else I18n.t("common.nogi")
 	UiThemeBuilder.apply_toggle_button(btn_live_gi, attire_mode == "gi" and not live_wrest)
 	UiThemeBuilder.apply_toggle_button(btn_live_nogi, attire_mode == "nogi" or live_wrest)
 	for did: String in DRILL_ORDER:
@@ -3062,10 +3108,10 @@ func _apply_tutorial_lesson_scene(idx: int) -> void:
 
 
 func _refresh_tutorial_banner() -> void:
-	tut_step_label.text = "LECCIÓN %d/%d" % [tutorial.lesson_index + 1, TutorialController.TOTAL_LESSONS]
+	tut_step_label.text = I18n.t("practice.step_fmt", [tutorial.lesson_index + 1, TutorialController.TOTAL_LESSONS])
 	tut_title_label.text = tutorial.get_current_title()
 	if tutorial.lesson_flash > 0.0:
-		tut_instr_label.text = "¡LOGRADO!"
+		tut_instr_label.text = I18n.t("practice.achieved")
 		tut_prog_fill.color = Color("72C79A")
 		tut_prog_fill.size.x = 580.0
 	else:
@@ -3157,7 +3203,7 @@ func _refresh_setup_buttons() -> void:
 
 	btn_attire_gi.visible = not is_wrest
 	btn_attire_gi.disabled = is_wrest
-	btn_attire_nogi.text = "NO-GI (SINGLET)" if is_wrest else "NO-GI"
+	btn_attire_nogi.text = I18n.t("common.nogi_singlet") if is_wrest else I18n.t("common.nogi")
 	UiThemeBuilder.apply_toggle_button(btn_attire_gi, attire_mode == "gi" and not is_wrest)
 	UiThemeBuilder.apply_toggle_button(btn_attire_nogi, attire_mode == "nogi" or is_wrest)
 	var cos_map: Dictionary = {
@@ -3170,8 +3216,9 @@ func _refresh_setup_buttons() -> void:
 		var cid: String = str(info["id"])
 		var cb: Button = cos_map[cid] as Button
 		var unlocked: bool = progression.is_cosmetic_unlocked(cid)
+		var c_lbl: String = ProgressionManager.get_cosmetic_label(cid)
 		cb.disabled = not unlocked
-		cb.text = str(info["label"]).to_upper() if unlocked else ("🔒 " + str(info["label"]).to_upper())
+		cb.text = c_lbl.to_upper() if unlocked else ("🔒 " + c_lbl.to_upper())
 		UiThemeBuilder.apply_toggle_button(cb, progression.selected_p1_cosmetic == cid and unlocked)
 	UiThemeBuilder.apply_toggle_button(btn_mode_ai, vs_ai and not _setup_tournament_mode)
 	UiThemeBuilder.apply_toggle_button(btn_mode_2p, not vs_ai and not _setup_tournament_mode)
@@ -3180,10 +3227,11 @@ func _refresh_setup_buttons() -> void:
 	UiThemeBuilder.apply_toggle_button(btn_tour_4, _setup_tournament_size == 4)
 	UiThemeBuilder.apply_toggle_button(btn_tour_8, _setup_tournament_size == 8)
 	diff_section.visible = vs_ai or _setup_tournament_mode
-	btn_start.text = "INICIAR TORNEO" if _setup_tournament_mode else "COMENZAR COMBATE"
+	btn_start.text = I18n.t("setup.start_tournament") if _setup_tournament_mode else I18n.t("setup.start_match")
 	var belt_btns: Array[Button] = [btn_diff_0, btn_diff_1, btn_diff_2, btn_diff_3]
 	for i in range(4):
 		var sel_b: bool = ai_difficulty == i
+		belt_btns[i].text = I18n.t("belt.%d" % i).to_upper()
 		belt_btns[i].add_theme_stylebox_override("normal", UiThemeBuilder.make_belt_style(BELT_COLORS[i], sel_b))
 		belt_btns[i].add_theme_stylebox_override("hover", UiThemeBuilder.make_belt_style(BELT_COLORS[i], true))
 		belt_btns[i].add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT if sel_b else UiThemeBuilder.WASHI)
@@ -3461,7 +3509,7 @@ func return_to_title() -> void:
 	if not _boot_pending_cleared and DisplayServer.get_name() != "headless":
 		_boot_pending_cleared = true
 		BootLoader.clear_boot_pending()
-	if update_manager != null and not _capture_pilar6_8 and not _capture_pilar6_7 and not _capture_pilar6_6 and not _capture_pilar6_5 and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar6_9 and not _capture_pilar6_8 and not _capture_pilar6_7 and not _capture_pilar6_6 and not _capture_pilar6_5 and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -3668,7 +3716,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if rk.physical_keycode == KEY_ESCAPE:
 				_rebinding_slot = ""
-				bind_status_label.text = "Reasignación cancelada."
+				bind_status_label.text = I18n.t("opt.bind_cancelled")
 				_sync_rebind_buttons()
 				sound_fx.play_ui_back()
 				return
@@ -3676,9 +3724,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			if bool(res.get("ok", false)):
 				var swapped: String = str(res.get("swapped_with", ""))
 				if swapped != "":
-					bind_status_label.text = "Asignado '%s' (intercambiado con %s)." % [SettingsManager.format_key_label(rk.physical_keycode), str(SettingsManager.KEYBIND_LABELS.get(swapped, swapped))]
+					bind_status_label.text = I18n.t("opt.bind_swapped", [SettingsManager.format_key_label(rk.physical_keycode), I18n.t("key." + swapped)])
 				else:
-					bind_status_label.text = "Asignado '%s'." % SettingsManager.format_key_label(rk.physical_keycode)
+					bind_status_label.text = I18n.t("opt.bind_assigned", [SettingsManager.format_key_label(rk.physical_keycode)])
 				_rebinding_slot = ""
 				settings.save_settings()
 				_refresh_controls_guide_label()
@@ -3688,9 +3736,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				var bad_reason: String = str(res.get("reason", ""))
 				if bad_reason == "conflict_p2":
-					bind_status_label.text = "Tecla usada por J2 (%s). Elige otra." % str(res.get("key_label", ""))
+					bind_status_label.text = I18n.t("opt.bind_conflict_p2", [str(res.get("key_label", ""))])
 				else:
-					bind_status_label.text = "Tecla reservada (%s). Elige otra." % str(res.get("key_label", ""))
+					bind_status_label.text = I18n.t("opt.bind_reserved", [str(res.get("key_label", ""))])
 				sound_fx.play_ui_back()
 			return
 	if event is InputEventKey:
@@ -3785,7 +3833,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_ai"):
 		if practice_free_active:
 			slow_mo_toggle_practice = not slow_mo_toggle_practice
-			_spawn_callout(Vector2(0.0, -180.0), "FOCO ON" if slow_mo_toggle_practice else "FOCO OFF", Color("7CC8E8"))
+			_spawn_callout(Vector2(0.0, -180.0), I18n.t("hud.focus_on") if slow_mo_toggle_practice else I18n.t("hud.focus_off"), Color("7CC8E8"))
 			return
 		if tutorial.active:
 			vs_ai = not vs_ai
@@ -3910,7 +3958,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar6_8:
+	if _capture_pilar6_9:
+		_step_capture_pilar6_9(real_dt)
+	elif _capture_pilar6_8:
 		_step_capture_pilar6_8(real_dt)
 	elif _capture_pilar6_7:
 		_step_capture_pilar6_7(real_dt)
@@ -5045,7 +5095,7 @@ func _finish_draw() -> void:
 	_vfx_callouts.clear()
 	banner_label.visible = false
 	sub_banner_label.visible = false
-	winner_label.text = "EMPATE — SIN SUMISIÓN"
+	winner_label.text = I18n.t("hud.draw_title")
 	final_score_label.text = "SUBMISSION ONLY"
 	_write_stats_text()
 	over_overlay.visible = true
@@ -5077,18 +5127,18 @@ func _finish_match(win_id: int, reason: String) -> void:
 	_clear_all_grips()
 	_vfx_callouts.clear()
 
-	var win_name: String = "BLANCO" if win_id == 1 else (_active_tour_opp_name if _active_tour_opp_name != "" else "AZUL")
+	var win_name: String = I18n.t("fighter.white") if win_id == 1 else (_active_tour_opp_name if _active_tour_opp_name != "" else I18n.t("fighter.blue"))
 	if reason.begins_with("SUMISIÓN"):
-		winner_label.text = "VICTORIA POR SUMISIÓN — %s" % win_name
+		winner_label.text = I18n.t("hud.win_sub", [win_name])
 		final_score_label.text = reason
 	elif reason.begins_with("PIN"):
-		winner_label.text = "VICTORIA POR PIN — %s" % win_name
+		winner_label.text = I18n.t("hud.win_pin", [win_name])
 		final_score_label.text = reason
 	elif reason.begins_with("TECH FALL"):
-		winner_label.text = "VICTORIA POR TECH FALL — %s" % win_name
+		winner_label.text = I18n.t("hud.win_tech", [win_name])
 		final_score_label.text = "%d — %d  ·  %s" % [p1_points, p2_points, reason]
 	else:
-		winner_label.text = "VICTORIA — %s" % win_name
+		winner_label.text = I18n.t("hud.win_default", [win_name])
 		var score_line: String = "%d — %d" % [p1_points, p2_points]
 		if reason.begins_with("WAZA-ARI"):
 			score_line += "  ·  %s" % reason
@@ -5099,29 +5149,30 @@ func _finish_match(win_id: int, reason: String) -> void:
 		var rem_stam_ratio: float = clampf(p1.stamina / Judoka.MAX_STAMINA, 0.0, 1.0) if p1 != null else 0.5
 		var dmg_taken: float = float((_match_stats.get(2, {}) as Dictionary).get("impact_damage", 0.0))
 		var method_str: String = _map_reason_to_method(reason)
+		var method_disp: String = TournamentManager.get_method_label(method_str)
 		tournament.report_p1_result(win_id == 1, method_str, rem_stam_ratio, dmg_taken)
 		if tournament.state == "champion":
 			if not practice_free_active and not tutorial.active:
 				progression.record_tournament_win(true, ProgressionManager.DEFAULT_PATH)
-			winner_label.text = "CAMPEÓN DEL TORNEO"
-			final_score_label.text = "%s · %s" % [get_mode_display_label(ruleset_mode), method_str]
-			btn_rematch.text = "VER TROFEO / LLAVE"
-			btn_over_menu.text = "MENÚ PRINCIPAL"
+			winner_label.text = I18n.t("tour.over_champion")
+			final_score_label.text = "%s · %s" % [get_mode_display_label(ruleset_mode), method_disp]
+			btn_rematch.text = I18n.t("tour.btn_view_trophy")
+			btn_over_menu.text = I18n.t("tour.btn_menu")
 		elif tournament.state == "bracket":
-			winner_label.text = "SIGUIENTE RONDA · %s" % tournament.get_round_title()
-			final_score_label.text = "%s · Energía: %d%%" % [method_str, int(round(tournament.p1_stamina_carry * 100.0))]
-			btn_rematch.text = "VER LLAVE"
-			btn_over_menu.text = "ABANDONAR TORNEO"
+			winner_label.text = I18n.t("tour.over_next", [tournament.get_round_title()])
+			final_score_label.text = I18n.t("tour.over_next_sub", [method_disp, int(round(tournament.p1_stamina_carry * 100.0))])
+			btn_rematch.text = I18n.t("tour.btn_view_bracket")
+			btn_over_menu.text = I18n.t("tour.btn_leave")
 		elif tournament.state == "eliminated":
 			var hist: Array[Dictionary] = tournament.get_p1_history()
-			var elim_round: String = str(hist.back().get("round", "TORNEO")) if not hist.is_empty() else "TORNEO"
-			winner_label.text = "ELIMINADO EN %s" % elim_round
-			final_score_label.text = "Derrota por %s" % method_str
-			btn_rematch.text = "VER LLAVE"
-			btn_over_menu.text = "MENÚ PRINCIPAL"
+			var elim_round: String = _loc_tour_round_label(str(hist.back().get("round", "")), false) if not hist.is_empty() else I18n.t("tour.elim_fallback")
+			winner_label.text = I18n.t("tour.over_elim", [elim_round])
+			final_score_label.text = I18n.t("tour.over_elim_sub", [method_disp])
+			btn_rematch.text = I18n.t("tour.btn_view_bracket")
+			btn_over_menu.text = I18n.t("tour.btn_menu")
 	else:
-		btn_rematch.text = "REVANCHA"
-		btn_over_menu.text = "MENÚ PRINCIPAL"
+		btn_rematch.text = I18n.t("over.rematch")
+		btn_over_menu.text = I18n.t("over.menu")
 	_write_stats_text()
 	if not practice_free_active and not tutorial.active:
 		var unlocked_ids: Array[String] = progression.record_match(win_id == 1, false, ruleset_mode, reason, vs_ai, ai_difficulty, true, ProgressionManager.DEFAULT_PATH, attire_mode, _match_elapsed_sec, _last_sub_id_completed)
@@ -5160,7 +5211,8 @@ func flush_match_over_overlay() -> void:
 
 
 func _write_stats_text() -> void:
-	stats_label.text = "BLANCO  vs  AZUL\nSumisiones: %d — %d   ·   Pin: %d — %d\nIppon: %d — %d   ·   Waza-ari: %d — %d\nSprawl: %d — %d   ·   Bogyo: %d — %d\nKaeshi: %d — %d   ·   Pasajes: %d — %d   ·   Barridos: %d — %d" % [
+	stats_label.text = I18n.t("stats.legacy_summary", [
+		I18n.t("fighter.white"), I18n.t("fighter.blue"),
 		int(stats["p1_sub"]), int(stats["p2_sub"]),
 		int(stats["p1_pin"]), int(stats["p2_pin"]),
 		int(stats["p1_ippon"]), int(stats["p2_ippon"]),
@@ -5170,7 +5222,7 @@ func _write_stats_text() -> void:
 		int(stats["p1_kaeshi"]), int(stats["p2_kaeshi"]),
 		int(stats["p1_pass"]), int(stats["p2_pass"]),
 		int(stats["p1_sweep"]), int(stats["p2_sweep"]),
-	]
+	])
 	_refresh_match_stats_card()
 
 
@@ -5184,7 +5236,7 @@ func trigger_mate() -> void:
 	_reset_remaining = MATE_RESET_REAL_SEC
 	if not title_demo_active:
 		sound_fx.play_referee_cue("mate", ruleset_mode)
-	_show_banner("MATE", "Fuera de tatami — regreso al centro", Color("ef8e63"), 1.15)
+	_show_banner(I18n.t("hud.mate_title"), I18n.t("hud.mate_sub"), Color("ef8e63"), 1.15)
 
 
 func reset_round() -> void:
@@ -5231,12 +5283,12 @@ func reset_round() -> void:
 		else:
 			if not title_demo_active:
 				sound_fx.play_referee_cue("start", ruleset_mode)
-			_show_banner("HAJIME!", "Asalto %d" % round_number, Color("f4ead4"), 0.9)
+			_show_banner(I18n.t("hud.hajime_title"), I18n.t("hud.hajime_sub", [round_number]), Color("f4ead4"), 0.9)
 	else:
 		ai.practice_drill = ""
 		if not title_demo_active:
 			sound_fx.play_referee_cue("start", ruleset_mode)
-		_show_banner("HAJIME!", "Asalto %d" % round_number, Color("f4ead4"), 0.9)
+		_show_banner(I18n.t("hud.hajime_title"), I18n.t("hud.hajime_sub", [round_number]), Color("f4ead4"), 0.9)
 	_update_drill_pill()
 	_update_hud()
 
@@ -5320,23 +5372,25 @@ func _update_hud() -> void:
 	p2_waza_label.text = _format_waza_pips(p2_waza_ari)
 
 	var rule_tag: String = get_mode_display_label(ruleset_mode)
-	var att_tag: String = "NO-GI" if attire_mode == "nogi" else "GI"
+	var att_tag: String = I18n.t("common.nogi") if attire_mode == "nogi" else I18n.t("common.gi")
 	mode_label.text = "%s · %s" % [rule_tag, att_tag]
-	p2_name_label.text = _active_tour_opp_name if _active_tour_opp_name != "" else "AZUL"
+	if p1_name_label != null:
+		p1_name_label.text = I18n.t("fighter.white")
+	p2_name_label.text = _active_tour_opp_name if _active_tour_opp_name != "" else I18n.t("fighter.blue")
 	round_label.visible = not ground_judge.active
 	if match_state == "match_over" and (win_reason.begins_with("SUMISIÓN") or win_reason.begins_with("PIN") or win_reason.begins_with("TECH FALL")):
-		var fin_tag: String = "SUMISIÓN" if win_reason.begins_with("SUMISIÓN") else ("PIN" if win_reason.begins_with("PIN") else "TECH FALL")
-		round_label.text = "FINAL · %s" % fin_tag
-	elif _active_tour_round_label != "":
-		round_label.text = "%s · DE PIE" % _active_tour_round_label
+		var fin_tag: String = I18n.t("tour.method_sub").to_upper() if win_reason.begins_with("SUMISIÓN") else (I18n.t("tour.method_pin").to_upper() if win_reason.begins_with("PIN") else I18n.t("tour.method_tech").to_upper())
+		round_label.text = I18n.t("hud.final_tag", [fin_tag])
+	elif _active_tour_round_idx >= 0:
+		round_label.text = I18n.t("hud.tour_standing", [tournament.get_round_short_label(_active_tour_round_idx)])
 	else:
-		round_label.text = "R%d · DE PIE" % round_number
+		round_label.text = I18n.t("hud.round_standing", [round_number])
 
 	if practice_free_active or tutorial.active:
-		clock_label.text = "LIBRE"
+		clock_label.text = I18n.t("common.free_clock")
 		clock_label.add_theme_color_override("font_color", Color("72C79A"))
 	elif golden_score:
-		clock_label.text = "GOLDEN %s" % _format_clock(clock_sec)
+		clock_label.text = I18n.t("common.golden_clock", [_format_clock(clock_sec)])
 		clock_label.add_theme_color_override("font_color", Color("f5c556"))
 	else:
 		clock_label.text = _format_clock(clock_sec)
@@ -5359,7 +5413,7 @@ func _update_hud() -> void:
 	if ground_judge.active:
 		var track_ctrl: CanvasItem = ground_fill.get_parent() as CanvasItem
 		if ground_judge.sub_active:
-			ground_pos_label.text = GroundJudge.get_submission_label(ground_judge.sub_id)
+			ground_pos_label.text = I18n.t("sub." + ground_judge.sub_id)
 			var danger: float = clampf(ground_judge.sub_progress, 0.0, 1.0)
 			ground_pos_label.add_theme_color_override("font_color", Color("f26f55") if danger > 0.65 else Color("f5c556"))
 			# Hide duplicate top red bar — diegetic joint arc is the sole progress indicator
@@ -5369,7 +5423,7 @@ func _update_hud() -> void:
 			if track_ctrl != null:
 				track_ctrl.visible = true
 			var p_ratio: float = clampf(ground_judge.pin_timer / GroundJudge.PIN_DURATION, 0.0, 1.0)
-			ground_pos_label.text = "PIN!"
+			ground_pos_label.text = I18n.t("hud.pin_bang")
 			ground_pos_label.add_theme_color_override("font_color", Color("f26f55") if p_ratio > 0.55 else Color("f5c556"))
 			ground_fill.position.x = 0.0
 			ground_fill.size.x = maxf(2.0, GROUND_TRACK_W * p_ratio)
@@ -5377,7 +5431,7 @@ func _update_hud() -> void:
 		else:
 			if track_ctrl != null:
 				track_ctrl.visible = true
-			ground_pos_label.text = GroundJudge.get_position_label(ground_judge.current_pos)
+			ground_pos_label.text = I18n.t("pos.%s" % ground_judge.current_pos)
 			ground_pos_label.add_theme_color_override("font_color", Color("f2c75c"))
 			var half_g: float = GROUND_TRACK_W * 0.5
 			var p1_adv: float = ground_judge.dominance
@@ -5411,71 +5465,71 @@ func _get_action_dock_items() -> Array[Dictionary]:
 		var s1: float = p1.stamina
 		if ground_judge.sub_active:
 			if ground_judge.sub_attacker_id == 1:
-				items.append({"k": k_move, "lbl": "Alinear", "ready": true, "hi": true})
-				items.append({"k": k_grab, "lbl": "Apretar", "ready": s1 > 4.0, "hi": true})
+				items.append({"k": k_move, "lbl": I18n.t("dock.align"), "ready": true, "hi": true})
+				items.append({"k": k_grab, "lbl": I18n.t("dock.squeeze"), "ready": s1 > 4.0, "hi": true})
 			else:
-				items.append({"k": k_move, "lbl": "Romper ángulo", "ready": true, "hi": false})
+				items.append({"k": k_move, "lbl": I18n.t("dock.break_angle"), "ready": true, "hi": false})
 				if ground_judge.sub_def_window_timer > 0.0:
-					items.append({"k": k_def, "lbl": "Cadera!", "ready": true, "hi": true})
+					items.append({"k": k_def, "lbl": I18n.t("dock.hip_escape"), "ready": true, "hi": true})
 				else:
-					items.append({"k": k_def, "lbl": "Defender", "ready": s1 > 4.0, "hi": true})
-				items.append({"k": k_throw, "lbl": "Escapar", "ready": s1 >= GroundJudge.SUB_ESCAPE_COST, "hi": false})
+					items.append({"k": k_def, "lbl": I18n.t("dock.defend"), "ready": s1 > 4.0, "hi": true})
+				items.append({"k": k_throw, "lbl": I18n.t("dock.escape"), "ready": s1 >= GroundJudge.SUB_ESCAPE_COST, "hi": false})
 		elif p1.ground_role == "top":
 			var can_pin: bool = ground_judge.pin_enabled and ground_judge.pin_active
 			if ground_judge.current_pos == GroundJudge.POS_GUARD:
-				items.append({"k": k_up, "lbl": "Postura", "ready": s1 > 4.0, "hi": ground_judge.guard_posture < GroundJudge.GUARD_POSTURE_HIGH})
+				items.append({"k": k_up, "lbl": I18n.t("dock.posture"), "ready": s1 > 4.0, "hi": ground_judge.guard_posture < GroundJudge.GUARD_POSTURE_HIGH})
 			else:
-				items.append({"k": k_move, "lbl": "Empujar", "ready": true, "hi": false})
-			items.append({"k": k_def, "lbl": "Sprawl", "ready": true, "hi": can_pin})
-			items.append({"k": k_throw, "lbl": "Paso pesado", "ready": s1 >= Judoka.GROUND_STEP_COST and p1.upa_cooldown <= 0.0, "hi": false})
+				items.append({"k": k_move, "lbl": I18n.t("dock.drive"), "ready": true, "hi": false})
+			items.append({"k": k_def, "lbl": I18n.t("dock.sprawl"), "ready": true, "hi": can_pin})
+			items.append({"k": k_throw, "lbl": I18n.t("dock.heavy_step"), "ready": s1 >= Judoka.GROUND_STEP_COST and p1.upa_cooldown <= 0.0, "hi": false})
 			if not ground_judge.pin_enabled:
 				var sub_rdy: bool = ground_judge.can_attempt_submission(1, p1, p2)
-				items.append({"k": k_spec, "lbl": "Sumisión", "ready": sub_rdy, "hi": sub_rdy})
+				items.append({"k": k_spec, "lbl": I18n.t("dock.submit"), "ready": sub_rdy, "hi": sub_rdy})
 		else:
-			items.append({"k": k_def, "lbl": "Framing", "ready": true, "hi": ground_judge.pin_active})
+			items.append({"k": k_def, "lbl": I18n.t("dock.framing"), "ready": true, "hi": ground_judge.pin_active})
 			if ground_judge.current_pos == GroundJudge.POS_GUARD:
 				if ground_judge.guard_posture > GroundJudge.GUARD_POSTURE_BROKEN:
-					items.append({"k": k_grab, "lbl": "Quebrar", "ready": s1 >= GroundJudge.GUARD_POSTURE_BREAK_MIN_STAM and ground_judge._guard_posture_break_cd <= 0.0, "hi": true})
+					items.append({"k": k_grab, "lbl": I18n.t("dock.break_posture"), "ready": s1 >= GroundJudge.GUARD_POSTURE_BREAK_MIN_STAM and ground_judge._guard_posture_break_cd <= 0.0, "hi": true})
 				if ground_judge.guard_posture <= GroundJudge.GUARD_POSTURE_SWEEP_MAX:
-					items.append({"k": k_throw, "lbl": "Tijera", "ready": ground_judge.can_scissor_sweep(1, p1, p2), "hi": true})
+					items.append({"k": k_throw, "lbl": I18n.t("dock.scissor"), "ready": ground_judge.can_scissor_sweep(1, p1, p2), "hi": true})
 				else:
-					items.append({"k": k_throw, "lbl": "Puente Upa", "ready": s1 >= Judoka.UPA_COST and p1.upa_cooldown <= 0.0, "hi": p1.top_pressure_on_me > 0.35})
+					items.append({"k": k_throw, "lbl": I18n.t("dock.upa"), "ready": s1 >= Judoka.UPA_COST and p1.upa_cooldown <= 0.0, "hi": p1.top_pressure_on_me > 0.35})
 			else:
-				items.append({"k": k_throw, "lbl": "Puente Upa", "ready": s1 >= Judoka.UPA_COST and p1.upa_cooldown <= 0.0, "hi": p1.top_pressure_on_me > 0.35})
-			items.append({"k": k_up, "lbl": "Levantarse", "ready": s1 > 8.0, "hi": p1.top_pressure_on_me < 0.35})
+				items.append({"k": k_throw, "lbl": I18n.t("dock.upa"), "ready": s1 >= Judoka.UPA_COST and p1.upa_cooldown <= 0.0, "hi": p1.top_pressure_on_me > 0.35})
+			items.append({"k": k_up, "lbl": I18n.t("dock.stand_up"), "ready": s1 > 8.0, "hi": p1.top_pressure_on_me < 0.35})
 			if not ground_judge.pin_enabled and ground_judge.can_attempt_submission(1, p1, p2):
-				items.append({"k": k_spec, "lbl": "Sumisión", "ready": true, "hi": true})
+				items.append({"k": k_spec, "lbl": I18n.t("dock.submit"), "ready": true, "hi": true})
 	elif p1 != null:
 		if p1.can_feint_cancel():
-			items.append({"k": k_def, "lbl": "Fintar", "ready": true, "hi": true})
+			items.append({"k": k_def, "lbl": I18n.t("dock.feint"), "ready": true, "hi": true})
 		elif p1.feint_chain_window > 0.0:
 			var k_chain: String = k_throw if ruleset_mode == "judo" else (k_throw + "/" + k_spec)
-			items.append({"k": k_chain, "lbl": "Encadenar", "ready": p1.throw_cooldown <= 0.0, "hi": true})
-			items.append({"k": k_def, "lbl": "Defender", "ready": true, "hi": false})
+			items.append({"k": k_chain, "lbl": I18n.t("dock.chain"), "ready": p1.throw_cooldown <= 0.0, "hi": true})
+			items.append({"k": k_def, "lbl": I18n.t("dock.defend"), "ready": true, "hi": false})
 		elif p1.is_gripping:
-			items.append({"k": k_move, "lbl": "Desequilibrar", "ready": true, "hi": false})
+			items.append({"k": k_move, "lbl": I18n.t("dock.offbalance"), "ready": true, "hi": false})
 			var throw_rdy: bool = p1.throw_cooldown <= 0.0 and p1.stamina >= Judoka.OSOTO_COST
 			if p1.can_suplex():
-				items.append({"k": k_back_throw, "lbl": "Suplex", "ready": true, "hi": true})
+				items.append({"k": k_back_throw, "lbl": I18n.t("dock.suplex"), "ready": true, "hi": true})
 			elif p1.can_uchi_mata() and p1.grip_tier == 2:
-				items.append({"k": k_throw, "lbl": "Uchi-mata", "ready": true, "hi": true})
+				items.append({"k": k_throw, "lbl": I18n.t("dock.uchi_mata"), "ready": true, "hi": true})
 			else:
-				items.append({"k": k_throw, "lbl": "Proyectar", "ready": throw_rdy, "hi": throw_rdy and absf(p2.kuzushi) >= 0.30})
+				items.append({"k": k_throw, "lbl": I18n.t("dock.throw"), "ready": throw_rdy, "hi": throw_rdy and absf(p2.kuzushi) >= 0.30})
 			if p2 != null and p2.is_gripping:
-				items.append({"k": k_break, "lbl": "Romper", "ready": p1.grip_break_cooldown <= 0.0, "hi": absf(p1.kuzushi) > 0.25 or p2.grip_tier == 2})
+				items.append({"k": k_break, "lbl": I18n.t("dock.break_grip"), "ready": p1.grip_break_cooldown <= 0.0, "hi": absf(p1.kuzushi) > 0.25 or p2.grip_tier == 2})
 			elif p1.grip_tier == 1 and p1.can_upgrade_grip():
-				items.append({"k": k_grab, "lbl": "Dominar", "ready": true, "hi": true})
+				items.append({"k": k_grab, "lbl": I18n.t("dock.dominate"), "ready": true, "hi": true})
 			if p2 != null and p2.tsukuri_timer > 0.0:
-				items.append({"k": k_def, "lbl": "Defender", "ready": true, "hi": true})
+				items.append({"k": k_def, "lbl": I18n.t("dock.defend"), "ready": true, "hi": true})
 			elif not (p2 != null and p2.is_gripping) and not (p1.grip_tier == 1 and p1.can_upgrade_grip()):
-				items.append({"k": k_def, "lbl": "Defender", "ready": true, "hi": false})
+				items.append({"k": k_def, "lbl": I18n.t("dock.defend"), "ready": true, "hi": false})
 		else:
-			items.append({"k": k_grab, "lbl": "Agarrar", "ready": p1.grip_break_immunity_timer <= 0.0, "hi": false})
+			items.append({"k": k_grab, "lbl": I18n.t("dock.grab"), "ready": p1.grip_break_immunity_timer <= 0.0, "hi": false})
 			if p2 != null and p2.is_gripping:
-				items.append({"k": k_break, "lbl": "Romper", "ready": p1.grip_break_cooldown <= 0.0, "hi": p2.grip_tier == 2})
-			items.append({"k": k_def, "lbl": "Defender", "ready": true, "hi": p2.shoot_timer > 0.0 or p2.tsukuri_timer > 0.0})
+				items.append({"k": k_break, "lbl": I18n.t("dock.break_grip"), "ready": p1.grip_break_cooldown <= 0.0, "hi": p2.grip_tier == 2})
+			items.append({"k": k_def, "lbl": I18n.t("dock.defend"), "ready": true, "hi": p2.shoot_timer > 0.0 or p2.tsukuri_timer > 0.0})
 			if ruleset_mode != "judo":
-				items.append({"k": k_spec, "lbl": "Piernas", "ready": p1.throw_cooldown <= 0.0 and p1.stamina >= Judoka.SHOOT_COST, "hi": false})
+				items.append({"k": k_spec, "lbl": I18n.t("dock.legs"), "ready": p1.throw_cooldown <= 0.0 and p1.stamina >= Judoka.SHOOT_COST, "hi": false})
 	return items
 
 
@@ -5499,7 +5553,7 @@ func _update_action_dock() -> void:
 		var hi: bool = bool(it["hi"])
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 6)
-		var is_active_def_pill: bool = hi and str(it["lbl"]) == "Cadera!"
+		var is_active_def_pill: bool = hi and str(it["lbl"]) == I18n.t("dock.hip_escape")
 		var border_col: Color = Color("38E8B5") if is_active_def_pill else (Color("72C79A") if (hi and str(it["k"]) == settings.get_action_prompt_label("down", p1_mouse_enabled)) else (UiThemeBuilder.GOLD_BRIGHT if hi else UiThemeBuilder.GOLD.darkened(0.35)))
 		var kc := UiGlyphs.make_keycap(str(it["k"]), border_col)
 		hb.add_child(kc)
@@ -5931,6 +5985,9 @@ func _on_update_btn_pressed() -> void:
 
 
 func _on_update_state_changed(st: String, msg: String, prog: float) -> void:
+	_last_update_state = st
+	_last_update_msg = msg
+	_last_update_prog = prog
 	if msg != "":
 		update_status_label.text = msg
 		update_status_label.visible = true
@@ -5939,25 +5996,25 @@ func _on_update_state_changed(st: String, msg: String, prog: float) -> void:
 	match st:
 		"checking":
 			btn_update.disabled = true
-			btn_update.text = "Buscando..."
+			btn_update.text = I18n.t("upd.checking")
 		"downloading":
 			btn_update.disabled = true
-			btn_update.text = "Actualizando %d%%" % int(round(prog * 100.0))
+			btn_update.text = I18n.t("upd.downloading", [int(round(prog * 100.0))])
 		"update_available":
 			btn_update.disabled = false
-			btn_update.text = "Actualizar"
+			btn_update.text = I18n.t("upd.available")
 		"ready_to_restart":
 			btn_update.disabled = false
-			btn_update.text = "Reiniciar para aplicar"
+			btn_update.text = I18n.t("upd.restart")
 		"base_required":
 			btn_update.disabled = false
-			btn_update.text = "Descargar base"
+			btn_update.text = I18n.t("upd.base_required")
 		"up_to_date":
 			btn_update.disabled = false
-			btn_update.text = "Actualizado"
+			btn_update.text = I18n.t("upd.up_to_date")
 		_:
 			btn_update.disabled = false
-			btn_update.text = "Actualizaciones"
+			btn_update.text = I18n.t("upd.default")
 
 
 func _apply_capture_pilar5_inputs() -> void:
@@ -7087,14 +7144,15 @@ func _clear_tournament_state() -> void:
 	ai.archetype = "balanced"
 	_active_tour_round_label = ""
 	_active_tour_opp_name = ""
+	_active_tour_round_idx = -1
 	if p2_name_label != null:
-		p2_name_label.text = "AZUL"
+		p2_name_label.text = I18n.t("fighter.blue")
 	if vs_p2_name_label != null:
-		vs_p2_name_label.text = "AZUL"
+		vs_p2_name_label.text = I18n.t("fighter.blue")
 	if btn_rematch != null:
-		btn_rematch.text = "REVANCHA"
+		btn_rematch.text = I18n.t("over.rematch")
 	if btn_over_menu != null:
-		btn_over_menu.text = "MENÚ PRINCIPAL"
+		btn_over_menu.text = I18n.t("over.menu")
 	if btn_restart_match != null:
 		btn_restart_match.disabled = false
 	if _tournament_overlay != null:
@@ -7273,11 +7331,11 @@ func _make_tour_fighter_row(f: Dictionary, is_winner: bool, is_loser: bool, bold
 	name_l.add_theme_font_override("font", bold_font)
 	name_l.add_theme_font_size_override("font_size", 13)
 	if f.is_empty():
-		name_l.text = "Por definir"
+		name_l.text = I18n.t("tour.tbd")
 		name_l.add_theme_color_override("font_color", UiThemeBuilder.MUTED)
 	else:
 		var is_p1: bool = bool(f.get("is_player", false))
-		var nm: String = str(f.get("name", ""))
+		var nm: String = I18n.t("fighter.you") if is_p1 else str(f.get("name", ""))
 		if is_winner:
 			nm = "★ " + nm
 		name_l.text = nm
@@ -7312,47 +7370,56 @@ func _clear_container_children(container: Node) -> void:
 		ch.queue_free()
 
 
+func _loc_tour_round_label(raw_round: String, short_form: bool = true) -> String:
+	var up: String = raw_round.to_upper()
+	if "CUARTOS" in up or "QUARTER" in up or up == "QF":
+		return I18n.t("tour.qf_short" if short_form else "tour.qf")
+	if "SEMI" in up:
+		return I18n.t("tour.sf_short" if short_form else "tour.sf")
+	return I18n.t("tour.final_short" if short_form else "tour.final")
+
+
 func _refresh_tournament_overlay() -> void:
 	if _tournament_overlay == null:
 		return
 	var bold_font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
 	var rule_tag: String = get_mode_display_label(tournament.ruleset_mode)
-	var att_tag: String = "NO-GI" if tournament.attire_mode == "nogi" else "GI"
-	_tour_title_label.text = "TORNEO RÁPIDO · %d LUCHADORES" % tournament.size
+	var att_tag: String = I18n.t("common.nogi") if tournament.attire_mode == "nogi" else I18n.t("common.gi")
+	_tour_title_label.text = I18n.t("tour.title", [tournament.size])
 	_tour_round_label.text = "%s · %s · %s" % [
-		tournament.get_round_title() if tournament.state == "bracket" else ("CAMPEÓN" if tournament.state == "champion" else "FINALIZADO"),
+		tournament.get_round_title() if tournament.state == "bracket" else (I18n.t("tour.champion_tag") if tournament.state == "champion" else I18n.t("tour.finished_tag")),
 		rule_tag,
 		att_tag,
 	]
 
 	if tournament.state == "champion":
-		_tour_status_label.text = "CAMPEÓN DEL TORNEO · Títulos ganados: %d" % progression.tournaments_won
+		_tour_status_label.text = I18n.t("tour.status_champion", [progression.tournaments_won])
 		_tour_status_label.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT)
-		_btn_tour_primary.text = "NUEVO TORNEO"
-		_btn_tour_exit.text = "MENÚ PRINCIPAL"
+		_btn_tour_primary.text = I18n.t("tour.btn_new")
+		_btn_tour_exit.text = I18n.t("tour.btn_menu")
 	elif tournament.state == "eliminated":
 		var hist_e: Array[Dictionary] = tournament.get_p1_history()
-		var elim_r: String = str(hist_e.back().get("round", "TORNEO")) if not hist_e.is_empty() else "TORNEO"
-		var elim_m: String = str(hist_e.back().get("method", "")) if not hist_e.is_empty() else ""
-		_tour_status_label.text = "ELIMINADO EN %s · %s" % [elim_r, elim_m]
+		var elim_r: String = _loc_tour_round_label(str(hist_e.back().get("round", "")), false) if not hist_e.is_empty() else I18n.t("tour.elim_fallback")
+		var elim_m: String = TournamentManager.get_method_label(str(hist_e.back().get("method", ""))) if not hist_e.is_empty() else ""
+		_tour_status_label.text = I18n.t("tour.status_eliminated", [elim_r, elim_m])
 		_tour_status_label.add_theme_color_override("font_color", UiThemeBuilder.CRIMSON_HOVER)
-		_btn_tour_primary.text = "NUEVO TORNEO"
-		_btn_tour_exit.text = "MENÚ PRINCIPAL"
+		_btn_tour_primary.text = I18n.t("tour.btn_new")
+		_btn_tour_exit.text = I18n.t("tour.btn_menu")
 	else:
 		var opp: Dictionary = tournament.get_current_opponent()
 		var opp_belt: int = tournament.get_current_opponent_belt()
 		var opp_nm: String = str(opp.get("name", "Rival"))
 		var opp_arch: String = TournamentManager.get_archetype_label(str(opp.get("archetype", "balanced")))
-		var belt_nm: String = BELT_NAMES[opp_belt].replace("CINTURÓN ", "")
-		_tour_status_label.text = "PRÓXIMO: %s · %s · CINT. %s  |  TU ENERGÍA: %d%%" % [
+		var belt_nm: String = I18n.t("belt.%d" % opp_belt).to_upper()
+		_tour_status_label.text = I18n.t("tour.status_next", [
 			opp_nm,
 			opp_arch,
 			belt_nm,
 			int(round(tournament.p1_stamina_carry * 100.0)),
-		]
+		])
 		_tour_status_label.add_theme_color_override("font_color", UiThemeBuilder.GOLD)
-		_btn_tour_primary.text = "PELEAR %s" % tournament.get_round_short_label()
-		_btn_tour_exit.text = "ABANDONAR TORNEO"
+		_btn_tour_primary.text = I18n.t("tour.btn_fight", [tournament.get_round_short_label()])
+		_btn_tour_exit.text = I18n.t("tour.btn_leave")
 
 	_clear_container_children(_tour_bracket_row)
 	for r_idx in range(tournament.rounds.size()):
@@ -7414,13 +7481,14 @@ func _refresh_tournament_overlay() -> void:
 			foot_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			foot_l.add_theme_font_size_override("font_size", 11)
 			if played:
-				foot_l.text = "Gana %s · %s" % [str(m.get("winner_name", "")), str(m.get("method", ""))]
+				var w_disp: String = I18n.t("fighter.you") if wid == 0 else str(m.get("winner_name", ""))
+				foot_l.text = I18n.t("tour.winner_line", [w_disp, TournamentManager.get_method_label(str(m.get("method", "")))])
 				foot_l.add_theme_color_override("font_color", Color("72C79A") if (is_p1_m and wid == 0) else UiThemeBuilder.MUTED)
 			elif is_active_p1:
-				foot_l.text = "SIGUIENTE COMBATE"
+				foot_l.text = I18n.t("tour.next_match")
 				foot_l.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT)
 			else:
-				foot_l.text = "En espera"
+				foot_l.text = I18n.t("tour.waiting")
 				foot_l.add_theme_color_override("font_color", Color(0.45, 0.50, 0.60, 0.68))
 			mvb.add_child(foot_l)
 
@@ -7448,10 +7516,10 @@ func _refresh_tournament_overlay() -> void:
 		bl.add_theme_font_override("font", bold_font)
 		bl.add_theme_font_size_override("font_size", 12)
 		bl.text = "%s: %s vs %s (%s)" % [
-			str(entry.get("round", "")).replace(" DE FINAL", ""),
+			_loc_tour_round_label(str(entry.get("round", "")), true),
 			"✓" if ok_e else "✕",
 			str(entry.get("opponent", "")),
-			str(entry.get("method", "")),
+			TournamentManager.get_method_label(str(entry.get("method", ""))),
 		]
 		bl.add_theme_color_override("font_color", Color("D7F5E3") if ok_e else Color("F7C6C2"))
 		badge.add_child(bl)
@@ -7471,8 +7539,9 @@ func start_next_tournament_match(skip_vs: bool = false) -> void:
 	ai_difficulty = opp_belt
 	ai.set_difficulty(opp_belt)
 	ai.archetype = str(opp.get("archetype", "balanced"))
+	_active_tour_round_idx = tournament.current_round_idx
 	_active_tour_round_label = tournament.get_round_short_label()
-	_active_tour_opp_name = str(opp.get("name", "AZUL")).to_upper()
+	_active_tour_opp_name = str(opp.get("name", I18n.t("fighter.blue"))).to_upper()
 	p2_name_label.text = _active_tour_opp_name
 	vs_p2_name_label.text = _active_tour_opp_name
 	tournament.begin_current_p1_match()
@@ -7480,6 +7549,290 @@ func start_next_tournament_match(skip_vs: bool = false) -> void:
 		start_match(true, opp_belt, ruleset_mode, attire_mode, false, true)
 	else:
 		open_vs_screen()
+
+
+func _set_node_text(path: String, text: String) -> void:
+	var n: Node = get_node_or_null(path)
+	if n == null:
+		return
+	if n is Label:
+		(n as Label).text = text
+	elif n is Button:
+		(n as Button).text = text
+	elif n is CheckButton:
+		(n as CheckButton).text = text
+
+
+func _on_toggle_language() -> void:
+	settings.cycle_language()
+	settings.save_settings()
+	apply_localization()
+	sound_fx.play_ui_confirm()
+
+
+func apply_localization() -> void:
+	I18n.set_locale(settings.language)
+	# TitleScreen
+	_set_node_text("HUD/TitleScreen/LeftRail/VBox/SubtitleLabel", I18n.t("title.subtitle"))
+	if update_manager != null:
+		version_label.text = I18n.t("title.version_suffix", [update_manager.get_effective_version_label()])
+	_set_node_text("HUD/TitleScreen/LeftRail/VBox/Buttons/PlayBtn", I18n.t("title.play"))
+	_set_node_text("HUD/TitleScreen/LeftRail/VBox/Buttons/CareerBtn", I18n.t("title.career"))
+	btn_career.tooltip_text = I18n.t("title.career_tip")
+	_set_node_text("HUD/TitleScreen/LeftRail/VBox/Buttons/CareerBtn/SoonBadge", I18n.t("common.soon"))
+	_set_node_text("HUD/TitleScreen/LeftRail/VBox/Buttons/PracticeBtn", I18n.t("title.practice"))
+	_set_node_text("HUD/TitleScreen/LeftRail/VBox/Buttons/TitleWardrobeBtn", I18n.t("title.wardrobe"))
+	_set_node_text("HUD/TitleScreen/LeftRail/VBox/Buttons/TitleAchBtn", I18n.t("title.achievements"))
+	_set_node_text("HUD/TitleScreen/LeftRail/VBox/Buttons/TitleOptionsBtn", I18n.t("title.options"))
+	_set_node_text("HUD/TitleScreen/LeftRail/VBox/Buttons/QuitBtn", I18n.t("title.quit"))
+	_set_node_text("HUD/TitleScreen/LeftRail/VBox/FooterRow/ReportIssueBtn", I18n.t("title.report_issue"))
+	_set_node_text("HUD/TitleScreen/LeftRail/VBox/FooterRow/LangPillBtn", I18n.t("title.lang_pill"))
+	_set_node_text("HUD/TitleScreen/RecordsCard/VBox/HeaderRow/RecordsTitle", I18n.t("title.records_title"))
+	_set_node_text("HUD/TitleScreen/RecordsCard/VBox/RecordsHint", I18n.t("title.records_hint"))
+	btn_records_open.tooltip_text = I18n.t("title.records_tip")
+	_set_node_text("HUD/TitleScreen/TitleGuideBtn", I18n.t("title.guide"))
+	_on_update_state_changed(_last_update_state, _last_update_msg, _last_update_prog)
+	_refresh_records_card()
+
+	# SetupScreen & VsScreen
+	_set_node_text("HUD/SetupScreen/Panel/VBox/HeaderLabel", I18n.t("setup.header"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/ModeHeading", I18n.t("setup.discipline"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/SubRuleRow/SubRuleLabel", I18n.t("setup.rules"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/SubRuleRow/RuleClassic", I18n.t("mode.classic_setup"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/SubRuleRow/RuleSubOnly", I18n.t("mode.sub_only_short"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/AttireHeading", I18n.t("setup.attire"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/AttireRow/AttireGi", I18n.t("common.gi_kimono"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/CosmeticHeading", I18n.t("setup.style_p1"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/RivalHeading", I18n.t("setup.rival"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/ModeRow/ModeVSAI", I18n.t("setup.vs_ai"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/ModeRow/Mode2P", I18n.t("setup.2p"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/ModeRow/ModeTournament", I18n.t("setup.tournament"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/TournamentSection/TourHeading", I18n.t("setup.tour_size"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/TournamentSection/TourRow/TourSize4", I18n.t("setup.tour_4"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/TournamentSection/TourRow/TourSize8", I18n.t("setup.tour_8"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/DiffSection/DiffHeading", I18n.t("setup.ai_level"))
+	_set_node_text("HUD/SetupScreen/Panel/VBox/FooterRow/SetupBackBtn", I18n.t("common.back"))
+	_build_mode_cards()
+	_refresh_setup_buttons()
+	if vs_p1_name_label != null:
+		vs_p1_name_label.text = I18n.t("fighter.white")
+	if vs_p2_name_label != null and _active_tour_opp_name == "":
+		vs_p2_name_label.text = I18n.t("fighter.blue")
+	_set_node_text("HUD/VsScreen/Center/VBox/VsSkipHint", I18n.t("vs.skip_hint"))
+
+	# OptionsScreen
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/OptTitle", I18n.t("opt.title"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/TabRow/TabVideoBtn", I18n.t("opt.tab_video"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/TabRow/TabAudioBtn", I18n.t("opt.tab_audio"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/TabRow/TabControlsBtn", I18n.t("opt.tab_controls"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/LanguageBtn", I18n.t("opt.lang_btn"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/FullscreenToggle", I18n.t("opt.fullscreen"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/ResRow/Lbl", I18n.t("opt.resolution"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/FpsRow/Lbl", I18n.t("opt.fps_limit"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/FpsRow/Fps0", I18n.t("opt.fps_unlimited"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/BrightnessRow/Lbl", I18n.t("opt.brightness"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow/Lbl", I18n.t("opt.particles"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow/Part0", I18n.t("opt.part_0"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow/Part1", I18n.t("opt.part_1"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow/Part2", I18n.t("opt.part_2"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/ParticleRow/Part3", I18n.t("opt.part_3"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/TogglesRow/ShowFpsToggle", I18n.t("opt.show_fps"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/TogglesRow/SkipIntroToggle", I18n.t("opt.skip_intro"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/MiscTogglesRow/DockToggle", I18n.t("opt.show_dock"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/VideoPane/MiscTogglesRow/TitleDemoToggle", I18n.t("opt.title_demo"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/AudioPane/MasterRow/Lbl", I18n.t("opt.master"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/AudioPane/MusicRow/Lbl", I18n.t("opt.music"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/AudioPane/SfxRow/Lbl", I18n.t("opt.sfx"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/AudioPane/UiRow/Lbl", I18n.t("opt.ui"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/AudioPane/MuteToggle", I18n.t("opt.mute"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/AudioPane/AudioNote", I18n.t("opt.audio_note"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/ControlsPane/CtrlRow/CtrlMouseBtn", I18n.t("opt.ctrl_mouse"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/ControlsPane/CtrlRow/CtrlKbBtn", I18n.t("opt.ctrl_kb"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/ControlsPane/BindStatusLabel", I18n.t("opt.bind_hint"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/ControlsPane/ResetBindsBtn", I18n.t("opt.reset_binds"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/OptFooter/OptResetBtn", I18n.t("opt.reset_all"))
+	_set_node_text("HUD/OptionsScreen/Center/Card/VBox/OptFooter/OptBackBtn", I18n.t("common.back_plain"))
+	for slot_k: String in _keybind_labels.keys():
+		var kl_n: Label = _keybind_labels[slot_k] as Label
+		if kl_n != null and is_instance_valid(kl_n):
+			kl_n.text = I18n.t("key." + slot_k)
+	_sync_options_ui()
+
+	# PauseOverlay
+	_set_node_text("HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/PauseTitle", I18n.t("pause.title"))
+	_set_node_text("HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/ResumeBtn", I18n.t("pause.resume"))
+	_set_node_text("HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/RestartMatchBtn", I18n.t("pause.restart"))
+	_set_node_text("HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/PauseOptionsBtn", I18n.t("pause.options"))
+	_set_node_text("HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/PauseGuideBtn", I18n.t("pause.guide"))
+	_set_node_text("HUD/PauseOverlay/Center/PauseCard/Cols/LeftActions/MenuBtn", I18n.t("pause.menu"))
+	_set_node_text("HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/TechTitle", I18n.t("pause.tech_title"))
+	_set_node_text("HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/DummyLbl", I18n.t("pause.dummy_lbl"))
+	_set_node_text("HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/DummyRow/DummyIdleBtn", I18n.t("practice.dummy_idle"))
+	_set_node_text("HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/DummyRow/DummyDefBtn", I18n.t("practice.dummy_def"))
+	_set_node_text("HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/DummyRow/DummySparBtn", I18n.t("practice.dummy_spar"))
+	_set_node_text("HUD/PauseOverlay/Center/PauseCard/Cols/RightTech/PracticePauseSection/AttRow/LiveGiBtn", I18n.t("common.gi"))
+	_rebuild_pause_tech_list()
+
+	# MatchOver & Stats card
+	if _stats_hdr_h1 != null:
+		_stats_hdr_h1.text = I18n.t("fighter.white_p1")
+	if _stats_hdr_hm != null:
+		_stats_hdr_hm.text = I18n.t("stats.header")
+	if _stats_hdr_h2 != null:
+		_stats_hdr_h2.text = I18n.t("fighter.blue_p2")
+	if tournament.state == "inactive":
+		btn_rematch.text = I18n.t("over.rematch")
+		btn_over_menu.text = I18n.t("over.menu")
+	_refresh_match_stats_card()
+
+	# GuideOverlay
+	_set_node_text("HUD/GuideOverlay/Center/GuideCard/VBox/GuideTitle", I18n.t("guide.title"))
+	_set_node_text("HUD/GuideOverlay/Center/GuideCard/VBox/GuideTabRow/GTabControls", I18n.t("guide.tab_controls"))
+	_set_node_text("HUD/GuideOverlay/Center/GuideCard/VBox/GuideTabRow/GTabThrows", I18n.t("guide.tab_throws"))
+	_set_node_text("HUD/GuideOverlay/Center/GuideCard/VBox/GuideTabRow/GTabGround", I18n.t("guide.tab_ground"))
+	_set_node_text("HUD/GuideOverlay/Center/GuideCard/VBox/GuideTabRow/GTabSubs", I18n.t("guide.tab_subs"))
+	_set_node_text("HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane/Cols/StandCol/StandTitle", I18n.t("guide.stand_title"))
+	_set_node_text("HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane/Cols/GroundCol/GroundTitle", I18n.t("guide.ground_title"))
+	_set_node_text("HUD/GuideOverlay/Center/GuideCard/VBox/ControlsPane/P2Footer", I18n.t("guide.p2_footer"))
+	_set_node_text("HUD/GuideOverlay/Center/GuideCard/VBox/CloseGuideBtn", I18n.t("common.back_plain"))
+	_build_visual_guide()
+	if guide_overlay.visible:
+		_refresh_guide_tech_detail(_guide_selected_tech)
+
+	# Practice, Drills & Tutorial
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Title", I18n.t("practice.title"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Cols/TutorialCard/VBox/TutTitle", I18n.t("practice.tut_title"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Cols/TutorialCard/VBox/TutDesc", I18n.t("practice.tut_desc"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Cols/TutorialCard/VBox/StartTutorialBtn", I18n.t("practice.start_tut"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeTitle", I18n.t("practice.free_title"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeDesc", I18n.t("practice.free_desc"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeModeRow/FModeGrap", I18n.t("mode.full_grappling"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeSubRuleRow/FModeClassic", I18n.t("mode.classic_short"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeSubRuleRow/FModeSub", I18n.t("mode.sub_only_short"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeAttRow/FAttGi", I18n.t("common.gi"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeDummyRow/FDummyIdle", I18n.t("practice.dummy_idle"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeDummyRow/FDummyDef", I18n.t("practice.dummy_def"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/FreeDummyRow/FDummySpar", I18n.t("practice.dummy_spar"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox/StartFreeBtn", I18n.t("practice.start_free"))
+	_set_node_text("HUD/PracticeOverlay/Center/Card/VBox/PracticeBackBtn", I18n.t("common.back"))
+	if _free_drill_heading != null:
+		_free_drill_heading.text = I18n.t("practice.drill_heading")
+	if _pause_drill_heading != null:
+		_pause_drill_heading.text = I18n.t("practice.drill_heading")
+	for did_l: String in DRILL_ORDER:
+		var fb_l: Button = _free_drill_buttons.get(did_l, null) as Button
+		if fb_l != null:
+			fb_l.text = I18n.t("drill." + did_l)
+		var pb_l: Button = _pause_drill_buttons.get(did_l, null) as Button
+		if pb_l != null:
+			pb_l.text = I18n.t("drill." + did_l)
+	_refresh_practice_buttons()
+	_update_drill_pill()
+	_set_node_text("HUD/TutorialBanner/Card/VBox/Header/SkipBtn", I18n.t("practice.skip_step"))
+	_set_node_text("HUD/TutorialBanner/Card/VBox/Header/ExitBtn", I18n.t("common.exit"))
+	if tutorial.active:
+		_refresh_tutorial_banner()
+	_set_node_text("HUD/TutorialDoneOverlay/Center/Card/VBox/DoneTitle", I18n.t("practice.done_title"))
+	_set_node_text("HUD/TutorialDoneOverlay/Center/Card/VBox/DoneSub", I18n.t("practice.done_sub"))
+	_set_node_text("HUD/TutorialDoneOverlay/Center/Card/VBox/GoCombatBtn", I18n.t("practice.go_combat"))
+	_set_node_text("HUD/TutorialDoneOverlay/Center/Card/VBox/GoFreeBtn", I18n.t("practice.go_free"))
+
+	# Achievements, Wardrobe, Records & Tournament
+	_set_node_text("HUD/AchievementsOverlay/Center/Card/VBox/AchTitle", I18n.t("ach.title"))
+	_set_node_text("HUD/AchievementsOverlay/Center/Card/VBox/AchCloseBtn", I18n.t("common.back_plain"))
+	_set_node_text("HUD/AchievementToast/VBox/ToastTag", I18n.t("ach.toast_tag"))
+	_rebuild_achievements_grid()
+
+	_set_node_text("HUD/WardrobeScreen/Panel/VBox/HeaderLabel", I18n.t("ward.title"))
+	_set_node_text("HUD/WardrobeScreen/Panel/VBox/PreviewHeading", I18n.t("ward.preview_heading"))
+	_set_node_text("HUD/WardrobeScreen/Panel/VBox/PreviewRow/PrevGiBtn", I18n.t("common.gi_kimono"))
+	_set_node_text("HUD/WardrobeScreen/Panel/VBox/PreviewRow/PrevNoGiBtn", I18n.t("common.nogi"))
+	_set_node_text("HUD/WardrobeScreen/Panel/VBox/PreviewRow/PrevSingletBtn", I18n.t("common.singlet"))
+	_set_node_text("HUD/WardrobeScreen/Panel/VBox/BeltHeading", I18n.t("ward.belt_heading"))
+	_set_node_text("HUD/WardrobeScreen/Panel/VBox/StyleHeading", I18n.t("ward.style_heading"))
+	_set_node_text("HUD/WardrobeScreen/Panel/VBox/ThemeHeading", I18n.t("ward.theme_heading"))
+	_set_node_text("HUD/WardrobeScreen/Panel/VBox/WardBackBtn", I18n.t("common.back"))
+	_refresh_wardrobe_ui()
+
+	_set_node_text("HUD/RecordsOverlay/Center/Card/VBox/RecTitle", I18n.t("rec.title"))
+	_set_node_text("HUD/RecordsOverlay/Center/Card/VBox/Cols/LeftCol/DiscHeading", I18n.t("rec.disc_heading"))
+	_set_node_text("HUD/RecordsOverlay/Center/Card/VBox/Cols/LeftCol/FinishHeading", I18n.t("rec.finish_heading"))
+	_set_node_text("HUD/RecordsOverlay/Center/Card/VBox/Cols/RightCol/HistHeading", I18n.t("rec.hist_heading"))
+	_set_node_text("HUD/RecordsOverlay/Center/Card/VBox/Footer/RecResetBtn", I18n.t("rec.reset_confirm") if _reset_confirm_armed else I18n.t("rec.reset"))
+	_set_node_text("HUD/RecordsOverlay/Center/Card/VBox/Footer/RecCloseBtn", I18n.t("common.back_plain"))
+	_rebuild_records_modal()
+
+	if tournament.state != "inactive":
+		_refresh_tournament_overlay()
+
+	# Live combat HUD & ActionDock
+	if _focus_hint_label != null:
+		_focus_hint_label.text = I18n.t("hud.focus_hint")
+	_refresh_controls_guide_label()
+	_last_dock_sig = ""
+	_update_hud()
+
+
+func _step_capture_pilar6_9(_real_dt: float) -> void:
+	if _capture_saving:
+		return
+	var names: Array[String] = [
+		"01_title_en.png",
+		"02_tournament_bracket_en.png",
+		"03_combat_hud_dock_en.png",
+	]
+	if _capture_phase >= names.size():
+		_capture_pilar6_9 = false
+		request_quit()
+		return
+	if not _capture_placed_pin:
+		_capture_placed_pin = true
+		_capture_frame = 0
+		settings.set_language("en")
+		if _capture_phase == 0:
+			return_to_title()
+			apply_localization()
+		elif _capture_phase == 1:
+			start_tournament(8, "grappling", "gi", 1, 2026)
+			tournament.begin_current_p1_match()
+			tournament.report_p1_result(true, "Ippon", 0.68, 22.0)
+			open_tournament_overlay()
+			apply_localization()
+		elif _capture_phase == 2:
+			_clear_tournament_state()
+			start_match(false, 1, "grappling", "gi", false)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p1.place_in_pose(Vector2(-42.0, -22.0), -PI * 0.5)
+			p2.place_in_pose(Vector2(48.0, -48.0), -0.72)
+			p1.facing = 1
+			p2.facing = -1
+			ground_judge.active = true
+			ground_judge.current_pos = GroundJudge.POS_GUARD
+			ground_judge.top_id = 2
+			ground_judge.bottom_id = 1
+			ground_judge.guard_posture = 0.55
+			ground_judge._guard_posture_band = "mid"
+			p1.in_ground_exchange = true
+			p2.in_ground_exchange = true
+			p1.ground_role = "bottom"
+			p2.ground_role = "top"
+			apply_localization()
+	_capture_frame += 1
+	if _capture_frame >= 10:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, names[_capture_phase]])
+		print("CAP_P69 %s lang=%s dock=%s" % [
+			names[_capture_phase], I18n.get_locale(), str(get_action_dock_labels()),
+		])
+		_capture_phase += 1
+		_capture_placed_pin = false
+		_capture_frame = 0
+		_capture_saving = false
 
 
 func _step_capture_pilar6_8(_real_dt: float) -> void:

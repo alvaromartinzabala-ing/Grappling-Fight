@@ -2433,9 +2433,58 @@ func _run_checks() -> void:
 	main.return_to_title()
 	_assert(main.tournament.state == "inactive" and main.ai.archetype == "balanced" and main.p2_name_label.text == "AZUL" and main.vs_p2_name_label.text == "AZUL" and main.btn_rematch.text == "REVANCHA", "P6.8 return_to_title must fully clean tournament state")
 
+	# (27) Pilar 6.9 — Centralized ES/EN localization, dictionary parity, live switching & persistence
+	var i18n_val: Dictionary = I18n.validate_dictionaries()
+	_assert(bool(i18n_val.get("ok", false)), "P6.9 I18n dictionary validation failed: missing_en=%s missing_es=%s empty=%s ph=%s" % [
+		str(i18n_val.get("missing_in_en", [])),
+		str(i18n_val.get("missing_in_es", [])),
+		str(i18n_val.get("empty_values", [])),
+		str(i18n_val.get("placeholder_mismatches", [])),
+	])
+	_assert(int(i18n_val.get("count", 0)) >= 200, "P6.9 I18n key count too small: %d" % int(i18n_val.get("count", 0)))
+	_assert(I18n.get_locale() == "es" and main.settings.language == "es", "P6.9 default locale must be 'es'")
+	_assert(I18n.t("nonexistent.sample.key") == "nonexistent.sample.key", "P6.9 missing key must return key fallback")
+	_assert(I18n.normalize_locale("fr") == "es", "P6.9 unsupported locale must fallback to 'es'")
+
+	# Live switching es -> en updates Title, Setup, Options, Tournament, ActionDock, Tutorial & MatchOver
+	main.settings.set_language("en")
+	main.apply_localization()
+	_assert(main.btn_play.text == "PLAY" and main.btn_quit.text == "QUIT", "P6.9 TitleScreen did not switch to English")
+	_assert(main.btn_opt_language.text == "Language: ENGLISH", "P6.9 Options language button did not switch to English")
+	_assert(TutorialController.get_lesson_title(0) == "MOVEMENT & DEFENSE (S)", "P6.9 TutorialController did not switch to English")
+	_assert(main.btn_mode_tournament.text == "TOURNAMENT", "P6.9 SetupScreen tournament button did not switch to English")
+	main.start_tournament(8, "grappling", "gi", 1, 505)
+	_assert(main._btn_tour_exit.text == "LEAVE TOURNAMENT" and main._tour_title_label.text.begins_with("QUICK TOURNAMENT"), "P6.9 TournamentOverlay did not switch to English")
+	main.start_next_tournament_match(true)
+	_assert(main.p1_name_label.text == "WHITE" and main.round_label.text.begins_with("QF"), "P6.9 live HUD did not switch to English: %s / %s" % [main.p1_name_label.text, main.round_label.text])
+	var dock_en: Array[String] = main._last_dock_labels
+	_assert("Grab" in dock_en or "Throw" in dock_en or "Defend" in dock_en, "P6.9 ActionDock did not switch to English: %s" % str(dock_en))
+	main._finish_match(1, "IPPON")
+	main.flush_match_over_overlay()
+	_assert(main.btn_rematch.text == "VIEW BRACKET", "P6.9 MatchOverOverlay did not switch to English: %s" % main.btn_rematch.text)
+	main.return_to_title()
+
+	# Persistence round-trip for language via temp file (does not touch user://settings.cfg or records.json)
+	var tmp_cfg_p69: String = "user://test_p69_settings.cfg"
+	var sm_l1 := SettingsManager.new()
+	sm_l1.set_language("en")
+	_assert(sm_l1.save_settings(tmp_cfg_p69) == OK, "P6.9 language save failed")
+	var sm_l2 := SettingsManager.new()
+	sm_l2.load_settings(tmp_cfg_p69)
+	_assert(sm_l2.language == "en" and I18n.get_locale() == "en", "P6.9 language load failed")
+	sm_l2.reset_defaults(false, tmp_cfg_p69)
+	_assert(sm_l2.language == "es" and I18n.get_locale() == "es", "P6.9 reset_defaults must restore 'es'")
+	if FileAccess.file_exists(tmp_cfg_p69):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_cfg_p69))
+
+	# Restore Spanish on main cleanly
+	main.settings.set_language("es")
+	main.apply_localization()
+	_assert(main.btn_play.text == "JUGAR" and main.btn_opt_language.text == "Idioma: ESPAÑOL", "P6.9 failed restoring Spanish cleanly")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DRILL_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 PILAR6_5_STATS_DRILLS_OK=1 PILAR6_6_AUDIO_ATMOS_OK=1 PILAR6_7_GAMEPAD_OK=1 PILAR6_8_TOURNAMENT_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, sweep_jerr, drill_jerr, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DRILL_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 PILAR6_5_STATS_DRILLS_OK=1 PILAR6_6_AUDIO_ATMOS_OK=1 PILAR6_7_GAMEPAD_OK=1 PILAR6_8_TOURNAMENT_OK=1 PILAR6_9_I18N_OK=1 I18N_KEYS=%d AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, sweep_jerr, drill_jerr, dl_dx, head_ang_vel, head_rel_rot, int(i18n_val.get("count", 0)), at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()

@@ -67,6 +67,7 @@ var skip_intro: bool = false
 var title_demo_enabled: bool = true
 var p1_mouse_enabled: bool = true
 var show_action_dock: bool = true
+var language: String = "es"
 var gamepad_glyph_mode: String = "auto"
 var active_input_device: String = "kbm"
 var p1_keybinds: Dictionary = DEFAULT_KEYBINDS.duplicate()
@@ -110,6 +111,15 @@ func get_gamepad_glyph_mode_label() -> String:
 		_: return "AUTO"
 
 
+func set_language(lang: String) -> String:
+	language = I18n.set_locale(lang)
+	return language
+
+
+func cycle_language() -> String:
+	return set_language("en" if language == "es" else "es")
+
+
 func set_active_input_device(mode: String) -> void:
 	active_input_device = "gamepad" if mode == "gamepad" else "kbm"
 
@@ -117,13 +127,17 @@ func set_active_input_device(mode: String) -> void:
 func get_connected_joypads_status() -> String:
 	var pads: Array[int] = Input.get_connected_joypads()
 	if pads.size() >= 2:
-		return "Mandos: P1 + P2 Conectados"
+		return I18n.t("joy.both")
 	if pads.size() == 1:
-		return "Mandos: P1 Conectado"
-	return "Mandos: Ninguno detectado"
+		return I18n.t("joy.p1")
+	return I18n.t("joy.none")
 
 
 func get_action_prompt_label(action_id: String, mouse_enabled: bool = true) -> String:
+	var back_pre: String = I18n.t("prompt.back_prefix")
+	var lmb_lbl: String = I18n.t("prompt.lmb")
+	var rmb_lbl: String = I18n.t("prompt.rmb")
+	var spc_lbl: String = I18n.t("prompt.space")
 	if active_input_device == "gamepad":
 		var is_ps: bool = get_effective_glyph_style() == "ps"
 		match action_id:
@@ -134,18 +148,18 @@ func get_action_prompt_label(action_id: String, mouse_enabled: bool = true) -> S
 			"seoi": return "△" if is_ps else "Y"
 			"leg": return "✕" if is_ps else "A"
 			"focus": return "L2"
-			"back_grab": return "Atrás+□" if is_ps else "Atrás+X"
-			"back_seoi": return "Atrás+△" if is_ps else "Atrás+Y"
+			"back_grab": return back_pre + ("□" if is_ps else "X")
+			"back_seoi": return back_pre + ("△" if is_ps else "Y")
 	match action_id:
 		"move": return "%s/%s" % [get_key_label("move_left"), get_key_label("move_right")]
 		"up": return get_key_label("p1_up")
 		"down": return get_key_label("defend")
-		"grab": return "Clic Izq" if mouse_enabled else get_key_label("grip")
-		"seoi": return "Clic Der" if mouse_enabled else get_key_label("throw")
-		"leg": return "Espacio" if mouse_enabled else get_key_label("leg_attack")
+		"grab": return lmb_lbl if mouse_enabled else get_key_label("grip")
+		"seoi": return rmb_lbl if mouse_enabled else get_key_label("throw")
+		"leg": return spc_lbl if mouse_enabled else get_key_label("leg_attack")
 		"focus": return "Shift / %s" % get_key_label("slow_mo")
-		"back_grab": return "Atrás+%s" % ("Clic Izq" if mouse_enabled else get_key_label("grip"))
-		"back_seoi": return "Atrás+%s" % ("Clic Der" if mouse_enabled else get_key_label("throw"))
+		"back_grab": return back_pre + (lmb_lbl if mouse_enabled else get_key_label("grip"))
+		"back_seoi": return back_pre + (rmb_lbl if mouse_enabled else get_key_label("throw"))
 		_: return get_key_label(action_id)
 
 
@@ -218,6 +232,7 @@ func load_settings(path: String = DEFAULT_PATH) -> void:
 	p1_mouse_enabled = bool(cfg.get_value("controls", "p1_mouse_enabled", true))
 	show_action_dock = bool(cfg.get_value("controls", "show_action_dock", true))
 	gamepad_glyph_mode = _sanitize_glyph_mode(str(cfg.get_value("controls", "gamepad_glyph_mode", "auto")))
+	language = I18n.set_locale(str(cfg.get_value("general", "language", "es")))
 
 	var loaded_binds: Dictionary = DEFAULT_KEYBINDS.duplicate()
 	var used_keys: Array[int] = []
@@ -260,6 +275,7 @@ func save_settings(path: String = DEFAULT_PATH) -> Error:
 	cfg.set_value("controls", "p1_mouse_enabled", p1_mouse_enabled)
 	cfg.set_value("controls", "show_action_dock", show_action_dock)
 	cfg.set_value("controls", "gamepad_glyph_mode", _sanitize_glyph_mode(gamepad_glyph_mode))
+	cfg.set_value("general", "language", I18n.normalize_locale(language))
 	for slot: String in KEYBIND_SLOTS:
 		cfg.set_value("keybinds", slot, int(p1_keybinds.get(slot, DEFAULT_KEYBINDS[slot])))
 	return cfg.save(path)
@@ -288,6 +304,7 @@ func reset_defaults(save_now: bool = false, path: String = DEFAULT_PATH) -> void
 	title_demo_enabled = true
 	p1_mouse_enabled = true
 	show_action_dock = true
+	language = I18n.set_locale("es")
 	gamepad_glyph_mode = "auto"
 	p1_keybinds = DEFAULT_KEYBINDS.duplicate()
 	apply_keybinds_to_input_map()
@@ -500,6 +517,7 @@ func apply_gamepad_bindings() -> void:
 
 
 func apply_all(sfx: SoundFx = null, music: DojoMusic = null) -> void:
+	language = I18n.set_locale(language)
 	apply_keybinds_to_input_map()
 	apply_gamepad_bindings()
 	apply_to_sound(sfx)

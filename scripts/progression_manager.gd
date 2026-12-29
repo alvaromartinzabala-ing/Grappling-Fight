@@ -417,6 +417,22 @@ static func get_achievement_info(ach_id: String) -> Dictionary:
 	return {}
 
 
+static func get_achievement_title(ach_id: String) -> String:
+	return I18n.t("ach.%s.title" % ach_id)
+
+
+static func get_achievement_desc(ach_id: String) -> String:
+	return I18n.t("ach.%s.desc" % ach_id)
+
+
+static func get_cosmetic_label(cos_id: String) -> String:
+	return I18n.t("cos.%s" % cos_id)
+
+
+static func get_theme_label(theme_id: String) -> String:
+	return I18n.t("theme.%s" % theme_id)
+
+
 func is_cosmetic_unlocked(cos_id: String) -> bool:
 	for info: Dictionary in COSMETICS:
 		if str(info["id"]) != cos_id:
@@ -432,10 +448,7 @@ func is_cosmetic_unlocked(cos_id: String) -> bool:
 
 
 static func get_cosmetic_req_label(cos_id: String) -> String:
-	for info: Dictionary in COSMETICS:
-		if str(info["id"]) == cos_id:
-			return str(info["req_text"])
-	return ""
+	return I18n.t("cos.req.%s" % cos_id)
 
 
 func select_cosmetic(cos_id: String) -> bool:
@@ -509,10 +522,7 @@ func is_dojo_theme_unlocked(theme_id: String) -> bool:
 
 
 static func get_theme_req_label(theme_id: String) -> String:
-	for info: Dictionary in DOJO_THEMES:
-		if str(info["id"]) == theme_id:
-			return str(info["req_text"])
-	return ""
+	return I18n.t("theme.req.%s" % theme_id)
 
 
 func select_dojo_theme(theme_id: String) -> bool:
@@ -531,11 +541,11 @@ func get_mode_win_rate(mode_id: String) -> float:
 
 func get_favorite_finish_label() -> String:
 	var names: Dictionary = {
-		"ippon": "Ippon",
-		"submission": "Sumisión",
-		"pin": "Pin",
-		"points": "Puntos",
-		"tech_fall": "Tech Fall",
+		"ippon": I18n.t("tour.method_ippon"),
+		"submission": I18n.t("tour.method_sub"),
+		"pin": I18n.t("tour.method_pin"),
+		"points": I18n.t("tour.method_points"),
+		"tech_fall": I18n.t("tour.method_tech"),
 	}
 	var best_k: String = ""
 	var best_v: int = 0
@@ -544,18 +554,10 @@ func get_favorite_finish_label() -> String:
 		if v > best_v:
 			best_v = v
 			best_k = k
-	return str(names[best_k]) if best_k != "" else "—"
+	return str(names[best_k]) if best_k != "" else I18n.t("common.none_dash")
 
 
 func get_top_submission_label() -> String:
-	var names: Dictionary = {
-		"guillotine": "Guillotina",
-		"rear_naked_choke": "Mataleón",
-		"arm_triangle": "Tri. Brazo",
-		"ankle_lock": "Tobillo",
-		"armbar": "Armbar",
-		"collar_choke": "Solapa",
-	}
 	var best_k: String = ""
 	var best_v: int = 0
 	for k: String in SUB_IDS:
@@ -563,7 +565,7 @@ func get_top_submission_label() -> String:
 		if v > best_v:
 			best_v = v
 			best_k = k
-	return str(names[best_k]) if best_k != "" else "—"
+	return I18n.t("sub.short.%s" % best_k) if best_k != "" else I18n.t("common.none_dash")
 
 
 func get_avg_duration_sec() -> float:
@@ -573,17 +575,9 @@ func get_avg_duration_sec() -> float:
 
 
 static func get_highest_belt_label(belt_idx: int) -> String:
-	match belt_idx:
-		0:
-			return "Blanco"
-		1:
-			return "Azul"
-		2:
-			return "Violeta"
-		3:
-			return "Negro"
-		_:
-			return "—"
+	if belt_idx >= 0 and belt_idx <= 3:
+		return I18n.t("belt.%d" % belt_idx)
+	return I18n.t("common.none_dash")
 
 
 static func get_cosmetic_palette(cos_id: String, attire_mode: String, wrestling_singlet: bool) -> Dictionary:

@@ -31,10 +31,21 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 static func get_archetype_label(arch: String) -> String:
 	match arch:
-		"thrower": return "Proyecciones"
-		"wrestler": return "Lucha"
-		"ground": return "Suelo"
-		_: return "Equilibrado"
+		"thrower": return I18n.t("tour.arch_thrower")
+		"wrestler": return I18n.t("tour.arch_wrestler")
+		"ground": return I18n.t("tour.arch_ground")
+		_: return I18n.t("tour.arch_balanced")
+
+
+static func get_method_label(method: String) -> String:
+	match method:
+		"Ippon": return I18n.t("tour.method_ippon")
+		"Waza-ari": return I18n.t("tour.method_waza")
+		"Sumisión", "Submission": return I18n.t("tour.method_sub")
+		"Pin": return I18n.t("tour.method_pin")
+		"Tech Fall": return I18n.t("tour.method_tech")
+		"Decisión", "Decision": return I18n.t("tour.method_decision")
+		_: return I18n.t("tour.method_points")
 
 
 static func get_legal_archetypes(p_ruleset: String) -> Array[String]:
@@ -148,23 +159,23 @@ func start_tournament(p_size: int, p_ruleset: String, p_attire: String, p_base_b
 func get_round_title(r_idx: int = -1) -> String:
 	var idx: int = current_round_idx if r_idx < 0 else r_idx
 	if size == 4:
-		return "SEMIFINAL" if idx == 0 else "FINAL"
+		return I18n.t("tour.sf") if idx == 0 else I18n.t("tour.final")
 	if idx == 0:
-		return "CUARTOS DE FINAL"
+		return I18n.t("tour.qf")
 	if idx == 1:
-		return "SEMIFINAL"
-	return "FINAL"
+		return I18n.t("tour.sf")
+	return I18n.t("tour.final")
 
 
 func get_round_short_label(r_idx: int = -1) -> String:
 	var idx: int = current_round_idx if r_idx < 0 else r_idx
 	if size == 4:
-		return "SEMIFINAL" if idx == 0 else "FINAL"
+		return I18n.t("tour.sf_short") if idx == 0 else I18n.t("tour.final_short")
 	if idx == 0:
-		return "CUARTOS"
+		return I18n.t("tour.qf_short")
 	if idx == 1:
-		return "SEMIFINAL"
-	return "FINAL"
+		return I18n.t("tour.sf_short")
+	return I18n.t("tour.final_short")
 
 
 func get_current_p1_match() -> Dictionary:

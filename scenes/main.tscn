@@ -662,6 +662,12 @@ custom_minimum_size = Vector2(0, 26)
 text = "Reportar problema"
 theme_override_font_sizes/font_size = 11
 
+[node name="LangPillBtn" type="Button" parent="HUD/TitleScreen/LeftRail/VBox/FooterRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(54, 26)
+text = "ES / EN"
+theme_override_font_sizes/font_size = 11
+
 [node name="UpdateStatusLabel" type="Label" parent="HUD/TitleScreen/LeftRail/VBox"]
 visible = false
 layout_mode = 2
@@ -1202,6 +1208,12 @@ layout_mode = 2
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/separation = 10
+
+[node name="LanguageBtn" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 36)
+text = "Idioma: ESPAÑOL"
+theme_override_font_sizes/font_size = 15
 
 [node name="FullscreenToggle" type="CheckButton" parent="HUD/OptionsScreen/Center/Card/VBox/VideoPane"]
 layout_mode = 2

@@ -18,14 +18,9 @@ var _mouse_enabled: bool = true
 
 
 static func get_lesson_title(idx: int) -> String:
-	match idx:
-		0: return "MOVIMIENTO Y DEFENSA (S)"
-		1: return "AGARRE Y DESEQUILIBRIO"
-		2: return "PROYECCIÓN DE PIE"
-		3: return "DERRIBO A PIERNA"
-		4: return "SUELO: PRESIÓN Y PASE"
-		5: return "FINALIZAR POR SUMISIÓN"
-		_: return "ENTRENAMIENTO"
+	if idx >= 0 and idx < TOTAL_LESSONS:
+		return I18n.t("tut.title.%d" % idx)
+	return I18n.t("tut.title.default")
 
 
 static func get_lesson_instruction(
@@ -36,16 +31,16 @@ static func get_lesson_instruction(
 	key_spec: String = "H",
 	key_def: String = "S"
 ) -> String:
-	var k_grab: String = ("Clic Izq / " + key_grab) if mouse_enabled else key_grab
-	var k_throw: String = ("Clic Der / " + key_throw) if mouse_enabled else key_throw
-	var k_spec: String = ("Espacio / " + key_spec) if mouse_enabled else key_spec
+	var k_grab: String = (I18n.t("prompt.lmb") + " / " + key_grab) if mouse_enabled else key_grab
+	var k_throw: String = (I18n.t("prompt.rmb") + " / " + key_throw) if mouse_enabled else key_throw
+	var k_spec: String = (I18n.t("prompt.space") + " / " + key_spec) if mouse_enabled else key_spec
 	match idx:
-		0: return "Acércate (A/D) y mantén %s para bloquear el ataque (BOGYO o SPRAWL)." % key_def
-		1: return "Agarra con %s y tira o empuja (A/D) hasta desequilibrar al rival." % k_grab
-		2: return "Con agarre y desequilibrio, proyecta al rival con %s." % k_throw
-		3: return "Conecta un derribo a pierna con %s para ir al suelo." % k_spec
-		4: return "Mantén %s (sprawl/framing), empuja con A/D y pulsa %s (paso pesado o puente Upa)." % [key_def, k_throw]
-		5: return "Pulsa %s / L cerca del rival en la lona, alinea con A/D en oro y mantén %s hasta TAP!" % [k_spec, k_grab]
+		0: return I18n.t("tut.instr.0", [key_def])
+		1: return I18n.t("tut.instr.1", [k_grab])
+		2: return I18n.t("tut.instr.2", [k_throw])
+		3: return I18n.t("tut.instr.3", [k_spec])
+		4: return I18n.t("tut.instr.4", [key_def, k_throw])
+		5: return I18n.t("tut.instr.5", [k_spec, k_grab])
 		_: return ""
 
 
