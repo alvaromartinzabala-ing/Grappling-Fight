@@ -2115,9 +2115,97 @@ func _run_checks() -> void:
 	var gt3: float = ai_gt.get_ground_tactics_chance()
 	_assert(is_equal_approx(gt0, 0.10) and is_equal_approx(gt1, 0.30) and is_equal_approx(gt2, 0.55) and is_equal_approx(gt3, 0.80), "P6.4 AI ground tactics chances mismatch")
 
+	# (23) Pilar 6.5 — Post-match stats card & 6 situational drills in Free Practice
+	main.start_match(true, 1, "grappling", "gi", false)
+	await physics_frame
+	var st_init: Dictionary = main.get_match_stats()
+	_assert(int(st_init[1]["takedowns_attempted"]) == 0 and int(st_init[1]["sub_attempts"]) == 0 and is_equal_approx(float(st_init[1]["top_control_sec"]), 0.0), "P6.5 start_match did not reset _match_stats")
+	# Fire real combat stat hooks
+	main._on_tsukuri_started(1, "seoi")
+	main._on_shoot_started(2, "double_leg")
+	main._on_feint_chain_event(1, "feint", "seoi", "")
+	main._on_feint_chain_event(1, "chain", "seoi", "osoto")
+	main._on_grip_broken(1)
+	main._on_submission_window(1, 2, GroundJudge.SUB_ARMBAR)
+	main._on_submission_active_defense(2, true)
+	main._on_impact_consequence(2, "ukemi", 0.5, Vector2(0.0, -4.0))
+	main.p2.stamina = 76.0
+	main._prev_stamina[2] = 100.0
+	main._on_impact_consequence(2, "head_slam", 0.7, Vector2(0.0, -4.0))
+	# Accumulate real top_control_sec in consolidated POS_GUARD
+	main.p1.place_in_pose(Vector2(-42.0, -22.0), -PI * 0.5)
+	main.p2.place_in_pose(Vector2(48.0, -48.0), -0.72)
+	main.ground_judge.active = true
+	main.ground_judge.current_pos = GroundJudge.POS_GUARD
+	main.ground_judge.top_id = 2
+	main.ground_judge.bottom_id = 1
+	for _i in range(18):
+		await physics_frame
+	var st_after: Dictionary = main.get_match_stats()
+	_assert(int(st_after[1]["takedowns_attempted"]) == 1 and int(st_after[2]["takedowns_attempted"]) == 1, "P6.5 takedowns_attempted mismatch")
+	_assert(int(st_after[1]["feints"]) == 1 and int(st_after[1]["chains_landed"]) == 1, "P6.5 feint/chain stats mismatch")
+	_assert(int(st_after[1]["grip_breaks"]) == 1 and int(st_after[2]["ukemi_saved"]) == 1, "P6.5 grip_break/ukemi stats mismatch")
+	_assert(int(st_after[1]["sub_attempts"]) == 1 and int(st_after[2]["sub_active_defenses"]) == 1, "P6.5 sub stats mismatch")
+	_assert(float(st_after[1]["impact_damage"]) >= 20.0, "P6.5 impact_damage not recorded: %.1f" % float(st_after[1]["impact_damage"]))
+	_assert(float(st_after[2]["top_control_sec"]) >= 0.15, "P6.5 top_control_sec did not accumulate: %.3f" % float(st_after[2]["top_control_sec"]))
+	main._finish_match(1, "SUMISIÓN — MATALEÓN")
+	main.flush_match_over_overlay()
+	_assert(main._stats_card_panel != null and main._stats_card_panel.visible and main.btn_rematch.has_focus(), "P6.5 MatchStatsCard not visible or focus lost")
+	_assert(str((main._stats_row_refs[0]["v1"] as Label).text).contains("/ 1") and str((main._stats_row_refs[3]["lbl"] as Label).text) == "Sumisiones · Cadera", "P6.5 stats card labels mismatch in grappling")
+	# Judo switches row 4 cleanly to Cadenas · Fintas and resets stats on new match
+	main.start_match(true, 1, "judo", "gi", false)
+	await physics_frame
+	var st_new: Dictionary = main.get_match_stats()
+	_assert(int(st_new[1]["takedowns_attempted"]) == 0 and float(st_new[1]["impact_damage"]) == 0.0 and float(st_new[2]["top_control_sec"]) == 0.0, "P6.5 new match did not clear _match_stats")
+	main._refresh_match_stats_card()
+	_assert(str((main._stats_row_refs[3]["lbl"] as Label).text) == "Cadenas · Fintas", "P6.5 stats card row 4 must show Cadenas · Fintas in judo")
+
+	# Strict drill legality across disciplines
+	_assert(not main.is_drill_allowed("defend_double_leg", "judo") and not main.is_drill_allowed("escape_submission", "judo"), "P6.5 judo must block legs & submission drills")
+	_assert(not main.is_drill_allowed("escape_submission", "wrestling") and main.is_drill_allowed("defend_double_leg", "wrestling"), "P6.5 wrestling must block submission drill and allow leg drill")
+	main.start_practice_free("judo", "gi", "idle", "defend_double_leg")
+	_assert(main.get_practice_drill() == "free" and main.ai.practice_drill == "", "P6.5 judo illegal drill must fallback to free")
+	main.start_practice_free("wrestling", "nogi", "idle", "escape_submission")
+	_assert(main.get_practice_drill() == "free" and main.ai.practice_drill == "", "P6.5 wrestling illegal drill must fallback to free")
+
+	# Verify all 6 drills start cleanly with J_ERR <= 8.0 px and R restarts active drill
+	var drill_jerr: float = 0.0
+	var rec_before_drills: int = main.progression.total_wins + main.progression.total_losses
+	for d_check: String in ["guard_bottom", "escape_mount", "break_dominant_grip", "escape_submission", "defend_double_leg"]:
+		var d_mode: String = "grappling"
+		main.start_practice_free(d_mode, "gi", "idle", d_check)
+		_assert(main.get_practice_drill() == d_check and main.ai.practice_drill == d_check and main._drill_pill.visible, "P6.5 drill %s did not activate cleanly" % d_check)
+		if d_check == "guard_bottom":
+			_assert(main.ground_judge.current_pos == GroundJudge.POS_GUARD and is_equal_approx(main.ground_judge.guard_posture, 0.55), "P6.5 guard_bottom setup mismatch")
+		elif d_check == "escape_mount":
+			_assert(main.ground_judge.current_pos == GroundJudge.POS_MOUNT and main.ground_judge.top_id == 2, "P6.5 escape_mount setup mismatch")
+		elif d_check == "break_dominant_grip":
+			_assert(main.p2.is_gripping and main.p2.grip_tier == 2, "P6.5 break_dominant_grip must start with P2 grip_tier == 2")
+		elif d_check == "escape_submission":
+			_assert(main.ground_judge.sub_active and main.ground_judge.sub_progress >= 0.30, "P6.5 escape_submission must start active sub >= 0.30")
+		for _i in range(18):
+			await physics_frame
+			drill_jerr = maxf(drill_jerr, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+	_assert(drill_jerr <= MAX_JOINT_ERR_PX, "P6.5 drills J_ERR exceeded 8.0 px: %.3f" % drill_jerr)
+	# Restart via R keeps active drill
+	main.start_practice_free("grappling", "gi", "idle", "escape_mount")
+	await physics_frame
+	main.ground_judge.current_pos = GroundJudge.POS_GUARD
+	main.reset_round()
+	await physics_frame
+	_assert(main.get_practice_drill() == "escape_mount" and main.ground_judge.current_pos == GroundJudge.POS_MOUNT, "P6.5 reset_round must repeat active drill")
+	_assert(main.progression.total_wins + main.progression.total_losses == rec_before_drills, "P6.5 drills must not contaminate records")
+
+	# Strict cleanup on return_to_title() and official start_match()
+	main.return_to_title()
+	_assert(main.get_practice_drill() == "free" and main.ai.practice_drill == "" and not main._drill_pill.visible, "P6.5 return_to_title did not clear drill")
+	main.start_practice_free("grappling", "gi", "idle", "guard_bottom")
+	main.start_match(true, 1, "grappling", "gi", false)
+	_assert(main.get_practice_drill() == "free" and main.ai.practice_drill == "" and not main._drill_pill.visible, "P6.5 official start_match did not clear drill")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
-		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, sweep_jerr, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DRILL_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 PILAR6_5_STATS_DRILLS_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, sweep_jerr, drill_jerr, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 
 	main.queue_free()

@@ -392,6 +392,40 @@ var _capture_pilar6_1: bool = false
 var _capture_pilar6_2: bool = false
 var _capture_pilar6_3: bool = false
 var _capture_pilar6_4: bool = false
+var _capture_pilar6_5: bool = false
+const DRILL_ORDER: Array[String] = [
+	"free",
+	"guard_bottom",
+	"defend_double_leg",
+	"escape_mount",
+	"break_dominant_grip",
+	"escape_submission",
+]
+const DRILL_LABELS: Dictionary = {
+	"free": "LIBRE",
+	"guard_bottom": "GUARDIA ABAJO",
+	"defend_double_leg": "DEF. PIERNAS",
+	"escape_mount": "ESC. MONTADA",
+	"break_dominant_grip": "ROMPER AGARRE",
+	"escape_submission": "ESC. SUMISIÓN",
+}
+const DRILL_SHORT_LABELS: Dictionary = {
+	"free": "LIBRE",
+	"guard_bottom": "GUARDIA ABAJO",
+	"defend_double_leg": "DEFENDER PIERNAS",
+	"escape_mount": "ESCAPAR MONTADA",
+	"break_dominant_grip": "ROMPER AGARRE",
+	"escape_submission": "ESCAPAR SUMISIÓN",
+}
+var _match_stats: Dictionary = {}
+var _prev_stamina: Dictionary = {1: 100.0, 2: 100.0}
+var _practice_drill: String = "free"
+var _free_drill_buttons: Dictionary = {}
+var _pause_drill_buttons: Dictionary = {}
+var _stats_card_panel: PanelContainer = null
+var _stats_row_refs: Array[Dictionary] = []
+var _drill_pill: PanelContainer = null
+var _drill_pill_label: Label = null
 var _boot_pending_cleared: bool = false
 var _capture_release_check: bool = false
 var _capture_frame: int = 0
@@ -520,6 +554,9 @@ func _ready() -> void:
 	backdrop.draw.connect(_draw_dojo)
 	grip_overlay.draw.connect(_draw_overlay)
 	_build_focus_hud()
+	_build_match_stats_card()
+	_build_drill_selectors()
+	_build_drill_pill()
 	_wire_ground_signals()
 	tutorial.lesson_started.connect(_on_tutorial_lesson_started)
 	tutorial.lesson_completed.connect(_on_tutorial_lesson_completed)
@@ -533,7 +570,17 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar6-4" in uargs:
+	if "--capture-pilar6-5" in uargs:
+		_capture_pilar6_5 = true
+		_capture_dir = "/tmp/gf_pilar6_5"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_frame = 0
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+		progression.persistence_enabled = false
+	elif "--capture-pilar6-4" in uargs:
 		_capture_pilar6_4 = true
 		_capture_dir = "/tmp/gf_pilar6_4"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -812,6 +859,392 @@ func _build_focus_hud() -> void:
 	_focus_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_focus_bar_wrap.add_child(_focus_hint_label)
 	hud.add_child(_focus_bar_wrap)
+
+
+func _make_empty_fighter_stats() -> Dictionary:
+	return {
+		"takedowns_attempted": 0,
+		"takedowns_landed": 0,
+		"top_control_sec": 0.0,
+		"ukemi_saved": 0,
+		"grip_breaks": 0,
+		"chains_landed": 0,
+		"feints": 0,
+		"sub_attempts": 0,
+		"sub_active_defenses": 0,
+		"impact_damage": 0.0,
+	}
+
+
+func _reset_match_stats() -> void:
+	_match_stats = {
+		1: _make_empty_fighter_stats(),
+		2: _make_empty_fighter_stats(),
+	}
+
+
+func _can_record_match_stats() -> bool:
+	return match_state == "playing" and not title_demo_active
+
+
+func get_match_stats() -> Dictionary:
+	if _match_stats.is_empty():
+		_reset_match_stats()
+	return {
+		1: (_match_stats[1] as Dictionary).duplicate(),
+		2: (_match_stats[2] as Dictionary).duplicate(),
+	}
+
+
+func _build_match_stats_card() -> void:
+	var over_card: PanelContainer = $HUD/MatchOverOverlay/Center/OverCard as PanelContainer
+	var vbox: VBoxContainer = $HUD/MatchOverOverlay/Center/OverCard/VBox as VBoxContainer
+	if over_card == null or vbox == null:
+		return
+	over_card.custom_minimum_size.x = 620.0
+	vbox.add_theme_constant_override("separation", 10)
+	_stats_card_panel = PanelContainer.new()
+	_stats_card_panel.name = "MatchStatsCard"
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.06, 0.05, 0.88)
+	sb.border_color = Color(0.851, 0.663, 0.306, 0.45)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(8)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	_stats_card_panel.add_theme_stylebox_override("panel", sb)
+
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", 6)
+	_stats_card_panel.add_child(inner)
+
+	var bold_font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 8)
+	var h1 := Label.new()
+	h1.text = "BLANCO (P1)"
+	h1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h1.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	h1.add_theme_font_override("font", bold_font)
+	h1.add_theme_font_size_override("font_size", 14)
+	h1.add_theme_color_override("font_color", Color("F2E8D0"))
+	var hm := Label.new()
+	hm.text = "ESTADÍSTICA"
+	hm.custom_minimum_size.x = 200.0
+	hm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hm.add_theme_font_override("font", bold_font)
+	hm.add_theme_font_size_override("font_size", 13)
+	hm.add_theme_color_override("font_color", UiThemeBuilder.GOLD)
+	var h2 := Label.new()
+	h2.text = "AZUL (P2)"
+	h2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h2.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h2.add_theme_font_override("font", bold_font)
+	h2.add_theme_font_size_override("font_size", 14)
+	h2.add_theme_color_override("font_color", Color("6AA4F5"))
+	hdr.add_child(h1)
+	hdr.add_child(hm)
+	hdr.add_child(h2)
+	inner.add_child(hdr)
+
+	var sep := HSeparator.new()
+	sep.modulate = Color(1.0, 1.0, 1.0, 0.35)
+	inner.add_child(sep)
+
+	_stats_row_refs.clear()
+	for _i in range(5):
+		var row_wrap := VBoxContainer.new()
+		row_wrap.add_theme_constant_override("separation", 2)
+		var rline := HBoxContainer.new()
+		rline.add_theme_constant_override("separation", 8)
+		var v1 := Label.new()
+		v1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v1.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		v1.add_theme_font_override("font", bold_font)
+		v1.add_theme_font_size_override("font_size", 15)
+		var rlbl := Label.new()
+		rlbl.custom_minimum_size.x = 200.0
+		rlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rlbl.add_theme_font_size_override("font_size", 14)
+		rlbl.add_theme_color_override("font_color", Color("C2B69E"))
+		var v2 := Label.new()
+		v2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v2.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		v2.add_theme_font_override("font", bold_font)
+		v2.add_theme_font_size_override("font_size", 15)
+		rline.add_child(v1)
+		rline.add_child(rlbl)
+		rline.add_child(v2)
+		row_wrap.add_child(rline)
+
+		var bar_wrap := Control.new()
+		bar_wrap.custom_minimum_size = Vector2(0.0, 4.0)
+		var bar_bg := ColorRect.new()
+		bar_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		bar_bg.color = Color(0.18, 0.15, 0.12, 0.85)
+		var fill_l := ColorRect.new()
+		fill_l.color = Color("F2E8D0", 0.80)
+		var fill_r := ColorRect.new()
+		fill_r.color = Color("5996F0", 0.85)
+		bar_wrap.add_child(bar_bg)
+		bar_wrap.add_child(fill_l)
+		bar_wrap.add_child(fill_r)
+		row_wrap.add_child(bar_wrap)
+		inner.add_child(row_wrap)
+		_stats_row_refs.append({
+			"v1": v1, "lbl": rlbl, "v2": v2,
+			"fill_l": fill_l, "fill_r": fill_r, "wrap": bar_wrap,
+		})
+
+	vbox.add_child(_stats_card_panel)
+	vbox.move_child(_stats_card_panel, stats_label.get_index() + 1)
+	stats_label.visible = false
+	_reset_match_stats()
+
+
+func _format_mm_ss(sec_val: float) -> String:
+	var whole: int = maxi(0, int(round(sec_val)))
+	return "%02d:%02d" % [whole / 60, whole % 60]
+
+
+func _refresh_match_stats_card() -> void:
+	if _stats_row_refs.size() < 5:
+		return
+	if _match_stats.is_empty():
+		_reset_match_stats()
+	var s1: Dictionary = _match_stats[1]
+	var s2: Dictionary = _match_stats[2]
+	var td1_l: int = int(s1["takedowns_landed"])
+	var td1_a: int = int(s1["takedowns_attempted"])
+	var td2_l: int = int(s2["takedowns_landed"])
+	var td2_a: int = int(s2["takedowns_attempted"])
+	var c1: float = float(s1["top_control_sec"])
+	var c2: float = float(s2["top_control_sec"])
+	var uk1: int = int(s1["ukemi_saved"])
+	var gb1: int = int(s1["grip_breaks"])
+	var uk2: int = int(s2["ukemi_saved"])
+	var gb2: int = int(s2["grip_breaks"])
+	var use_subs: bool = ruleset_mode == "grappling" or ruleset_mode == "sub_only"
+	var m4_lbl: String = "Sumisiones · Cadera" if use_subs else "Cadenas · Fintas"
+	var m4_1_a: int = int(s1["sub_attempts"]) if use_subs else int(s1["chains_landed"])
+	var m4_1_b: int = int(s1["sub_active_defenses"]) if use_subs else int(s1["feints"])
+	var m4_2_a: int = int(s2["sub_attempts"]) if use_subs else int(s2["chains_landed"])
+	var m4_2_b: int = int(s2["sub_active_defenses"]) if use_subs else int(s2["feints"])
+	var dmg1: int = int(round(float(s1["impact_damage"])))
+	var dmg2: int = int(round(float(s2["impact_damage"])))
+
+	var rows: Array[Dictionary] = [
+		{"lbl": "Derribos", "t1": "%d / %d" % [td1_l, td1_a], "t2": "%d / %d" % [td2_l, td2_a], "n1": float(td1_l) + float(td1_a) * 0.01, "n2": float(td2_l) + float(td2_a) * 0.01},
+		{"lbl": "Control superior", "t1": _format_mm_ss(c1), "t2": _format_mm_ss(c2), "n1": c1, "n2": c2},
+		{"lbl": "Ukemi · Romper", "t1": "%d · %d" % [uk1, gb1], "t2": "%d · %d" % [uk2, gb2], "n1": float(uk1 + gb1), "n2": float(uk2 + gb2)},
+		{"lbl": m4_lbl, "t1": "%d · %d" % [m4_1_a, m4_1_b], "t2": "%d · %d" % [m4_2_a, m4_2_b], "n1": float(m4_1_a + m4_1_b), "n2": float(m4_2_a + m4_2_b)},
+		{"lbl": "Daño por impacto", "t1": "%d" % dmg1, "t2": "%d" % dmg2, "n1": float(dmg1), "n2": float(dmg2)},
+	]
+	const BAR_HALF: float = 270.0
+	for idx in range(rows.size()):
+		var ref: Dictionary = _stats_row_refs[idx]
+		var rdata: Dictionary = rows[idx]
+		var v1: Label = ref["v1"] as Label
+		var rlbl: Label = ref["lbl"] as Label
+		var v2: Label = ref["v2"] as Label
+		var fl: ColorRect = ref["fill_l"] as ColorRect
+		var fr: ColorRect = ref["fill_r"] as ColorRect
+		var bwrap: Control = ref["wrap"] as Control
+		var n1: float = float(rdata["n1"])
+		var n2: float = float(rdata["n2"])
+		v1.text = str(rdata["t1"])
+		rlbl.text = str(rdata["lbl"])
+		v2.text = str(rdata["t2"])
+		v1.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT if n1 > n2 + 0.001 else Color("F2E8D0", 0.85))
+		v2.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT if n2 > n1 + 0.001 else Color("6AA4F5", 0.90))
+		var bar_half: float = bwrap.size.x * 0.5 if bwrap.size.x > 40.0 else BAR_HALF
+		var total: float = maxf(0.001, n1 + n2)
+		var lw: float = 0.0 if n1 <= 0.001 else clampf((n1 / total) * bar_half, 4.0, bar_half)
+		var rw: float = 0.0 if n2 <= 0.001 else clampf((n2 / total) * bar_half, 4.0, bar_half)
+		fl.position = Vector2(bar_half - lw, 0.0)
+		fl.size = Vector2(lw, 4.0)
+		fr.position = Vector2(bar_half, 0.0)
+		fr.size = Vector2(rw, 4.0)
+
+
+func is_drill_allowed(drill_id: String, ruleset: String) -> bool:
+	if drill_id == "defend_double_leg":
+		return ruleset != "judo"
+	if drill_id == "escape_submission":
+		return ruleset != "judo" and ruleset != "wrestling"
+	return drill_id in DRILL_ORDER
+
+
+func get_practice_drill() -> String:
+	return _practice_drill
+
+
+func set_practice_drill(drill_id: String, restart_if_live: bool = false) -> void:
+	var target_ruleset: String = ruleset_mode if (match_state == "playing" and practice_free_active) else _free_ruleset
+	var resolved: String = drill_id if is_drill_allowed(drill_id, target_ruleset) else "free"
+	_practice_drill = resolved
+	ai.practice_drill = "" if resolved == "free" else resolved
+	_refresh_practice_buttons()
+	if restart_if_live and match_state == "playing" and practice_free_active:
+		reset_round()
+	_update_drill_pill()
+
+
+func _build_drill_selectors() -> void:
+	var bold_font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
+	var free_card: PanelContainer = $HUD/PracticeOverlay/Center/Card as PanelContainer
+	if free_card != null:
+		free_card.custom_minimum_size.x = 880.0
+	var free_vbox: VBoxContainer = $HUD/PracticeOverlay/Center/Card/VBox/Cols/FreeCard/VBox as VBoxContainer
+	if free_vbox != null:
+		var lbl := Label.new()
+		lbl.text = "DRILL SITUACIONAL"
+		lbl.add_theme_font_override("font", bold_font)
+		lbl.add_theme_font_size_override("font_size", 14)
+		lbl.add_theme_color_override("font_color", UiThemeBuilder.GOLD)
+		var grid := GridContainer.new()
+		grid.name = "FreeDrillGrid"
+		grid.columns = 3
+		grid.add_theme_constant_override("h_separation", 6)
+		grid.add_theme_constant_override("v_separation", 6)
+		_free_drill_buttons.clear()
+		for did: String in DRILL_ORDER:
+			var b := Button.new()
+			b.text = str(DRILL_LABELS[did])
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.custom_minimum_size.y = 34.0
+			b.add_theme_font_size_override("font_size", 12)
+			b.pressed.connect(set_practice_drill.bind(did, false))
+			grid.add_child(b)
+			_free_drill_buttons[did] = b
+		var insert_idx: int = btn_start_free.get_index()
+		free_vbox.add_child(lbl)
+		free_vbox.move_child(lbl, insert_idx)
+		free_vbox.add_child(grid)
+		free_vbox.move_child(grid, insert_idx + 1)
+
+	if practice_pause_section != null:
+		var plbl := Label.new()
+		plbl.text = "DRILL SITUACIONAL"
+		plbl.add_theme_font_override("font", bold_font)
+		plbl.add_theme_font_size_override("font_size", 14)
+		plbl.add_theme_color_override("font_color", UiThemeBuilder.GOLD)
+		var pgrid := GridContainer.new()
+		pgrid.name = "PauseDrillGrid"
+		pgrid.columns = 2
+		pgrid.add_theme_constant_override("h_separation", 6)
+		pgrid.add_theme_constant_override("v_separation", 6)
+		_pause_drill_buttons.clear()
+		for did: String in DRILL_ORDER:
+			var pb := Button.new()
+			pb.text = str(DRILL_LABELS[did])
+			pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			pb.custom_minimum_size.y = 32.0
+			pb.add_theme_font_size_override("font_size", 12)
+			pb.pressed.connect(set_practice_drill.bind(did, true))
+			pgrid.add_child(pb)
+			_pause_drill_buttons[did] = pb
+		practice_pause_section.add_child(plbl)
+		practice_pause_section.add_child(pgrid)
+
+
+func _build_drill_pill() -> void:
+	var hud: CanvasLayer = $HUD as CanvasLayer
+	if hud == null:
+		return
+	_drill_pill = PanelContainer.new()
+	_drill_pill.name = "PracticeDrillPill"
+	_drill_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drill_pill.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_drill_pill.offset_left = 24.0
+	_drill_pill.offset_top = 98.0
+	_drill_pill.visible = false
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.10, 0.08, 0.06, 0.84)
+	sb.border_color = Color(0.851, 0.663, 0.306, 0.72)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	_drill_pill.add_theme_stylebox_override("panel", sb)
+	_drill_pill_label = Label.new()
+	_drill_pill_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drill_pill_label.add_theme_font_override("font", UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH))
+	_drill_pill_label.add_theme_font_size_override("font_size", 13)
+	_drill_pill_label.add_theme_color_override("font_color", UiThemeBuilder.GOLD_BRIGHT)
+	_drill_pill.add_child(_drill_pill_label)
+	hud.add_child(_drill_pill)
+
+
+func _update_drill_pill() -> void:
+	if _drill_pill == null or _drill_pill_label == null:
+		return
+	var show_pill: bool = match_state == "playing" and practice_free_active and _practice_drill != "free"
+	_drill_pill.visible = show_pill
+	if show_pill:
+		_drill_pill_label.text = "DRILL · %s · [R] Repetir" % str(DRILL_SHORT_LABELS.get(_practice_drill, _practice_drill.to_upper()))
+
+
+func _apply_practice_drill_setup() -> void:
+	if p1 == null or p2 == null:
+		return
+	p1.stamina = 100.0
+	p2.stamina = 100.0
+	_prev_stamina = {1: 100.0, 2: 100.0}
+	match _practice_drill:
+		"guard_bottom":
+			p1.place_in_pose(Vector2(-42.0, -22.0), -PI * 0.5)
+			p2.place_in_pose(Vector2(48.0, -48.0), -0.72)
+			p1.facing = 1
+			p2.facing = -1
+			ground_judge.active = true
+			ground_judge.current_pos = GroundJudge.POS_GUARD
+			ground_judge.top_id = 2
+			ground_judge.bottom_id = 1
+			ground_judge.guard_posture = 0.55
+			ground_judge._guard_posture_band = "mid"
+			ground_judge._exchange_was_controlled = true
+			ground_judge._sync_fighter_ground_state(p1, p2, 90.0, 90.0)
+			_show_banner("GUARDIA ABAJO", "Quebrar postura · Raspado de Tijera · Sumisión", Color("f5c556"), 0.85)
+		"defend_double_leg":
+			p1.place_in_pose(Vector2(-62.0, -96.0), 0.0)
+			p2.place_in_pose(Vector2(62.0, -96.0), 0.0)
+			p1.facing = 1
+			p2.facing = -1
+			_show_banner("DEFENDER PIERNAS", "Usa [S] Sprawl cuando ataque", Color("5ad1eb"), 0.85)
+		"escape_mount":
+			p1.place_in_pose(Vector2(0.0, -22.0), -PI * 0.5)
+			p2.place_in_pose(Vector2(-4.0, -52.0), -0.55)
+			p1.facing = 1
+			p2.facing = -1
+			ground_judge.active = true
+			ground_judge.current_pos = GroundJudge.POS_MOUNT
+			ground_judge.top_id = 2
+			ground_judge.bottom_id = 1
+			ground_judge._exchange_was_controlled = true
+			ground_judge._sync_fighter_ground_state(p1, p2, 30.0, 4.0)
+			_show_banner("ESCAPAR MONTADA", "Framing [S] · Puente Upa [Clic Der]", Color("f5c556"), 0.85)
+		"break_dominant_grip":
+			p1.place_in_pose(Vector2(-28.0, -96.0), 0.0)
+			p2.place_in_pose(Vector2(28.0, -96.0), 0.0)
+			p1.facing = 1
+			p2.facing = -1
+			p2.try_grab()
+			p2.try_dominant_grip()
+			_show_banner("ROMPER AGARRE", "Atrás + [Clic Izq] para soltar", Color("f28c63"), 0.85)
+		"escape_submission":
+			p1.place_in_pose(Vector2(-10.0, -34.0), -0.34)
+			p2.place_in_pose(Vector2(-36.0, -34.0), -0.44)
+			p1.facing = 1
+			p2.facing = 1
+			ground_judge.force_start_submission(2, p1, p2, GroundJudge.POS_BACK_CONTROL, GroundJudge.SUB_RNC)
+			ground_judge.sub_progress = 0.35
+			ground_judge.sub_def_window_cooldown = 0.85
+			_show_banner("ESCAPAR SUMISIÓN", "Espera el destello y pulsa [S]", Color("5EF0C8"), 0.85)
 
 
 func _draw_focus_vignette() -> void:
@@ -1323,7 +1756,7 @@ func _wire_ui() -> void:
 	btn_fdummy_idle.pressed.connect(_on_select_free_dummy.bind("idle"))
 	btn_fdummy_def.pressed.connect(_on_select_free_dummy.bind("defensive"))
 	btn_fdummy_spar.pressed.connect(_on_select_free_dummy.bind("light_sparring"))
-	btn_start_free.pressed.connect(func() -> void: start_practice_free(_free_ruleset, _free_attire, _free_dummy_mode))
+	btn_start_free.pressed.connect(func() -> void: start_practice_free(_free_ruleset, _free_attire, _free_dummy_mode, _practice_drill))
 	btn_practice_back.pressed.connect(return_to_title)
 
 	btn_dummy_idle.pressed.connect(set_practice_dummy.bind("idle"))
@@ -2313,6 +2746,7 @@ func open_practice_overlay() -> void:
 	setup_screen.visible = false
 	options_screen.visible = false
 	guide_overlay.visible = false
+	over_overlay.visible = false
 	tutorial_done_overlay.visible = false
 	_refresh_practice_buttons()
 	_fade_in_screen(practice_overlay)
@@ -2322,6 +2756,8 @@ func open_practice_overlay() -> void:
 func _on_select_free_full_grappling() -> void:
 	if _free_ruleset != "grappling" and _free_ruleset != "sub_only":
 		_free_ruleset = "grappling"
+	if not is_drill_allowed(_practice_drill, _free_ruleset):
+		_practice_drill = "free"
 	_refresh_practice_buttons()
 
 
@@ -2331,6 +2767,8 @@ func _on_select_free_mode(mode: String) -> void:
 		_free_attire = "nogi"
 	elif mode == "judo":
 		_free_attire = "gi"
+	if not is_drill_allowed(_practice_drill, _free_ruleset):
+		_practice_drill = "free"
 	_refresh_practice_buttons()
 
 
@@ -2372,18 +2810,32 @@ func _refresh_practice_buttons() -> void:
 	btn_live_nogi.text = "NO-GI (SINGLET)" if live_wrest else "NO-GI"
 	UiThemeBuilder.apply_toggle_button(btn_live_gi, attire_mode == "gi" and not live_wrest)
 	UiThemeBuilder.apply_toggle_button(btn_live_nogi, attire_mode == "nogi" or live_wrest)
+	for did: String in DRILL_ORDER:
+		var fb: Button = _free_drill_buttons.get(did, null) as Button
+		if fb != null:
+			var allowed_f: bool = is_drill_allowed(did, _free_ruleset)
+			fb.disabled = not allowed_f
+			UiThemeBuilder.apply_toggle_button(fb, _practice_drill == did and allowed_f)
+		var pb: Button = _pause_drill_buttons.get(did, null) as Button
+		if pb != null:
+			var allowed_p: bool = is_drill_allowed(did, ruleset_mode)
+			pb.disabled = not allowed_p
+			UiThemeBuilder.apply_toggle_button(pb, _practice_drill == did and allowed_p)
 
 
 func start_tutorial() -> void:
 	practice_free_active = false
+	_practice_drill = "free"
+	ai.practice_drill = ""
 	practice_overlay.visible = false
 	tutorial_done_overlay.visible = false
 	ai.practice_mode = "idle"
+	_update_drill_pill()
 	tutorial.start(p1_mouse_enabled)
 	_apply_tutorial_lesson_scene(0)
 
 
-func start_practice_free(ruleset: String = "grappling", attire: String = "nogi", dummy_mode: String = "idle") -> void:
+func start_practice_free(ruleset: String = "grappling", attire: String = "nogi", dummy_mode: String = "idle", drill: String = "free") -> void:
 	tutorial.stop()
 	tutorial_banner.visible = false
 	tutorial_done_overlay.visible = false
@@ -2391,10 +2843,13 @@ func start_practice_free(ruleset: String = "grappling", attire: String = "nogi",
 	_free_ruleset = ruleset
 	_free_attire = attire
 	_free_dummy_mode = dummy_mode
+	_practice_drill = drill if is_drill_allowed(drill, ruleset) else "free"
 	practice_free_active = true
 	ai.practice_mode = dummy_mode
+	ai.practice_drill = "" if _practice_drill == "free" else _practice_drill
 	start_match(true, 0, ruleset, attire, true)
 	_refresh_practice_buttons()
+	_update_drill_pill()
 
 
 func set_practice_dummy(mode: String) -> void:
@@ -2599,11 +3054,14 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 	_last_sub_id_completed = ""
 	if not keep_training:
 		practice_free_active = false
+		_practice_drill = "free"
 		tutorial.stop()
 		ai.practice_mode = ""
+		ai.practice_drill = ""
 		tutorial_banner.visible = false
 		tutorial_done_overlay.visible = false
 		practice_overlay.visible = false
+	_update_drill_pill()
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	_saved_time_scale = 1.0
@@ -2633,6 +3091,7 @@ func start_match(use_ai: bool, ai_diff: int, ruleset: String = "judo", attire: S
 	p2_waza_ari = 0
 	round_number = 0
 	_reset_stats()
+	_reset_match_stats()
 
 	match_state = "playing"
 	_input_grace_timer = 0.14
@@ -2700,6 +3159,9 @@ func start_title_demo(preset_idx: int = -1) -> void:
 	_demo_anchor_p2 = p2.torso.global_position
 	_demo_ai_p1.set_difficulty(1)
 	_demo_ai_p2.set_difficulty(2)
+	_demo_ai_p1.practice_drill = ""
+	_demo_ai_p2.practice_drill = ""
+	ai.practice_drill = ""
 	_demo_ai_p1.reset()
 	_demo_ai_p2.reset()
 	round_active = false
@@ -2768,6 +3230,7 @@ func return_to_title() -> void:
 	winner_side = 0
 	win_reason = ""
 	_reset_stats()
+	_reset_match_stats()
 	golden_score = false
 	draw_result = false
 	round_active = false
@@ -2785,8 +3248,11 @@ func return_to_title() -> void:
 	tutorial_banner.visible = false
 	tutorial_done_overlay.visible = false
 	practice_free_active = false
+	_practice_drill = "free"
 	tutorial.stop()
 	ai.practice_mode = ""
+	ai.practice_drill = ""
+	_update_drill_pill()
 	_vfx_particles.clear()
 	_vfx_rings.clear()
 	_vfx_callouts.clear()
@@ -2824,7 +3290,7 @@ func return_to_title() -> void:
 	if not _boot_pending_cleared and DisplayServer.get_name() != "headless":
 		_boot_pending_cleared = true
 		BootLoader.clear_boot_pending()
-	if update_manager != null and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar6_5 and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -3246,7 +3712,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar6_4:
+	if _capture_pilar6_5:
+		_step_capture_pilar6_5(real_dt)
+	elif _capture_pilar6_4:
 		_step_capture_pilar6_4(real_dt)
 	elif _capture_pilar6_3:
 		_step_capture_pilar6_3(real_dt)
@@ -3529,6 +3997,15 @@ func _physics_process(delta: float) -> void:
 				)
 
 		ground_judge.step(delta, p1, p2)
+		if round_active and _can_record_match_stats() and ground_judge.active and ground_judge.top_id in [1, 2]:
+			if ground_judge.current_pos in [GroundJudge.POS_GUARD, GroundJudge.POS_NORTH_SOUTH, GroundJudge.POS_MOUNT, GroundJudge.POS_BACK_CONTROL]:
+				var t_stat: Dictionary = _match_stats[ground_judge.top_id]
+				t_stat["top_control_sec"] = float(t_stat["top_control_sec"]) + delta
+		if practice_free_active and _practice_drill == "defend_double_leg" and p2 != null:
+			p2.stamina = minf(Judoka.MAX_STAMINA, p2.stamina + 28.0 * delta)
+		if p1 != null and p2 != null:
+			_prev_stamina[1] = p1.stamina
+			_prev_stamina[2] = p2.stamina
 		if not ground_judge.active:
 			_check_out_of_bounds(delta)
 
@@ -3690,6 +4167,8 @@ func _on_feint_chain_event(player_id: int, event_type: String, _from_tech: Strin
 	if j == null:
 		return
 	if event_type == "feint":
+		if round_active and _can_record_match_stats() and player_id in [1, 2]:
+			(_match_stats[player_id] as Dictionary)["feints"] = int((_match_stats[player_id] as Dictionary)["feints"]) + 1
 		sound_fx.play_feint_step()
 		_spawn_dust(Vector2(j.torso.global_position.x, -2.0), 6, 0.72, 0.75, Vector2(-float(j.facing) * 85.0, -35.0))
 		var call_y_f: float = (minf(j.head.global_position.y, j.opponent.head.global_position.y) if j.opponent != null else j.head.global_position.y) - 48.0
@@ -3697,6 +4176,8 @@ func _on_feint_chain_event(player_id: int, event_type: String, _from_tech: Strin
 	elif event_type == "baited":
 		_spawn_ring(j.torso.global_position + Vector2(0.0, -6.0), 34.0, Color("f0b454", 0.65), 0.30)
 	elif event_type == "chain":
+		if round_active and _can_record_match_stats() and player_id in [1, 2]:
+			(_match_stats[player_id] as Dictionary)["chains_landed"] = int((_match_stats[player_id] as Dictionary)["chains_landed"]) + 1
 		sound_fx.play_chain_whoosh()
 		_shake_power = maxf(_shake_power, 3.0)
 		var ci: int = _vfx_callouts.size() - 1
@@ -3728,6 +4209,8 @@ func _on_grip_state_changed(player_id: int, event_type: String, tier: int) -> vo
 func _on_grip_broken(breaker_id: int) -> void:
 	if match_state != "playing":
 		return
+	if round_active and _can_record_match_stats() and breaker_id in [1, 2]:
+		(_match_stats[breaker_id] as Dictionary)["grip_breaks"] = int((_match_stats[breaker_id] as Dictionary)["grip_breaks"]) + 1
 	sound_fx.play_grip_break(attire_mode == "gi")
 	_shake_power = maxf(_shake_power, 4.0)
 	var ci: int = _vfx_callouts.size() - 1
@@ -3748,16 +4231,20 @@ func _on_grip_broken(breaker_id: int) -> void:
 		_spawn_callout(Vector2(contact.x, call_y), "ROTO!", Color("f28c63"), 0.48)
 
 
-func _on_tsukuri_started(_judoka_id: int, technique: String) -> void:
+func _on_tsukuri_started(judoka_id: int, technique: String) -> void:
 	if match_state != "playing":
 		return
+	if round_active and _can_record_match_stats() and judoka_id in [1, 2]:
+		(_match_stats[judoka_id] as Dictionary)["takedowns_attempted"] = int((_match_stats[judoka_id] as Dictionary)["takedowns_attempted"]) + 1
 	sound_fx.play_entry()
 	_last_technique_name = _format_technique(technique)
 
 
-func _on_shoot_started(_judoka_id: int, technique: String) -> void:
+func _on_shoot_started(judoka_id: int, technique: String) -> void:
 	if match_state != "playing":
 		return
+	if round_active and _can_record_match_stats() and judoka_id in [1, 2]:
+		(_match_stats[judoka_id] as Dictionary)["takedowns_attempted"] = int((_match_stats[judoka_id] as Dictionary)["takedowns_attempted"]) + 1
 	sound_fx.play_entry()
 	_last_technique_name = _format_technique(technique)
 
@@ -3856,6 +4343,13 @@ func _on_impact_consequence(judoka_id: int, kind: String, intensity: float, worl
 	if match_state != "playing":
 		return
 	if kind == "head_slam":
+		if _can_record_match_stats() and judoka_id in [1, 2]:
+			var vic_hs: Judoka = p1 if judoka_id == 1 else p2
+			var att_hs: int = 2 if judoka_id == 1 else 1
+			var dr_hs: float = maxf(0.0, float(_prev_stamina.get(judoka_id, 0.0)) - (vic_hs.stamina if vic_hs != null else 0.0))
+			if dr_hs <= 0.01:
+				dr_hs = lerpf(Judoka.STAMINA_HEAD_MIN, Judoka.STAMINA_HEAD_MAX, intensity)
+			(_match_stats[att_hs] as Dictionary)["impact_damage"] = float((_match_stats[att_hs] as Dictionary)["impact_damage"]) + dr_hs
 		if round_active and not _ippon_focus_active and _hitstop_remaining <= 0.0 and _slowmo_remaining <= 0.0:
 			Engine.time_scale = HITSTOP_SCALE
 			_hitstop_remaining = 0.042
@@ -3866,10 +4360,19 @@ func _on_impact_consequence(judoka_id: int, kind: String, intensity: float, worl
 		_spawn_mat_mark(world_pos.x, 42.0, 1.35)
 		_spawn_ring(Vector2(world_pos.x, -10.0), 64.0, Color("e06a4a", 0.72), 0.34)
 	elif kind == "heavy_fall":
+		if _can_record_match_stats() and judoka_id in [1, 2]:
+			var vic_hf: Judoka = p1 if judoka_id == 1 else p2
+			var att_hf: int = 2 if judoka_id == 1 else 1
+			var dr_hf: float = maxf(0.0, float(_prev_stamina.get(judoka_id, 0.0)) - (vic_hf.stamina if vic_hf != null else 0.0))
+			if dr_hf <= 0.01:
+				dr_hf = lerpf(Judoka.STAMINA_HEAVY_MIN, Judoka.STAMINA_HEAVY_MAX, intensity)
+			(_match_stats[att_hf] as Dictionary)["impact_damage"] = float((_match_stats[att_hf] as Dictionary)["impact_damage"]) + dr_hf
 		sound_fx.play_tatami_slam(lerpf(0.55, 0.90, intensity))
 		_shake_power = maxf(_shake_power, lerpf(6.0, 11.5, intensity))
 		_spawn_dust(Vector2(world_pos.x, -2.0), 8, 0.95, 1.1)
 	elif kind == "ukemi":
+		if _can_record_match_stats() and judoka_id in [1, 2]:
+			(_match_stats[judoka_id] as Dictionary)["ukemi_saved"] = int((_match_stats[judoka_id] as Dictionary)["ukemi_saved"]) + 1
 		sound_fx.play_ukemi_slap()
 		_spawn_dust(Vector2(world_pos.x, -2.0), 8, 0.9, 0.92)
 		_spawn_ring(Vector2(world_pos.x, -6.0), 46.0, Color("8cd6ad", 0.78), 0.30)
@@ -3905,6 +4408,8 @@ func _on_judoka_impact(judoka_id: int, impact_speed: float, back_dot: float, _bo
 			return
 		var fall_x: float = fallen.torso.global_position.x
 		ground_judge.mark_takedown_scored(winner_id)
+		if _can_record_match_stats() and winner_id in [1, 2]:
+			(_match_stats[winner_id] as Dictionary)["takedowns_landed"] = int((_match_stats[winner_id] as Dictionary)["takedowns_landed"]) + 1
 		if ruleset_mode == "grappling" or ruleset_mode == "wrestling":
 			award_grappling_points(winner_id, PTS_TAKEDOWN, "Takedown", true)
 		else:
@@ -4023,9 +4528,11 @@ func _on_ground_escape(escaper_id: int) -> void:
 		award_grappling_points(escaper_id, PTS_ESCAPE, "Escape", true)
 
 
-func _on_submission_window(_attacker_id: int, _defender_id: int, _sub_id: String) -> void:
+func _on_submission_window(attacker_id: int, _defender_id: int, _sub_id: String) -> void:
 	if match_state != "playing":
 		return
+	if _can_record_match_stats() and attacker_id in [1, 2]:
+		(_match_stats[attacker_id] as Dictionary)["sub_attempts"] = int((_match_stats[attacker_id] as Dictionary)["sub_attempts"]) + 1
 	sound_fx.play_entry()
 	_shake_power = maxf(_shake_power, 4.5)
 
@@ -4136,6 +4643,8 @@ func _on_scissor_sweep_executed(sweeper_id: int) -> void:
 func _on_submission_active_defense(defender_id: int, perfect_dir: bool) -> void:
 	if match_state != "playing":
 		return
+	if _can_record_match_stats() and defender_id in [1, 2]:
+		(_match_stats[defender_id] as Dictionary)["sub_active_defenses"] = int((_match_stats[defender_id] as Dictionary)["sub_active_defenses"]) + 1
 	sound_fx.play_sub_active_defense()
 	_shake_power = maxf(_shake_power, 5.2)
 	var def_j: Judoka = p1 if defender_id == 1 else p2
@@ -4198,6 +4707,8 @@ func _award_waza_ari(winner_id: int, impact_speed: float = 180.0) -> void:
 		_spawn_ring(Vector2(fallen.torso.global_position.x, -8.0), 76.0, Color("f0c45d"), 0.42)
 	var stat_key: String = "p1_waza" if winner_id == 1 else "p2_waza"
 	stats[stat_key] = int(stats[stat_key]) + 1
+	if _can_record_match_stats() and winner_id in [1, 2]:
+		(_match_stats[winner_id] as Dictionary)["takedowns_landed"] = int((_match_stats[winner_id] as Dictionary)["takedowns_landed"]) + 1
 	if winner_id == 1:
 		p1_waza_ari += 1
 		if golden_score:
@@ -4235,6 +4746,8 @@ func _award_ippon(winner_id: int, title: String) -> void:
 	round_active = false
 	var stat_key: String = "p1_ippon" if winner_id == 1 else "p2_ippon"
 	stats[stat_key] = int(stats[stat_key]) + 1
+	if _can_record_match_stats() and winner_id in [1, 2] and p1_waza_ari < 2 and p2_waza_ari < 2:
+		(_match_stats[winner_id] as Dictionary)["takedowns_landed"] = int((_match_stats[winner_id] as Dictionary)["takedowns_landed"]) + 1
 	var fallen: Judoka = p2 if winner_id == 1 else p1
 	if fallen != null:
 		_ippon_focus_active = true
@@ -4365,7 +4878,9 @@ func flush_match_over_overlay() -> void:
 	_reset_focus_state()
 	banner_label.visible = false
 	sub_banner_label.visible = false
+	_refresh_match_stats_card()
 	over_overlay.visible = true
+	call_deferred("_refresh_match_stats_card")
 	if btn_rematch != null:
 		btn_rematch.grab_focus()
 
@@ -4382,6 +4897,7 @@ func _write_stats_text() -> void:
 		int(stats["p1_pass"]), int(stats["p2_pass"]),
 		int(stats["p1_sweep"]), int(stats["p2_sweep"]),
 	]
+	_refresh_match_stats_card()
 
 
 func trigger_mate() -> void:
@@ -4424,9 +4940,22 @@ func reset_round() -> void:
 	round_active = true
 	_destroy_judokas()
 	_spawn_judokas()
+	_prev_stamina = {1: p1.stamina, 2: p2.stamina}
 	ai.reset()
-	sound_fx.play_signal("start")
-	_show_banner("HAJIME!", "Asalto %d" % round_number, Color("f4ead4"), 0.9)
+	if practice_free_active:
+		if not is_drill_allowed(_practice_drill, ruleset_mode):
+			_practice_drill = "free"
+		ai.practice_drill = "" if _practice_drill == "free" else _practice_drill
+		if _practice_drill != "free":
+			_apply_practice_drill_setup()
+		else:
+			sound_fx.play_signal("start")
+			_show_banner("HAJIME!", "Asalto %d" % round_number, Color("f4ead4"), 0.9)
+	else:
+		ai.practice_drill = ""
+		sound_fx.play_signal("start")
+		_show_banner("HAJIME!", "Asalto %d" % round_number, Color("f4ead4"), 0.9)
+	_update_drill_pill()
 	_update_hud()
 
 
@@ -6263,6 +6792,68 @@ func _setup_pilar6_sub_case(phase: int) -> void:
 		p1.stamina = 100.0
 		p2.stamina = 100.0
 		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+
+
+func _step_capture_pilar6_5(_real_dt: float) -> void:
+	if _capture_saving:
+		return
+	var names: Array[String] = [
+		"02_practice_drills_selector.png",
+		"03_drill_escape_mount_live.png",
+		"01_match_over_stats_card.png",
+	]
+	if _capture_phase >= names.size():
+		_capture_pilar6_5 = false
+		request_quit()
+		return
+	if not _capture_placed_pin:
+		_capture_placed_pin = true
+		_capture_frame = 0
+		if _capture_phase == 0:
+			open_practice_overlay()
+			_on_select_free_mode("judo")
+		elif _capture_phase == 1:
+			start_practice_free("grappling", "gi", "defensive", "escape_mount")
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+		elif _capture_phase == 2:
+			start_match(true, 1, "grappling", "gi", false)
+			_match_stats[1] = {
+				"takedowns_attempted": 5, "takedowns_landed": 3, "top_control_sec": 34.0,
+				"ukemi_saved": 2, "grip_breaks": 3, "chains_landed": 2, "feints": 4,
+				"sub_attempts": 2, "sub_active_defenses": 1, "impact_damage": 58.0,
+			}
+			_match_stats[2] = {
+				"takedowns_attempted": 3, "takedowns_landed": 1, "top_control_sec": 12.0,
+				"ukemi_saved": 1, "grip_breaks": 1, "chains_landed": 1, "feints": 2,
+				"sub_attempts": 1, "sub_active_defenses": 2, "impact_damage": 24.0,
+			}
+			p1_points = 7
+			p2_points = 2
+			_finish_match(1, "SUMISIÓN — MATALEÓN")
+			flush_match_over_overlay()
+	_capture_frame += 1
+	if _capture_phase == 2 and _capture_frame == 4:
+		_refresh_match_stats_card()
+	var wait_frames: int = 28 if _capture_phase == 1 else 8
+	if _capture_frame >= wait_frames:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, names[_capture_phase]])
+		var jerr_c: float = 0.0
+		if p1 != null and p2 != null:
+			jerr_c = maxf(p1.get_max_joint_deviation(), p2.get_max_joint_deviation())
+		print("CAP_P65 %s state=%s drill=%s pos=%s jerr=%.3f dock=%s" % [
+			names[_capture_phase], match_state, _practice_drill,
+			ground_judge.current_pos, jerr_c, str(get_action_dock_labels()),
+		])
+		_capture_phase += 1
+		_capture_placed_pin = false
+		_capture_frame = 0
+		_capture_saving = false
 
 
 func _step_capture_pilar6_4(real_dt: float) -> void:

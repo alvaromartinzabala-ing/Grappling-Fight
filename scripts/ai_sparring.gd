@@ -3,6 +3,7 @@ extends RefCounted
 
 var difficulty: int = 1
 var practice_mode: String = ""
+var practice_drill: String = ""
 
 var _think_min: float = 0.32
 var _think_max: float = 0.55
@@ -46,6 +47,7 @@ var _bait_do: bool = false
 var _sub_def_win_rolled: bool = false
 var _sub_def_win_do: bool = false
 var _guard_posture_hold: float = 0.0
+var _drill_timer: float = 0.85
 
 
 func _init() -> void:
@@ -204,9 +206,39 @@ func reset() -> void:
 	_sub_def_win_rolled = false
 	_sub_def_win_do = false
 	_guard_posture_hold = 0.0
+	_drill_timer = 0.85
 
 
 func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bool = false, is_sub_only: bool = false) -> void:
+	if practice_drill == "defend_double_leg" and self_j.leg_takedowns_allowed:
+		var dx_dl: float = opp.torso.global_position.x - self_j.torso.global_position.x
+		var dist_dl: float = absf(dx_dl)
+		var dir_dl: float = 1.0 if dx_dl >= 0.0 else -1.0
+		_drill_timer -= delta
+		if self_j.stun_timer > 0.0 or self_j.getup_timer > 0.0 or self_j.shoot_timer > 0.0:
+			self_j.set_input(0.0, 0.0, false, false, false, false)
+			return
+		if dist_dl > Judoka.SHOOT_MAX_DIST - 10.0:
+			self_j.set_input(dir_dl * 0.85, 0.0, false, false, false, false)
+		elif dist_dl < 56.0:
+			self_j.set_input(-dir_dl * 0.65, 0.0, false, false, false, false)
+		elif _drill_timer <= 0.0 and self_j.throw_cooldown <= 0.0 and self_j.stamina >= Judoka.SHOOT_COST:
+			_drill_timer = 2.2
+			self_j.set_input(dir_dl * 0.3, 0.0, false, false, false, true)
+		else:
+			self_j.set_input(0.0, 0.0, false, false, false, false)
+		return
+	if practice_drill == "break_dominant_grip" and practice_mode != "light_sparring":
+		var dx_bg: float = opp.torso.global_position.x - self_j.torso.global_position.x
+		var dir_bg: float = 1.0 if dx_bg >= 0.0 else -1.0
+		var dist_bg: float = absf(dx_bg)
+		if not self_j.is_gripping and dist_bg <= self_j.get_grab_range() and self_j.grip_break_immunity_timer <= 0.0:
+			self_j.set_input(0.0, 0.0, true, false, false, false)
+		elif dist_bg > self_j.get_grab_range() - 4.0 and not self_j.is_gripping:
+			self_j.set_input(dir_bg * 0.7, 0.0, false, false, false, false)
+		else:
+			self_j.set_input(0.0, 0.0, false, false, false, false)
+		return
 	if practice_mode == "idle":
 		self_j.set_input(0.0, 0.0, false, false, false, false)
 		return
@@ -434,6 +466,12 @@ func update_ground_controls(self_j: Judoka, opp: Judoka, gj: GroundJudge, delta:
 	if self_j == null or opp == null or gj == null or not gj.active:
 		return
 	var self_id: int = self_j.judoka_id
+	if practice_drill == "escape_submission" and gj.sub_active and self_id == gj.sub_attacker_id:
+		var err_dr: float = gj.sub_sweet_pos - gj.sub_attacker_cursor
+		var mx_dr: float = signf(err_dr) if absf(err_dr) > 0.16 else 0.0
+		gj.set_submission_input(self_id, mx_dr, 0.0, self_j.stamina > 8.0, false, false)
+		self_j.set_input(0.0, 0.0, false, false, false, false, false, false)
+		return
 	if practice_mode == "idle":
 		self_j.set_input(0.0, 0.0, false, false, false, false, false, false)
 		gj.set_submission_input(self_id, 0.0, 0.0, false, false)
