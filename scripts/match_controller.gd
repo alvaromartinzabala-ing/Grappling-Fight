@@ -159,6 +159,8 @@ const BELT_COLORS: Array[Color] = [Color("EAE3D2"), Color("2D6FD4"), Color("7E4E
 @onready var btn_ctrl_kb: Button = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/CtrlRow/CtrlKbBtn
 @onready var bind_grid: GridContainer = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/BindGrid
 @onready var bind_status_label: Label = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/BindStatusLabel
+@onready var joy_status_label: Label = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/GamepadRow/JoyStatusLabel
+@onready var btn_glyph_mode: Button = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/GamepadRow/GlyphModeBtn
 @onready var btn_reset_binds: Button = $HUD/OptionsScreen/Center/Card/VBox/ControlsPane/ResetBindsBtn
 @onready var btn_opt_reset: Button = $HUD/OptionsScreen/Center/Card/VBox/OptFooter/OptResetBtn
 @onready var btn_opt_back: Button = $HUD/OptionsScreen/Center/Card/VBox/OptFooter/OptBackBtn
@@ -395,6 +397,7 @@ var _capture_pilar6_3: bool = false
 var _capture_pilar6_4: bool = false
 var _capture_pilar6_5: bool = false
 var _capture_pilar6_6: bool = false
+var _capture_pilar6_7: bool = false
 var _last_sub_prog_seen: float = 0.0
 const DRILL_ORDER: Array[String] = [
 	"free",
@@ -538,10 +541,9 @@ func _ready() -> void:
 	progression.load_records()
 	p1_mouse_enabled = settings.p1_mouse_enabled
 	action_dock_enabled = settings.show_action_dock
-	settings.apply_keybinds_to_input_map()
-	settings.apply_to_sound(sound_fx)
-	settings.apply_to_music(dojo_music)
-	settings.apply_display()
+	settings.apply_all(sound_fx, dojo_music)
+	if not Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
+		Input.joy_connection_changed.connect(_on_joy_connection_changed)
 	_apply_brightness()
 	_apply_fps_overlay()
 	_refresh_controls_guide_label()
@@ -573,7 +575,17 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar6-6" in uargs:
+	if "--capture-pilar6-7" in uargs:
+		_capture_pilar6_7 = true
+		_capture_dir = "/tmp/gf_pilar6_7"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_frame = 0
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+		progression.persistence_enabled = false
+	elif "--capture-pilar6-6" in uargs:
 		_capture_pilar6_6 = true
 		_capture_dir = "/tmp/gf_pilar6_6"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -1292,6 +1304,8 @@ func _reset_focus_state() -> void:
 
 
 func _exit_tree() -> void:
+	if Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
+		Input.joy_connection_changed.disconnect(_on_joy_connection_changed)
 	if _screen_tween != null and _screen_tween.is_valid():
 		_screen_tween.kill()
 	_screen_tween = null
@@ -1885,7 +1899,14 @@ func _wire_ui() -> void:
 	dock_toggle.toggled.connect(_on_dock_toggled)
 	btn_ctrl_mouse.pressed.connect(_on_select_p1_mouse.bind(true))
 	btn_ctrl_kb.pressed.connect(_on_select_p1_mouse.bind(false))
+	btn_glyph_mode.pressed.connect(_on_cycle_glyph_mode)
 	btn_reset_binds.pressed.connect(_on_reset_keybinds)
+	btn_ctrl_mouse.focus_neighbor_bottom = btn_glyph_mode.get_path()
+	btn_ctrl_kb.focus_neighbor_bottom = btn_glyph_mode.get_path()
+	btn_glyph_mode.focus_neighbor_top = btn_ctrl_mouse.get_path()
+	btn_glyph_mode.focus_neighbor_bottom = btn_reset_binds.get_path()
+	btn_reset_binds.focus_neighbor_top = btn_glyph_mode.get_path()
+	btn_reset_binds.focus_neighbor_bottom = btn_opt_back.get_path()
 	btn_opt_reset.pressed.connect(_on_options_reset)
 	btn_opt_back.pressed.connect(close_options_screen)
 
@@ -2262,8 +2283,27 @@ func _sync_options_ui() -> void:
 	UiThemeBuilder.apply_toggle_button(btn_part_3, settings.particle_level == 3)
 	UiThemeBuilder.apply_toggle_button(btn_ctrl_mouse, settings.p1_mouse_enabled)
 	UiThemeBuilder.apply_toggle_button(btn_ctrl_kb, not settings.p1_mouse_enabled)
+	joy_status_label.text = settings.get_connected_joypads_status()
+	btn_glyph_mode.text = "Íconos de mando: %s" % settings.get_gamepad_glyph_mode_label()
 	_sync_rebind_buttons()
 	_syncing_options = false
+
+
+func _on_cycle_glyph_mode() -> void:
+	settings.cycle_gamepad_glyph_mode()
+	settings.save_settings()
+	_sync_options_ui()
+	_last_dock_sig = ""
+	_update_action_dock()
+	sound_fx.play_ui_confirm()
+
+
+func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
+	settings.apply_gamepad_bindings()
+	if joy_status_label != null:
+		joy_status_label.text = settings.get_connected_joypads_status()
+	_last_dock_sig = ""
+	_update_action_dock()
 
 
 func _on_master_slider_changed(val: float) -> void:
@@ -3328,7 +3368,7 @@ func return_to_title() -> void:
 	if not _boot_pending_cleared and DisplayServer.get_name() != "headless":
 		_boot_pending_cleared = true
 		BootLoader.clear_boot_pending()
-	if update_manager != null and not _capture_pilar6_6 and not _capture_pilar6_5 and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar6_7 and not _capture_pilar6_6 and not _capture_pilar6_5 and not _capture_pilar6_4 and not _capture_pilar6_3 and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -3503,6 +3543,26 @@ func _destroy_judokas() -> void:
 		j.queue_free()
 	p1 = null
 	p2 = null
+
+
+func _input(event: InputEvent) -> void:
+	if _quitting:
+		return
+	if event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed:
+		if settings.active_input_device != "gamepad":
+			settings.set_active_input_device("gamepad")
+			_last_dock_sig = ""
+			_update_action_dock()
+	elif event is InputEventJoypadMotion and absf((event as InputEventJoypadMotion).axis_value) > SettingsManager.JOY_HOTSWAP_THRESHOLD:
+		if settings.active_input_device != "gamepad":
+			settings.set_active_input_device("gamepad")
+			_last_dock_sig = ""
+			_update_action_dock()
+	elif (event is InputEventKey and (event as InputEventKey).pressed and not event.is_echo()) or (event is InputEventMouseButton and (event as InputEventMouseButton).pressed):
+		if settings.active_input_device != "kbm":
+			settings.set_active_input_device("kbm")
+			_last_dock_sig = ""
+			_update_action_dock()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -3756,7 +3816,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar6_6:
+	if _capture_pilar6_7:
+		_step_capture_pilar6_7(real_dt)
+	elif _capture_pilar6_6:
 		_step_capture_pilar6_6(real_dt)
 	elif _capture_pilar6_5:
 		_step_capture_pilar6_5(real_dt)
@@ -3826,7 +3888,8 @@ func _update_slow_mo(real_dt: float) -> void:
 			var ratio: float = 1.0 if practice_free_active else clampf(focus / FOCUS_MAX, 0.0, 1.0)
 			_focus_bar_fill.size.x = 166.0 * ratio
 			_focus_bar_fill.color = Color("7CC8E8") if slow_mo_active else Color("D9A94E")
-			_focus_hint_label.text = "FOCO %.2f×" % _focus_time_scale if slow_mo_active else ("[Tab/Shift/Q] Foco" if practice_free_active else "[Shift / Q] Foco")
+			var focus_lbl: String = settings.get_action_prompt_label("focus", p1_mouse_enabled)
+			_focus_hint_label.text = "FOCO %.2f×" % _focus_time_scale if slow_mo_active else (("[Tab/%s] Foco" % focus_lbl) if (practice_free_active and settings.active_input_device != "gamepad") else ("[%s] Foco" % focus_lbl))
 
 
 func _tick_clock(dt: float) -> void:
@@ -5200,11 +5263,14 @@ func get_action_dock_labels() -> Array[String]:
 
 func _get_action_dock_items() -> Array[Dictionary]:
 	var items: Array[Dictionary] = []
-	var k_move: String = "%s/%s" % [settings.get_key_label("move_left"), settings.get_key_label("move_right")]
-	var k_def: String = settings.get_key_label("defend")
-	var k_grab: String = "Clic Izq" if p1_mouse_enabled else settings.get_key_label("grip")
-	var k_throw: String = "Clic Der" if p1_mouse_enabled else settings.get_key_label("throw")
-	var k_spec: String = "Espacio" if p1_mouse_enabled else settings.get_key_label("leg_attack")
+	var k_move: String = settings.get_action_prompt_label("move", p1_mouse_enabled)
+	var k_up: String = settings.get_action_prompt_label("up", p1_mouse_enabled)
+	var k_def: String = settings.get_action_prompt_label("down", p1_mouse_enabled)
+	var k_grab: String = settings.get_action_prompt_label("grab", p1_mouse_enabled)
+	var k_throw: String = settings.get_action_prompt_label("seoi", p1_mouse_enabled)
+	var k_spec: String = settings.get_action_prompt_label("leg", p1_mouse_enabled)
+	var k_break: String = settings.get_action_prompt_label("back_grab", p1_mouse_enabled)
+	var k_back_throw: String = settings.get_action_prompt_label("back_seoi", p1_mouse_enabled)
 	if ground_judge.active and p1 != null:
 		var s1: float = p1.stamina
 		if ground_judge.sub_active:
@@ -5221,7 +5287,7 @@ func _get_action_dock_items() -> Array[Dictionary]:
 		elif p1.ground_role == "top":
 			var can_pin: bool = ground_judge.pin_enabled and ground_judge.pin_active
 			if ground_judge.current_pos == GroundJudge.POS_GUARD:
-				items.append({"k": settings.get_key_label("p1_up"), "lbl": "Postura", "ready": s1 > 4.0, "hi": ground_judge.guard_posture < GroundJudge.GUARD_POSTURE_HIGH})
+				items.append({"k": k_up, "lbl": "Postura", "ready": s1 > 4.0, "hi": ground_judge.guard_posture < GroundJudge.GUARD_POSTURE_HIGH})
 			else:
 				items.append({"k": k_move, "lbl": "Empujar", "ready": true, "hi": false})
 			items.append({"k": k_def, "lbl": "Sprawl", "ready": true, "hi": can_pin})
@@ -5240,11 +5306,10 @@ func _get_action_dock_items() -> Array[Dictionary]:
 					items.append({"k": k_throw, "lbl": "Puente Upa", "ready": s1 >= Judoka.UPA_COST and p1.upa_cooldown <= 0.0, "hi": p1.top_pressure_on_me > 0.35})
 			else:
 				items.append({"k": k_throw, "lbl": "Puente Upa", "ready": s1 >= Judoka.UPA_COST and p1.upa_cooldown <= 0.0, "hi": p1.top_pressure_on_me > 0.35})
-			items.append({"k": settings.get_key_label("p1_up"), "lbl": "Levantarse", "ready": s1 > 8.0, "hi": p1.top_pressure_on_me < 0.35})
+			items.append({"k": k_up, "lbl": "Levantarse", "ready": s1 > 8.0, "hi": p1.top_pressure_on_me < 0.35})
 			if not ground_judge.pin_enabled and ground_judge.can_attempt_submission(1, p1, p2):
 				items.append({"k": k_spec, "lbl": "Sumisión", "ready": true, "hi": true})
 	elif p1 != null:
-		var k_break: String = "Atrás+" + k_grab
 		if p1.can_feint_cancel():
 			items.append({"k": k_def, "lbl": "Fintar", "ready": true, "hi": true})
 		elif p1.feint_chain_window > 0.0:
@@ -5255,7 +5320,7 @@ func _get_action_dock_items() -> Array[Dictionary]:
 			items.append({"k": k_move, "lbl": "Desequilibrar", "ready": true, "hi": false})
 			var throw_rdy: bool = p1.throw_cooldown <= 0.0 and p1.stamina >= Judoka.OSOTO_COST
 			if p1.can_suplex():
-				items.append({"k": "Atrás+" + k_throw, "lbl": "Suplex", "ready": true, "hi": true})
+				items.append({"k": k_back_throw, "lbl": "Suplex", "ready": true, "hi": true})
 			elif p1.can_uchi_mata() and p1.grip_tier == 2:
 				items.append({"k": k_throw, "lbl": "Uchi-mata", "ready": true, "hi": true})
 			else:
@@ -5299,7 +5364,7 @@ func _update_action_dock() -> void:
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 6)
 		var is_active_def_pill: bool = hi and str(it["lbl"]) == "Cadera!"
-		var border_col: Color = Color("38E8B5") if is_active_def_pill else (Color("72C79A") if (hi and str(it["k"]) == settings.get_key_label("defend")) else (UiThemeBuilder.GOLD_BRIGHT if hi else UiThemeBuilder.GOLD.darkened(0.35)))
+		var border_col: Color = Color("38E8B5") if is_active_def_pill else (Color("72C79A") if (hi and str(it["k"]) == settings.get_action_prompt_label("down", p1_mouse_enabled)) else (UiThemeBuilder.GOLD_BRIGHT if hi else UiThemeBuilder.GOLD.darkened(0.35)))
 		var kc := UiGlyphs.make_keycap(str(it["k"]), border_col)
 		hb.add_child(kc)
 		var lbl := Label.new()
@@ -5656,7 +5721,7 @@ func _draw_diegetic_submission_arc(joint_pos: Vector2) -> void:
 		grip_overlay.draw_line(ax1, ax1 + Vector2(-dir_w * 7.0, 5.5), Color(0.06, 0.05, 0.04, 0.92), 4.2)
 		grip_overlay.draw_line(ax1, ax1 + Vector2(-dir_w * 7.0, -5.5), win_col, 2.5)
 		grip_overlay.draw_line(ax1, ax1 + Vector2(-dir_w * 7.0, 5.5), win_col, 2.5)
-		var def_hint: String = "[%s]" % settings.get_key_label("defend")
+		var def_hint: String = "[%s]" % settings.get_action_prompt_label("down", p1_mouse_enabled)
 		var dsz: Vector2 = font.get_string_size(def_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
 		var dpos := Vector2(ax1.x + 6.0 if dir_w > 0.0 else ax1.x - dsz.x - 6.0, arc_center.y + 4.0)
 		if camera != null:
@@ -5704,8 +5769,9 @@ func _draw_defend_badge(pos: Vector2) -> void:
 	var ring := PackedVector2Array([shield[0], shield[1], shield[2], shield[3], shield[4], shield[0]])
 	grip_overlay.draw_polyline(ring, Color("72C79A", pulse), 2.4)
 	var font: Font = UiThemeBuilder.load_font(UiThemeBuilder.FONT_BOLD_PATH)
-	var sz: Vector2 = font.get_string_size("S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
-	grip_overlay.draw_string(font, pos + Vector2(-sz.x * 0.5, 5.0), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("F2E8D0", pulse))
+	var def_lbl: String = settings.get_action_prompt_label("down", p1_mouse_enabled)
+	var sz: Vector2 = font.get_string_size(def_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+	grip_overlay.draw_string(font, pos + Vector2(-sz.x * 0.5, 5.0), def_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("F2E8D0", pulse))
 
 
 func _on_update_btn_pressed() -> void:
@@ -6878,6 +6944,78 @@ func _setup_pilar6_sub_case(phase: int) -> void:
 		p1.stamina = 100.0
 		p2.stamina = 100.0
 		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+
+
+func _step_capture_pilar6_7(_real_dt: float) -> void:
+	if _capture_saving:
+		return
+	var names: Array[String] = [
+		"01_action_dock_gamepad_xbox.png",
+		"02_action_dock_gamepad_ps.png",
+		"03_options_controls_gamepad.png",
+	]
+	if _capture_phase >= names.size():
+		_capture_pilar6_7 = false
+		request_quit()
+		return
+	if not _capture_placed_pin:
+		_capture_placed_pin = true
+		_capture_frame = 0
+		if _capture_phase == 0:
+			settings.set_gamepad_glyph_mode("xbox")
+			settings.set_active_input_device("gamepad")
+			start_match(false, 1, "judo", "gi", false)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p1.place_in_pose(Vector2(-30.0, -96.0), 0.0)
+			p2.place_in_pose(Vector2(30.0, -96.0), 0.0)
+			p1.facing = 1
+			p2.facing = -1
+			p1.try_grab()
+			p2.try_grab()
+			_last_dock_sig = ""
+			_update_action_dock()
+		elif _capture_phase == 1:
+			settings.set_gamepad_glyph_mode("ps")
+			settings.set_active_input_device("gamepad")
+			start_match(false, 1, "grappling", "gi", false)
+			_banner_remaining = 0.0
+			banner_label.visible = false
+			sub_banner_label.visible = false
+			p1.place_in_pose(Vector2(-10.0, -34.0), -0.34)
+			p2.place_in_pose(Vector2(-36.0, -34.0), -0.44)
+			p1.facing = 1
+			p2.facing = 1
+			ground_judge.force_start_submission(2, p1, p2, GroundJudge.POS_BACK_CONTROL, GroundJudge.SUB_RNC)
+			ground_judge.sub_def_window_timer = GroundJudge.SUB_DEF_WIN_DURATION
+			ground_judge.sub_def_window_dir = 1
+			_last_dock_sig = ""
+			_update_action_dock()
+		elif _capture_phase == 2:
+			return_to_title()
+			settings.set_gamepad_glyph_mode("auto")
+			open_options_screen("title")
+			set_options_tab("controls")
+	_capture_frame += 1
+	if _capture_phase == 1 and ground_judge.sub_active:
+		ground_judge.sub_def_window_timer = 0.28
+		ground_judge.sub_def_window_dir = 1
+	var wait_frames: int = 24 if _capture_phase == 1 else 10
+	if _capture_frame >= wait_frames:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, names[_capture_phase]])
+		print("CAP_P67 %s dev=%s glyph=%s dock=%s" % [
+			names[_capture_phase], settings.active_input_device,
+			settings.get_effective_glyph_style(), str(get_action_dock_labels()),
+		])
+		_capture_phase += 1
+		_capture_placed_pin = false
+		_capture_frame = 0
+		_capture_saving = false
 
 
 func _step_capture_pilar6_6(_real_dt: float) -> void:

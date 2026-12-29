@@ -2263,8 +2263,82 @@ func _run_checks() -> void:
 	sfx_a.set_atmosphere_active(false)
 	main.return_to_title()
 
+	# (25) Pilar 6.7 — Native P1/P2 gamepad InputMap, M2 rebind shield, Xbox/PS glyphs & persistence
+	var sm_gp: SettingsManager = main.settings
+	sm_gp.apply_gamepad_bindings()
+	for act_p1: String in ["p1_left", "p1_right", "p1_up", "p1_down", "p1_grab", "p1_seoi", "p1_shoot", "p1_primary", "p1_secondary", "p1_special", "slow_mo"]:
+		var has_joy0: bool = false
+		for ev: InputEvent in InputMap.action_get_events(act_p1):
+			if (ev is InputEventJoypadButton or ev is InputEventJoypadMotion) and ev.device == 0:
+				has_joy0 = true
+		_assert(has_joy0, "P6.7 action %s missing device=0 gamepad binding" % act_p1)
+	for act_p2: String in ["p2_left", "p2_right", "p2_up", "p2_down", "p2_grab", "p2_seoi", "p2_shoot"]:
+		var has_joy1: bool = false
+		var has_key2: bool = false
+		for ev: InputEvent in InputMap.action_get_events(act_p2):
+			if (ev is InputEventJoypadButton or ev is InputEventJoypadMotion) and ev.device == 1:
+				has_joy1 = true
+			elif ev is InputEventKey:
+				has_key2 = true
+		_assert(has_joy1 and has_key2, "P6.7 action %s must have both device=1 gamepad and keyboard bindings" % act_p2)
+
+	# M2 shield: set_keybind preserves gamepad bindings and rejects reserved & P2 keys
+	var orig_grip_key: int = sm_gp.get_key_code("grip")
+	var rb_res_bad: Dictionary = sm_gp.set_keybind("grip", KEY_ESCAPE)
+	_assert(not bool(rb_res_bad.get("ok", true)) and str(rb_res_bad.get("reason", "")) == "reserved", "P6.7 set_keybind must reject reserved key")
+	var rb_p2_bad: Dictionary = sm_gp.set_keybind("grip", KEY_U)
+	_assert(not bool(rb_p2_bad.get("ok", true)) and str(rb_p2_bad.get("reason", "")) == "conflict_p2", "P6.7 set_keybind must reject P2 key conflict")
+	var rb_ok: Dictionary = sm_gp.set_keybind("grip", KEY_F)
+	_assert(bool(rb_ok.get("ok", false)), "P6.7 set_keybind(grip, F) failed")
+	var grip_has_joy0_after: bool = false
+	var prim_has_joy0_after: bool = false
+	for ev: InputEvent in InputMap.action_get_events("p1_grab"):
+		if ev is InputEventJoypadButton and ev.device == 0:
+			grip_has_joy0_after = true
+	for ev: InputEvent in InputMap.action_get_events("p1_primary"):
+		if ev is InputEventJoypadButton and ev.device == 0:
+			prim_has_joy0_after = true
+	_assert(grip_has_joy0_after and prim_has_joy0_after, "P6.7 set_keybind dropped gamepad bindings!")
+	sm_gp.set_keybind("grip", orig_grip_key)
+
+	# Dynamic switching kbm -> xbox -> ps updates prompts & ActionDock
+	main.start_match(false, 1, "judo", "gi", false)
+	sm_gp.set_active_input_device("kbm")
+	_assert(sm_gp.get_action_prompt_label("down", true) == sm_gp.get_key_label("defend"), "P6.7 kbm down prompt mismatch")
+	sm_gp.set_active_input_device("gamepad")
+	sm_gp.set_gamepad_glyph_mode("xbox")
+	_assert(sm_gp.get_action_prompt_label("down") == "B" and sm_gp.get_action_prompt_label("grab") == "X" and sm_gp.get_action_prompt_label("seoi") == "Y" and sm_gp.get_action_prompt_label("leg") == "A" and sm_gp.get_action_prompt_label("focus") == "L2", "P6.7 xbox prompt labels mismatch")
+	var dock_xb: Array[Dictionary] = main._get_action_dock_items()
+	var xb_keys: Array[String] = []
+	for it: Dictionary in dock_xb:
+		xb_keys.append(str(it["k"]))
+	_assert("X" in xb_keys and "B" in xb_keys, "P6.7 ActionDock missing Xbox glyphs: %s" % str(xb_keys))
+	sm_gp.set_gamepad_glyph_mode("ps")
+	_assert(sm_gp.get_action_prompt_label("down") == "○" and sm_gp.get_action_prompt_label("grab") == "□" and sm_gp.get_action_prompt_label("seoi") == "△" and sm_gp.get_action_prompt_label("leg") == "✕", "P6.7 ps prompt labels mismatch")
+	var dock_ps: Array[Dictionary] = main._get_action_dock_items()
+	var ps_keys: Array[String] = []
+	for it: Dictionary in dock_ps:
+		ps_keys.append(str(it["k"]))
+	_assert("□" in ps_keys and "○" in ps_keys, "P6.7 ActionDock missing PS glyphs: %s" % str(ps_keys))
+	sm_gp.set_active_input_device("kbm")
+	sm_gp.set_gamepad_glyph_mode("auto")
+
+	# Persistence round-trip for gamepad_glyph_mode via temp file
+	var tmp_cfg_p67: String = "user://test_p67_settings.cfg"
+	var sm_g1 := SettingsManager.new()
+	sm_g1.set_gamepad_glyph_mode("ps")
+	_assert(sm_g1.save_settings(tmp_cfg_p67) == OK, "P6.7 gamepad_glyph_mode save failed")
+	var sm_g2 := SettingsManager.new()
+	sm_g2.load_settings(tmp_cfg_p67)
+	_assert(sm_g2.gamepad_glyph_mode == "ps" and sm_g2.get_gamepad_glyph_mode_label() == "PLAYSTATION", "P6.7 gamepad_glyph_mode did not persist")
+	sm_g2.reset_defaults(false, tmp_cfg_p67)
+	_assert(sm_g2.gamepad_glyph_mode == "auto", "P6.7 reset_defaults did not reset gamepad_glyph_mode to auto")
+	if FileAccess.file_exists(tmp_cfg_p67):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_cfg_p67))
+	main.return_to_title()
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DRILL_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 PILAR6_5_STATS_DRILLS_OK=1 PILAR6_6_AUDIO_ATMOS_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) SIG_JERR(UM=%.3f TRIP=%.3f SX=%.3f) SWEEP_JERR=%.3f DRILL_JERR=%.3f DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 PILAR6_3_SIG_THROWS_OK=1 PILAR6_4_GROUND_TACTICS_OK=1 PILAR6_5_STATS_DRILLS_OK=1 PILAR6_6_AUDIO_ATMOS_OK=1 PILAR6_7_GAMEPAD_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, um_jerr, trip_jerr, sx_jerr, sweep_jerr, drill_jerr, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 

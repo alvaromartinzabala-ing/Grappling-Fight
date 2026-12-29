@@ -10,6 +10,10 @@ const ALLOWED_RESOLUTIONS: Array[Vector2i] = [
 ]
 const ALLOWED_FPS_LIMITS: Array[int] = [30, 60, 120, 0]
 const PARTICLE_LABELS: Array[String] = ["Apagada", "Baja", "Media", "Alta"]
+const JOY_DEADZONE: float = 0.28
+const JOY_TRIGGER_DEADZONE: float = 0.55
+const JOY_HOTSWAP_THRESHOLD: float = 0.35
+const GAMEPAD_GLYPH_MODES: Array[String] = ["auto", "xbox", "ps"]
 const RESERVED_KEYS: Array[int] = [KEY_ESCAPE, KEY_F1, KEY_F3, KEY_F11, KEY_R, KEY_TAB, KEY_M]
 const GLOBAL_GUARDED_ACTIONS: Array[String] = [
 	"restart_round",
@@ -63,7 +67,86 @@ var skip_intro: bool = false
 var title_demo_enabled: bool = true
 var p1_mouse_enabled: bool = true
 var show_action_dock: bool = true
+var gamepad_glyph_mode: String = "auto"
+var active_input_device: String = "kbm"
 var p1_keybinds: Dictionary = DEFAULT_KEYBINDS.duplicate()
+
+
+static func _sanitize_glyph_mode(mode: String) -> String:
+	var low: String = mode.to_lower()
+	if low in GAMEPAD_GLYPH_MODES:
+		return low
+	return "auto"
+
+
+static func detect_glyph_style_for_device(device_idx: int = 0) -> String:
+	var joy_name: String = Input.get_joy_name(device_idx).to_lower()
+	for tok: String in ["playstation", "dualshock", "dualsense", "ps4", "ps5", "sony"]:
+		if tok in joy_name:
+			return "ps"
+	return "xbox"
+
+
+func get_effective_glyph_style() -> String:
+	if gamepad_glyph_mode == "auto":
+		return detect_glyph_style_for_device(0)
+	return gamepad_glyph_mode
+
+
+func set_gamepad_glyph_mode(mode: String) -> void:
+	gamepad_glyph_mode = _sanitize_glyph_mode(mode)
+
+
+func cycle_gamepad_glyph_mode() -> String:
+	var idx: int = GAMEPAD_GLYPH_MODES.find(_sanitize_glyph_mode(gamepad_glyph_mode))
+	gamepad_glyph_mode = GAMEPAD_GLYPH_MODES[(idx + 1) % GAMEPAD_GLYPH_MODES.size()]
+	return gamepad_glyph_mode
+
+
+func get_gamepad_glyph_mode_label() -> String:
+	match _sanitize_glyph_mode(gamepad_glyph_mode):
+		"xbox": return "XBOX"
+		"ps": return "PLAYSTATION"
+		_: return "AUTO"
+
+
+func set_active_input_device(mode: String) -> void:
+	active_input_device = "gamepad" if mode == "gamepad" else "kbm"
+
+
+func get_connected_joypads_status() -> String:
+	var pads: Array[int] = Input.get_connected_joypads()
+	if pads.size() >= 2:
+		return "Mandos: P1 + P2 Conectados"
+	if pads.size() == 1:
+		return "Mandos: P1 Conectado"
+	return "Mandos: Ninguno detectado"
+
+
+func get_action_prompt_label(action_id: String, mouse_enabled: bool = true) -> String:
+	if active_input_device == "gamepad":
+		var is_ps: bool = get_effective_glyph_style() == "ps"
+		match action_id:
+			"move": return "LS"
+			"up": return "LS↑"
+			"down": return "○" if is_ps else "B"
+			"grab": return "□" if is_ps else "X"
+			"seoi": return "△" if is_ps else "Y"
+			"leg": return "✕" if is_ps else "A"
+			"focus": return "L2"
+			"back_grab": return "Atrás+□" if is_ps else "Atrás+X"
+			"back_seoi": return "Atrás+△" if is_ps else "Atrás+Y"
+	match action_id:
+		"move": return "%s/%s" % [get_key_label("move_left"), get_key_label("move_right")]
+		"up": return get_key_label("p1_up")
+		"down": return get_key_label("defend")
+		"grab": return "Clic Izq" if mouse_enabled else get_key_label("grip")
+		"seoi": return "Clic Der" if mouse_enabled else get_key_label("throw")
+		"leg": return "Espacio" if mouse_enabled else get_key_label("leg_attack")
+		"focus": return "Shift / %s" % get_key_label("slow_mo")
+		"back_grab": return "Atrás+%s" % ("Clic Izq" if mouse_enabled else get_key_label("grip"))
+		"back_seoi": return "Atrás+%s" % ("Clic Der" if mouse_enabled else get_key_label("throw"))
+		_: return get_key_label(action_id)
 
 
 static func _sanitize_window_size(sz: Vector2i) -> Vector2i:
@@ -134,6 +217,7 @@ func load_settings(path: String = DEFAULT_PATH) -> void:
 	title_demo_enabled = bool(cfg.get_value("display", "title_demo_enabled", true))
 	p1_mouse_enabled = bool(cfg.get_value("controls", "p1_mouse_enabled", true))
 	show_action_dock = bool(cfg.get_value("controls", "show_action_dock", true))
+	gamepad_glyph_mode = _sanitize_glyph_mode(str(cfg.get_value("controls", "gamepad_glyph_mode", "auto")))
 
 	var loaded_binds: Dictionary = DEFAULT_KEYBINDS.duplicate()
 	var used_keys: Array[int] = []
@@ -175,6 +259,7 @@ func save_settings(path: String = DEFAULT_PATH) -> Error:
 	cfg.set_value("display", "title_demo_enabled", title_demo_enabled)
 	cfg.set_value("controls", "p1_mouse_enabled", p1_mouse_enabled)
 	cfg.set_value("controls", "show_action_dock", show_action_dock)
+	cfg.set_value("controls", "gamepad_glyph_mode", _sanitize_glyph_mode(gamepad_glyph_mode))
 	for slot: String in KEYBIND_SLOTS:
 		cfg.set_value("keybinds", slot, int(p1_keybinds.get(slot, DEFAULT_KEYBINDS[slot])))
 	return cfg.save(path)
@@ -203,10 +288,15 @@ func reset_defaults(save_now: bool = false, path: String = DEFAULT_PATH) -> void
 	title_demo_enabled = true
 	p1_mouse_enabled = true
 	show_action_dock = true
+	gamepad_glyph_mode = "auto"
 	p1_keybinds = DEFAULT_KEYBINDS.duplicate()
 	apply_keybinds_to_input_map()
 	if save_now:
 		save_settings(path)
+
+
+func set_keybind(slot: String, physical_keycode: int) -> Dictionary:
+	return rebind_p1_action(slot, physical_keycode)
 
 
 func rebind_p1_action(slot: String, physical_keycode: int) -> Dictionary:
@@ -299,8 +389,14 @@ func _make_key_event(physical_keycode: int, location: KeyLocation = KEY_LOCATION
 func _replace_action_single_key(action_name: String, physical_keycode: int) -> void:
 	if not InputMap.has_action(action_name):
 		return
+	var preserved_joy: Array[InputEvent] = []
+	for ev: InputEvent in InputMap.action_get_events(action_name):
+		if ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
+			preserved_joy.append(ev)
 	InputMap.action_erase_events(action_name)
 	InputMap.action_add_event(action_name, _make_key_event(physical_keycode))
+	for ev_j: InputEvent in preserved_joy:
+		InputMap.action_add_event(action_name, ev_j)
 
 
 func _replace_action_keys_keep_mouse(action_name: String, physical_keycode: int, keep_space: bool = false) -> void:
@@ -308,7 +404,7 @@ func _replace_action_keys_keep_mouse(action_name: String, physical_keycode: int,
 		return
 	var preserved: Array[InputEvent] = []
 	for ev: InputEvent in InputMap.action_get_events(action_name):
-		if ev is InputEventMouseButton:
+		if ev is InputEventMouseButton or ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
 			preserved.append(ev)
 		elif keep_space and ev is InputEventKey and (ev as InputEventKey).physical_keycode == KEY_SPACE:
 			preserved.append(ev)
@@ -316,6 +412,99 @@ func _replace_action_keys_keep_mouse(action_name: String, physical_keycode: int,
 	InputMap.action_add_event(action_name, _make_key_event(physical_keycode))
 	for ev_p: InputEvent in preserved:
 		InputMap.action_add_event(action_name, ev_p)
+
+
+func _strip_joy_events(action_name: String) -> void:
+	if not InputMap.has_action(action_name):
+		return
+	var keep: Array[InputEvent] = []
+	for ev: InputEvent in InputMap.action_get_events(action_name):
+		if not (ev is InputEventJoypadButton or ev is InputEventJoypadMotion):
+			keep.append(ev)
+	InputMap.action_erase_events(action_name)
+	for ev_k: InputEvent in keep:
+		InputMap.action_add_event(action_name, ev_k)
+
+
+func _add_joy_button(action_name: String, btn: JoyButton, device_id: int) -> void:
+	if not InputMap.has_action(action_name):
+		return
+	var ev := InputEventJoypadButton.new()
+	ev.device = device_id
+	ev.button_index = btn
+	InputMap.action_add_event(action_name, ev)
+
+
+func _add_joy_axis(action_name: String, axis: JoyAxis, axis_val: float, device_id: int, deadzone: float = JOY_DEADZONE) -> void:
+	if not InputMap.has_action(action_name):
+		return
+	InputMap.action_set_deadzone(action_name, deadzone)
+	var ev := InputEventJoypadMotion.new()
+	ev.device = device_id
+	ev.axis = axis
+	ev.axis_value = axis_val
+	InputMap.action_add_event(action_name, ev)
+
+
+func _register_fighter_joy_bindings(prefix: String, dev_id: int) -> void:
+	var a_left: String = prefix + "left"
+	var a_right: String = prefix + "right"
+	var a_up: String = prefix + "up"
+	var a_down: String = prefix + "down"
+	var a_grab: String = prefix + "grab"
+	var a_seoi: String = prefix + "seoi"
+	var a_shoot: String = prefix + "shoot"
+	for act_n: String in [a_left, a_right, a_up, a_down, a_grab, a_seoi, a_shoot]:
+		_strip_joy_events(act_n)
+	_add_joy_axis(a_left, JOY_AXIS_LEFT_X, -1.0, dev_id)
+	_add_joy_button(a_left, JOY_BUTTON_DPAD_LEFT, dev_id)
+	_add_joy_axis(a_right, JOY_AXIS_LEFT_X, 1.0, dev_id)
+	_add_joy_button(a_right, JOY_BUTTON_DPAD_RIGHT, dev_id)
+	_add_joy_axis(a_up, JOY_AXIS_LEFT_Y, -1.0, dev_id)
+	_add_joy_button(a_up, JOY_BUTTON_DPAD_UP, dev_id)
+	_add_joy_button(a_down, JOY_BUTTON_B, dev_id)
+	_add_joy_button(a_down, JOY_BUTTON_LEFT_SHOULDER, dev_id)
+	_add_joy_button(a_grab, JOY_BUTTON_X, dev_id)
+	_add_joy_button(a_seoi, JOY_BUTTON_Y, dev_id)
+	_add_joy_button(a_shoot, JOY_BUTTON_A, dev_id)
+	_add_joy_button(a_shoot, JOY_BUTTON_RIGHT_SHOULDER, dev_id)
+
+
+func apply_gamepad_bindings() -> void:
+	_register_fighter_joy_bindings("p1_", 0)
+	_register_fighter_joy_bindings("p2_", 1)
+
+	for p1_alias: String in ["p1_primary", "p1_secondary", "p1_special", "slow_mo", "pause_game", "ui_accept", "ui_cancel", "ui_up", "ui_down", "ui_left", "ui_right"]:
+		_strip_joy_events(p1_alias)
+
+	_add_joy_button("p1_primary", JOY_BUTTON_X, 0)
+	_add_joy_button("p1_secondary", JOY_BUTTON_Y, 0)
+	_add_joy_button("p1_special", JOY_BUTTON_A, 0)
+	_add_joy_button("p1_special", JOY_BUTTON_RIGHT_SHOULDER, 0)
+
+	_add_joy_axis("slow_mo", JOY_AXIS_TRIGGER_LEFT, 1.0, 0, JOY_TRIGGER_DEADZONE)
+	_add_joy_button("slow_mo", JOY_BUTTON_LEFT_STICK, 0)
+
+	_add_joy_button("pause_game", JOY_BUTTON_START, -1)
+
+	_add_joy_button("ui_accept", JOY_BUTTON_A, -1)
+	_add_joy_button("ui_cancel", JOY_BUTTON_B, -1)
+	_add_joy_axis("ui_up", JOY_AXIS_LEFT_Y, -1.0, -1)
+	_add_joy_button("ui_up", JOY_BUTTON_DPAD_UP, -1)
+	_add_joy_axis("ui_down", JOY_AXIS_LEFT_Y, 1.0, -1)
+	_add_joy_button("ui_down", JOY_BUTTON_DPAD_DOWN, -1)
+	_add_joy_axis("ui_left", JOY_AXIS_LEFT_X, -1.0, -1)
+	_add_joy_button("ui_left", JOY_BUTTON_DPAD_LEFT, -1)
+	_add_joy_axis("ui_right", JOY_AXIS_LEFT_X, 1.0, -1)
+	_add_joy_button("ui_right", JOY_BUTTON_DPAD_RIGHT, -1)
+
+
+func apply_all(sfx: SoundFx = null, music: DojoMusic = null) -> void:
+	apply_keybinds_to_input_map()
+	apply_gamepad_bindings()
+	apply_to_sound(sfx)
+	apply_to_music(music)
+	apply_display()
 
 
 func apply_keybinds_to_input_map() -> void:
@@ -340,7 +529,14 @@ func apply_keybinds_to_input_map() -> void:
 	_replace_action_keys_keep_mouse("p1_special", k_leg, not space_used_elsewhere)
 
 	if InputMap.has_action("slow_mo"):
+		var preserved_slow_joy: Array[InputEvent] = []
+		for ev_s: InputEvent in InputMap.action_get_events("slow_mo"):
+			if ev_s is InputEventJoypadButton or ev_s is InputEventJoypadMotion:
+				preserved_slow_joy.append(ev_s)
 		InputMap.action_erase_events("slow_mo")
 		InputMap.action_add_event("slow_mo", _make_key_event(KEY_SHIFT, KEY_LOCATION_LEFT))
 		if k_slow != KEY_SHIFT:
 			InputMap.action_add_event("slow_mo", _make_key_event(k_slow))
+		for ev_sj: InputEvent in preserved_slow_joy:
+			InputMap.action_add_event("slow_mo", ev_sj)
+	apply_gamepad_bindings()

@@ -1474,6 +1474,23 @@ text = "Haz clic en una tecla para reasignar. Reservadas: Esc, F3, F11."
 theme_override_font_sizes/font_size = 14
 theme_override_colors/font_color = Color(0.851, 0.663, 0.306, 0.92)
 
+[node name="GamepadRow" type="HBoxContainer" parent="HUD/OptionsScreen/Center/Card/VBox/ControlsPane"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="JoyStatusLabel" type="Label" parent="HUD/OptionsScreen/Center/Card/VBox/ControlsPane/GamepadRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Mandos: Ninguno detectado"
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.722, 0.678, 0.588, 0.95)
+
+[node name="GlyphModeBtn" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/ControlsPane/GamepadRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(270, 34)
+text = "Íconos de mando: AUTO"
+theme_override_font_sizes/font_size = 14
+
 [node name="ResetBindsBtn" type="Button" parent="HUD/OptionsScreen/Center/Card/VBox/ControlsPane"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 36)
