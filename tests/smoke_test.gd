@@ -1797,8 +1797,89 @@ func _run_checks() -> void:
 	await physics_frame
 	_assert(main.p1.grip_tier == 0 and main.p2.grip_tier == 0 and main.p2.grip_break_immunity_timer == 0.0 and main.joints_root.get_child_count() == 0, "P6.1 reset_round did not clear grip state/joints")
 
+	# (20) Pilar 6.2 — Feint cancels, baited state, Renraku-waza / Chain Wrestling, AI belts, ActionDock & cleanup
+	main.start_match(false, 1, "judo", "gi")
+	await physics_frame
+	main.p1.stamina = 100.0
+	main.p2.stamina = 100.0
+	main.p1.place_in_pose(Vector2(-30.0, -96.0), 0.0)
+	main.p2.place_in_pose(Vector2(30.0, -96.0), 0.0)
+	main.p1.facing = 1
+	main.p2.facing = -1
+	main.p1.try_grab()
+	_assert(main.p1.try_seoi_nage() and main.p1.can_feint_cancel(), "P6.2 expected feint cancel window on Seoi")
+	main._update_hud()
+	_assert("Fintar" in main.get_action_dock_labels(), "P6.2 ActionDock missing Fintar: %s" % str(main.get_action_dock_labels()))
+	var s_pre_feint: float = main.p1.stamina
+	main.p2.posture_input = 0.85
+	_assert(main.p1.try_feint_cancel(), "P6.2 try_feint_cancel failed on tsukuri")
+	_assert(is_equal_approx(s_pre_feint - main.p1.stamina, Judoka.FEINT_CANCEL_COST), "P6.2 feint stamina cost mismatch")
+	_assert(main.p1.tsukuri_timer == 0.0 and main.p1.feint_chain_window > 0.0 and main.p2.stun_timer <= 0.0, "P6.2 feint did not cancel cleanly")
+	_assert(main.p2.feint_baited_timer > 0.0, "P6.2 defending rival did not become baited")
+	main._update_hud()
+	_assert("Encadenar" in main.get_action_dock_labels(), "P6.2 ActionDock missing Encadenar: %s" % str(main.get_action_dock_labels()))
+	# Judo legality: chaining into legs must be blocked
+	_assert(not main.p1.try_leg_takedown(), "P6.2 Judo must block chained leg takedown")
+	# Wait out short recovery cooldown (0.12s) and chain Seoi -> Osoto
+	for _i in range(8):
+		await physics_frame
+	_assert(main.p1.try_osoto_gari() and main.p1.chain_active and main.p1.tsukuri_timer >= Judoka.CHAIN_MIN_ENTRY_TIME, "P6.2 Renraku Seoi->Osoto failed")
+	var chain_j_err: float = 0.0
+	for _i in range(28):
+		await physics_frame
+		chain_j_err = maxf(chain_j_err, maxf(main.p1.get_max_joint_deviation(), main.p2.get_max_joint_deviation()))
+	_assert(chain_j_err <= MAX_JOINT_ERR_PX, "P6.2 Renraku joint drift exceeded 8.0 px: %.3f" % chain_j_err)
+
+	# Repeating exact same technique must NOT activate chain_active
+	main.start_match(false, 1, "judo", "gi")
+	await physics_frame
+	main.p1.stamina = 100.0
+	main.p1.place_in_pose(Vector2(-30.0, -96.0), 0.0)
+	main.p2.place_in_pose(Vector2(30.0, -96.0), 0.0)
+	main.p1.try_grab()
+	main.p1.try_seoi_nage()
+	_assert(main.p1.try_feint_cancel(), "P6.2 repeat setup feint failed")
+	for _i in range(8):
+		await physics_frame
+	_assert(main.p1.try_seoi_nage() and not main.p1.chain_active, "P6.2 repeating same tech must not set chain_active")
+
+	# Wrestling: feint Double Leg -> chain Single Leg
+	main.start_match(false, 1, "wrestling", "nogi")
+	await physics_frame
+	main.p1.stamina = 100.0
+	main.p2.stamina = 100.0
+	main.p1.place_in_pose(Vector2(-42.0, -96.0), 0.0)
+	main.p2.place_in_pose(Vector2(42.0, -96.0), 0.0)
+	_assert(main.p1.try_leg_takedown("double_leg") and main.p1.try_feint_cancel(), "P6.2 shoot feint cancel failed")
+	_assert(main.p1.shoot_timer == 0.0 and main.p1.feint_chain_window > 0.0, "P6.2 shoot feint did not open chain window")
+	for _i in range(8):
+		await physics_frame
+	_assert(main.p1.try_leg_takedown("single_leg") and main.p1.chain_active and main.p1.shoot_timer >= Judoka.CHAIN_MIN_ENTRY_TIME, "P6.2 Double->Single chain failed")
+	main.p1.set_round_ended(1)
+	_assert(main.p1.feint_chain_window == 0.0 and main.p1.feint_source_tech == "" and not main.p1.chain_active and main.p2.feint_baited_timer == 0.0, "P6.2 set_round_ended did not clear feint/chain state")
+	main.reset_round()
+	await physics_frame
+	_assert(main.p1.feint_chain_window == 0.0 and main.p1.feint_cancel_cooldown == 0.0 and not main.p1.chain_active, "P6.2 reset_round did not clear feint/chain state")
+
+	# AI 4-belt feint/chain & bite probabilities
+	var ai_fc := AiSparring.new()
+	ai_fc.set_difficulty(0)
+	var fc0: float = ai_fc.get_feint_chain_chance()
+	var bf0: float = ai_fc.get_bite_feint_chance()
+	ai_fc.set_difficulty(1)
+	var fc1: float = ai_fc.get_feint_chain_chance()
+	var bf1: float = ai_fc.get_bite_feint_chance()
+	ai_fc.set_difficulty(2)
+	var fc2: float = ai_fc.get_feint_chain_chance()
+	var bf2: float = ai_fc.get_bite_feint_chance()
+	ai_fc.set_difficulty(3)
+	var fc3: float = ai_fc.get_feint_chain_chance()
+	var bf3: float = ai_fc.get_bite_feint_chance()
+	_assert(is_equal_approx(fc0, 0.06) and is_equal_approx(fc1, 0.22) and is_equal_approx(fc2, 0.48) and is_equal_approx(fc3, 0.72), "P6.2 AI feint/chain chances mismatch")
+	_assert(is_equal_approx(bf0, 0.72) and is_equal_approx(bf1, 0.55) and is_equal_approx(bf2, 0.36) and is_equal_approx(bf3, 0.22), "P6.2 AI bite chances mismatch")
+
 	print(
-		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
+		"METRICS -> J_ERR(R1=%.3f GRIP=%.3f SEOI=%.3f DL=%.3f UPA=%.3f) SEOI_RET(GI=%.3f NOGI=%.3f) DL_DX=%.1f HEAD_POST(vel=%.3f rel=%.3f) PILAR5_PHYS_OK=1 PILAR5_MENU_OK=1 PILAR5_MODES_OK=1 PILAR6_SUB_POLISH_OK=1 PILAR6_NS_OK=1 PILAR6_1_KUMIKATA_OK=1 PILAR6_2_FEINT_CHAIN_OK=1 AUDIT_FIXES_OK=1 SUB6_JERR(AT=%.3f GUIL=%.3f GUIL_HD=%.1f RNC=%.3f MT=%.3f MT_EXT=%.2f GD=%.3f GD_HD=%.1f BC=%.3f NS=%.3f) SLAM_LOSS=%.1f UK_LOSS=%.1f NECK_REL=%.3f PILAR45_OK=1 PILAR4_OK=1 UPDATER_OK=1 BOOT_OK=1 SLOW_MO_OK=1 ARMBAR_OK=1 NO_SIDE_CTRL=1 SUB_6_OK=1 BELTS_4=1 CONTINUOUS_GROUND=1 NO_FREEZE=1 HYSTERESIS=1 DL_AUTO_PTS=%d NW_PROG=%d SUB_TAP=%d SUB_ESC=%d GI_EX=1 FRAME=%d SWEEP=%d SPRAWL=%d BOGYO=%d KAESHI=%d JUDO_NO_LEGS=%d WREST_ESC=1 PIN=%d PIN_TICKS=%d TECH_FALL=1 GUIDE_OK=1 FINISH_BEAT=1 RACE_GUARD=1 AI_LEGAL=1 SFX_CAP=1 SHORT_GRIP=1 SMART_THROW=1 SPECIAL_OK=1 UI_NAV=1 SETTINGS_IO=1 THEME_OK=1 DOCK_OK=1 TUTORIAL_6=1 PRACTICE_FREE=1" %
 		[r1_max, grip_max, seoi_max, dl_max, stand_err, seoi_ret_gi_max, seoi_ret_nogi_max, dl_dx, head_ang_vel, head_rel_rot, at_jerr, guil_jerr, guil_hd, rnc_jerr, mt_jerr, mt_back_ext, gd_jerr, gd_head_d, bc_jerr, ns_jerr, slam_stam_loss, uk_stam_loss, max_neck_rel_p5, dl_auto_pts, nw_prog_delta, _sub_done_count, _sub_escape_count, _frame_count, _sweep_count, _sprawl_count, _blocked_count, _kaeshi_count, _illegal_shoot_count, _pin_done_count, _pin_ticks.size()]
 	)
 

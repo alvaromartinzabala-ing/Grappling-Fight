@@ -289,6 +289,47 @@ func play_grip_break(is_gi: bool = true) -> void:
 	_spawn_hyoshigi(0.0, 0.18 if is_gi else 0.12)
 
 
+func play_feint_step() -> void:
+	_push_voice({
+		"kind": "thud",
+		"t": 0.0,
+		"dur": 0.062,
+		"f0": 132.0,
+		"f1": 68.0,
+		"phase": 0.0,
+		"gain": 0.28,
+	})
+	_push_voice({
+		"kind": "cloth",
+		"t": 0.0,
+		"dur": 0.068,
+		"lp": 0.0,
+		"cutoff": 0.56,
+		"atk": 0.004,
+		"gain": 0.34,
+	})
+
+
+func play_chain_whoosh() -> void:
+	_push_voice({
+		"kind": "cloth",
+		"t": 0.0,
+		"dur": 0.145,
+		"lp": 0.0,
+		"cutoff": 0.42,
+		"atk": 0.018,
+		"gain": 0.58,
+	})
+	_push_voice({
+		"kind": "tone",
+		"t": 0.0,
+		"dur": 0.11,
+		"freq": 310.0,
+		"phase": 0.0,
+		"gain": 0.14,
+	})
+
+
 func play_entry() -> void:
 	_push_voice({
 		"kind": "cloth",

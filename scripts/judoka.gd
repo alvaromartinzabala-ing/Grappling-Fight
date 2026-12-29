@@ -5,6 +5,7 @@ signal impact_reported(judoka_id: int, impact_speed: float, back_dot: float, bod
 signal grip_changed(judoka_id: int, active: bool)
 signal grip_broken(breaker_id: int)
 signal grip_state_changed(player_id: int, event_type: String, tier: int)
+signal feint_chain_event(player_id: int, event_type: String, from_tech: String, to_tech: String)
 signal tsukuri_started(judoka_id: int, technique: String)
 signal shoot_started(judoka_id: int, technique: String)
 signal shoot_blocked_illegal(judoka_id: int)
@@ -66,6 +67,18 @@ const GETUP_DURATION: float = 0.65
 const SEOI_COST: float = 30.0
 const OSOTO_COST: float = 26.0
 const FEINT_COST: float = 8.0
+const FEINT_CANCEL_WINDOW: float = 0.13
+const FEINT_CANCEL_COST: float = 6.0
+const FEINT_CANCEL_MIN_STAMINA: float = 8.0
+const FEINT_CANCEL_COOLDOWN: float = 0.70
+const FEINT_CHAIN_WINDOW: float = 0.78
+const FEINT_BAIT_REACT_WINDOW: float = 0.32
+const FEINT_BAITED_DURATION: float = 0.58
+const FEINT_BAIT_KUZUSHI: float = 0.16
+const CHAIN_ENTRY_SPEEDUP: float = 0.04
+const CHAIN_MIN_ENTRY_TIME: float = 0.15
+const CHAIN_KUZUSHI_BONUS: float = 0.18
+const CHAIN_BAITED_BLOCK_PENALTY: float = 0.14
 const SEOI_COOLDOWN: float = 0.72
 const OSOTO_COOLDOWN: float = 0.68
 const FEINT_COOLDOWN: float = 0.32
@@ -175,6 +188,14 @@ var shoot_technique: String = ""
 var _opp_sprawled_during_shoot: bool = false
 var action_timer: float = 0.0
 var feint_timer: float = 0.0
+var feint_cancel_cooldown: float = 0.0
+var feint_chain_window: float = 0.0
+var feint_source_tech: String = ""
+var feint_bait_listen_timer: float = 0.0
+var feint_baited_timer: float = 0.0
+var chain_active: bool = false
+var chain_flash_timer: float = 0.0
+var _prev_posture_def: bool = false
 var active_technique: String = ""
 var thrown_timer: float = 0.0
 var thrown_power: float = 0.0
@@ -601,6 +622,14 @@ func set_round_ended(winner_id: int) -> void:
 	grip_break_immunity_timer = 0.0
 	grip_dominant_flash = 0.0
 	_sweat_slip_timer = 0.0
+	feint_cancel_cooldown = 0.0
+	feint_chain_window = 0.0
+	feint_source_tech = ""
+	feint_bait_listen_timer = 0.0
+	feint_baited_timer = 0.0
+	chain_active = false
+	chain_flash_timer = 0.0
+	_prev_posture_def = false
 	reset_combat_states()
 	_clear_tech_tethers()
 	release_grip(false)
@@ -621,6 +650,14 @@ func reset_combat_states() -> void:
 	grip_break_immunity_timer = 0.0
 	grip_dominant_flash = 0.0
 	_sweat_slip_timer = 0.0
+	feint_cancel_cooldown = 0.0
+	feint_chain_window = 0.0
+	feint_source_tech = ""
+	feint_bait_listen_timer = 0.0
+	feint_baited_timer = 0.0
+	chain_active = false
+	chain_flash_timer = 0.0
+	_prev_posture_def = false
 	last_impact_kind = ""
 	_impact_zone_cooldown = 0.0
 	_prev_posture_low = false
@@ -934,6 +971,21 @@ func _tick_timers(delta: float) -> void:
 		getup_timer = maxf(0.0, getup_timer - delta)
 	if feint_timer > 0.0:
 		feint_timer = maxf(0.0, feint_timer - delta)
+	if feint_cancel_cooldown > 0.0:
+		feint_cancel_cooldown = maxf(0.0, feint_cancel_cooldown - delta)
+	if feint_chain_window > 0.0:
+		feint_chain_window = maxf(0.0, feint_chain_window - delta)
+		if feint_chain_window <= 0.0:
+			feint_source_tech = ""
+	if feint_bait_listen_timer > 0.0:
+		feint_bait_listen_timer = maxf(0.0, feint_bait_listen_timer - delta)
+		if opponent != null and opponent.posture_input > LOW_POSTURE_THRESHOLD and opponent.stun_timer <= 0.0 and opponent.feint_baited_timer <= 0.0:
+			opponent._mark_baited(feint_source_tech)
+			feint_bait_listen_timer = 0.0
+	if feint_baited_timer > 0.0:
+		feint_baited_timer = maxf(0.0, feint_baited_timer - delta)
+	if chain_flash_timer > 0.0:
+		chain_flash_timer = maxf(0.0, chain_flash_timer - delta)
 	if _footstep_cooldown > 0.0:
 		_footstep_cooldown = maxf(0.0, _footstep_cooldown - delta)
 	if thrown_timer > 0.0:
@@ -1029,6 +1081,12 @@ func _update_downed_and_getup(_delta: float) -> void:
 	if in_ground_exchange:
 		is_downed = false
 		getup_timer = 0.0
+		feint_chain_window = 0.0
+		feint_source_tech = ""
+		feint_bait_listen_timer = 0.0
+		feint_baited_timer = 0.0
+		chain_active = false
+		chain_flash_timer = 0.0
 		return
 
 	var tilt: float = absf(torso.rotation)
@@ -1087,6 +1145,13 @@ func _process_actions() -> void:
 		_smart_queued = false
 		_shoot_queued = false
 		_execute_kaeshi(counter_tech)
+		return
+
+	var def_now: bool = posture_input > LOW_POSTURE_THRESHOLD
+	var def_just: bool = def_now and not _prev_posture_def
+	_prev_posture_def = def_now
+	if def_just and can_feint_cancel():
+		try_feint_cancel()
 		return
 
 	if _grab_queued:
@@ -1414,9 +1479,65 @@ func try_osoto_gari() -> bool:
 	return _start_throw("osoto", OSOTO_COST, OSOTO_COOLDOWN)
 
 
+func can_feint_cancel() -> bool:
+	if in_ground_exchange or round_ended or stun_timer > 0.0:
+		return false
+	if feint_cancel_cooldown > 0.0 or stamina < FEINT_CANCEL_MIN_STAMINA:
+		return false
+	return (tsukuri_timer > 0.0 or shoot_timer > 0.0) and tech_elapsed <= FEINT_CANCEL_WINDOW
+
+
+func _mark_baited(src_tech: String) -> void:
+	if feint_baited_timer > 0.0:
+		return
+	feint_baited_timer = FEINT_BAITED_DURATION
+	var shift: float = -FEINT_BAIT_KUZUSHI if (src_tech == "seoi" or src_tech == "single_leg") else FEINT_BAIT_KUZUSHI
+	kuzushi = clampf(kuzushi + shift, -1.0, 1.0)
+	feint_chain_event.emit(judoka_id, "baited", src_tech, "")
+
+
+func try_feint_cancel() -> bool:
+	if not can_feint_cancel():
+		return false
+	var src_tech: String = tsukuri_technique if tsukuri_timer > 0.0 else shoot_technique
+	stamina = maxf(0.0, stamina - FEINT_CANCEL_COST)
+	feint_cancel_cooldown = FEINT_CANCEL_COOLDOWN
+	tsukuri_timer = 0.0
+	tsukuri_technique = ""
+	shoot_timer = 0.0
+	shoot_technique = ""
+	_opp_sprawled_during_shoot = false
+	action_timer = 0.14
+	feint_timer = 0.18
+	active_technique = ""
+	tech_phase = 0
+	tech_elapsed = 0.0
+	tech_duration = 0.0
+	_clear_tech_tethers()
+	throw_cooldown = minf(throw_cooldown, 0.12)
+	feint_source_tech = src_tech
+	feint_chain_window = FEINT_CHAIN_WINDOW
+	feint_bait_listen_timer = FEINT_BAIT_REACT_WINDOW
+	chain_active = false
+	var f: float = float(facing)
+	var step_dv := Vector2(-f * 52.0, -8.0)
+	for mp: RigidBody2D in _get_all_parts():
+		mp.apply_central_impulse(step_dv * mp.mass)
+	if opponent != null and opponent.posture_input > LOW_POSTURE_THRESHOLD and opponent.stun_timer <= 0.0:
+		opponent._mark_baited(src_tech)
+		feint_bait_listen_timer = 0.0
+	feint_chain_event.emit(judoka_id, "feint", src_tech, "")
+	return true
+
+
 func try_smart_throw() -> bool:
 	if opponent == null or not is_gripping:
 		return try_seoi_nage()
+	if feint_chain_window > 0.0 and feint_source_tech != "":
+		if feint_source_tech == "seoi":
+			return try_osoto_gari()
+		elif feint_source_tech == "osoto":
+			return try_seoi_nage()
 	if move_input * float(-facing) > 0.2:
 		return try_seoi_nage()
 	if move_input * float(facing) > 0.2:
@@ -1424,7 +1545,7 @@ func try_smart_throw() -> bool:
 	return try_seoi_nage() if opponent.kuzushi >= 0.0 else try_osoto_gari()
 
 
-func try_leg_takedown() -> bool:
+func try_leg_takedown(tech_override: String = "") -> bool:
 	if not leg_takedowns_allowed:
 		shoot_blocked_illegal.emit(judoka_id)
 		return false
@@ -1439,11 +1560,26 @@ func try_leg_takedown() -> bool:
 		torso.apply_central_impulse(Vector2(float(facing) * 460.0, 80.0))
 		throw_executed.emit(judoka_id, "shoot_feint", 0.0)
 		return false
+	var chosen_tech: String = tech_override
+	if chosen_tech != "single_leg" and chosen_tech != "double_leg":
+		if feint_chain_window > 0.0 and feint_source_tech == "double_leg":
+			chosen_tech = "single_leg"
+		elif feint_chain_window > 0.0 and feint_source_tech == "single_leg":
+			chosen_tech = "double_leg"
+		else:
+			chosen_tech = "single_leg" if (is_gripping or dist < 98.0) else "double_leg"
+	var is_chain: bool = feint_chain_window > 0.0 and feint_source_tech != "" and chosen_tech != feint_source_tech
+	var from_t: String = feint_source_tech
+	if feint_chain_window > 0.0:
+		feint_chain_window = 0.0
+		feint_source_tech = ""
+		feint_bait_listen_timer = 0.0
+	chain_active = is_chain
 	stamina -= SHOOT_COST
 	throw_cooldown = SHOOT_COOLDOWN
-	shoot_timer = SHOOT_ENTRY_DURATION
-	_opp_sprawled_during_shoot = opponent.is_low_posture()
-	shoot_technique = "single_leg" if (is_gripping or dist < 98.0) else "double_leg"
+	shoot_timer = maxf(CHAIN_MIN_ENTRY_TIME, SHOOT_ENTRY_DURATION - (CHAIN_ENTRY_SPEEDUP if is_chain else 0.0))
+	_opp_sprawled_during_shoot = opponent.is_low_posture() and not (is_chain and opponent.feint_baited_timer > 0.0)
+	shoot_technique = chosen_tech
 	active_technique = shoot_technique
 	tech_phase = 1
 	tech_elapsed = 0.0
@@ -1460,6 +1596,9 @@ func try_leg_takedown() -> bool:
 	for ep: RigidBody2D in _get_all_parts():
 		ep.apply_central_impulse(entry_dv * ep.mass)
 	torso.apply_torque_impulse(float(facing) * 6900.0)
+	if is_chain:
+		chain_flash_timer = 0.35
+		feint_chain_event.emit(judoka_id, "chain", from_t, chosen_tech)
 	shoot_started.emit(judoka_id, shoot_technique)
 	return true
 
@@ -1479,9 +1618,17 @@ func _start_throw(tech: String, cost: float, cd: float) -> bool:
 		return false
 	if stamina < cost:
 		return false
+	var is_chain: bool = feint_chain_window > 0.0 and feint_source_tech != "" and tech != feint_source_tech
+	var from_t: String = feint_source_tech
+	if feint_chain_window > 0.0:
+		feint_chain_window = 0.0
+		feint_source_tech = ""
+		feint_bait_listen_timer = 0.0
+	chain_active = is_chain
 	stamina -= cost
 	throw_cooldown = cd
-	tsukuri_timer = maxf(0.17, TSUKURI_DURATION - (DOMINANT_TSUKURI_PENALTY if grip_tier == 2 else 0.0))
+	var base_tsukuri: float = maxf(0.17, TSUKURI_DURATION - (DOMINANT_TSUKURI_PENALTY if grip_tier == 2 else 0.0))
+	tsukuri_timer = maxf(CHAIN_MIN_ENTRY_TIME, base_tsukuri - (CHAIN_ENTRY_SPEEDUP if is_chain else 0.0))
 	tsukuri_technique = tech
 	active_technique = tech
 	tech_phase = 1
@@ -1498,6 +1645,9 @@ func _start_throw(tech: String, cost: float, cd: float) -> bool:
 		torso.apply_torque_impulse(f * 5900.0)
 		_get_lead_leg().apply_torque_impulse(-f * 8800.0)
 		opponent.torso.apply_torque_impulse(f * 5100.0)
+	if is_chain:
+		chain_flash_timer = 0.35
+		feint_chain_event.emit(judoka_id, "chain", from_t, tech)
 	tsukuri_started.emit(judoka_id, tech)
 	return true
 
@@ -1518,8 +1668,12 @@ func _tick_tsukuri(delta: float) -> void:
 	if not is_gripping or dist > THROW_MAX_DIST + 20.0:
 		return
 
+	var used_chain: bool = chain_active
+	chain_active = false
 	var fav_kuzushi: float = maxf(0.0, opponent.kuzushi) if tech == "seoi" else maxf(0.0, -opponent.kuzushi)
-	var block_thresh: float = 0.38 if opponent.grip_tier == 2 else 0.32
+	if used_chain:
+		fav_kuzushi = minf(1.0, fav_kuzushi + CHAIN_KUZUSHI_BONUS)
+	var block_thresh: float = (0.38 if opponent.grip_tier == 2 else 0.32) - (CHAIN_BAITED_BLOCK_PENALTY if (used_chain and opponent.feint_baited_timer > 0.0) else 0.0)
 	if opponent.is_low_posture() and opponent.dazed_timer <= 0.0 and fav_kuzushi < block_thresh:
 		bogyo_flash = 0.18
 		opponent.bogyo_flash = 0.42
@@ -1535,7 +1689,7 @@ func _tick_tsukuri(delta: float) -> void:
 func _tick_shoot(delta: float) -> void:
 	if shoot_timer <= 0.0:
 		return
-	if opponent != null and opponent.is_low_posture() and opponent.stun_timer <= 0.0 and opponent.dazed_timer <= 0.0:
+	if opponent != null and opponent.is_low_posture() and opponent.stun_timer <= 0.0 and opponent.dazed_timer <= 0.0 and not (chain_active and opponent.feint_baited_timer > 0.0):
 		_opp_sprawled_during_shoot = true
 	if opponent != null and not _opp_sprawled_during_shoot and shoot_technique == "single_leg":
 		opponent._get_lead_leg().apply_central_force(Vector2(-float(facing) * 980.0, -7000.0))
@@ -1556,7 +1710,9 @@ func _tick_shoot(delta: float) -> void:
 		_clear_tech_tethers()
 		return
 
-	if _opp_sprawled_during_shoot and opponent.stun_timer <= 0.0:
+	var used_chain_s: bool = chain_active
+	chain_active = false
+	if _opp_sprawled_during_shoot and opponent.stun_timer <= 0.0 and not (used_chain_s and opponent.feint_baited_timer > 0.0):
 		_opp_sprawled_during_shoot = false
 		_clear_tech_tethers()
 		active_technique = ""

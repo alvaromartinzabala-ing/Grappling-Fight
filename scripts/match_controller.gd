@@ -389,6 +389,7 @@ var _capture_pilar6_subs_v2: bool = false
 var _capture_pilar6_ground: bool = false
 var _capture_pilar6_ns: bool = false
 var _capture_pilar6_1: bool = false
+var _capture_pilar6_2: bool = false
 var _boot_pending_cleared: bool = false
 var _capture_release_check: bool = false
 var _capture_frame: int = 0
@@ -524,7 +525,19 @@ func _ready() -> void:
 	return_to_title()
 	backdrop.queue_redraw()
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
-	if "--capture-pilar6-1" in uargs:
+	if "--capture-pilar6-2" in uargs:
+		_capture_pilar6_2 = true
+		_capture_dir = "/tmp/gf_pilar6_2"
+		DirAccess.make_dir_recursive_absolute(_capture_dir)
+		_capture_phase = 0
+		_capture_frame = 0
+		_capture_shot_timer = 0.0
+		_capture_placed_pin = false
+		_capture_saving = false
+		progression.persistence_enabled = false
+		start_match(false, 0, "judo", "gi", true)
+		_banner_remaining = 0.0
+	elif "--capture-pilar6-1" in uargs:
 		_capture_pilar6_1 = true
 		_capture_dir = "/tmp/gf_pilar6_1"
 		DirAccess.make_dir_recursive_absolute(_capture_dir)
@@ -2776,7 +2789,7 @@ func return_to_title() -> void:
 	if not _boot_pending_cleared and DisplayServer.get_name() != "headless":
 		_boot_pending_cleared = true
 		BootLoader.clear_boot_pending()
-	if update_manager != null and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
+	if update_manager != null and not _capture_pilar6_2 and not _capture_pilar6_1 and not _capture_pilar6_ns and not _capture_pilar6_ground and not _capture_pilar6_subs_v2 and not _capture_pilar6_subs and not _capture_pilar5_modes and not _capture_pilar5_menu and not _capture_pilar5 and not _capture_pilar45 and not _capture_pilar4 and not _capture_release_check and not _capture_pilar33 and not _capture_pilar32 and not _capture_pilar31 and not _capture_pilar3 and not _capture_pilar2 and not _capture_ground_2d:
 		if update_manager.status == "idle":
 			update_manager.start_auto_check_if_allowed()
 
@@ -2868,6 +2881,8 @@ func _spawn_judokas() -> void:
 	p2.grip_broken.connect(_on_grip_broken)
 	p1.grip_state_changed.connect(_on_grip_state_changed)
 	p2.grip_state_changed.connect(_on_grip_state_changed)
+	p1.feint_chain_event.connect(_on_feint_chain_event)
+	p2.feint_chain_event.connect(_on_feint_chain_event)
 	p1.tsukuri_started.connect(_on_tsukuri_started)
 	p2.tsukuri_started.connect(_on_tsukuri_started)
 	p1.shoot_started.connect(_on_shoot_started)
@@ -2917,6 +2932,8 @@ func _destroy_judokas() -> void:
 			j.grip_broken.disconnect(_on_grip_broken)
 		if j.grip_state_changed.is_connected(_on_grip_state_changed):
 			j.grip_state_changed.disconnect(_on_grip_state_changed)
+		if j.feint_chain_event.is_connected(_on_feint_chain_event):
+			j.feint_chain_event.disconnect(_on_feint_chain_event)
 		if j.tsukuri_started.is_connected(_on_tsukuri_started):
 			j.tsukuri_started.disconnect(_on_tsukuri_started)
 		if j.shoot_started.is_connected(_on_shoot_started):
@@ -3194,7 +3211,9 @@ func _process(_delta: float) -> void:
 	_update_hud()
 	backdrop.queue_redraw()
 	grip_overlay.queue_redraw()
-	if _capture_pilar6_1:
+	if _capture_pilar6_2:
+		_step_capture_pilar6_2(real_dt)
+	elif _capture_pilar6_1:
 		_step_capture_pilar6_1(real_dt)
 	elif _capture_pilar6_ns:
 		_step_capture_pilar6_ns(real_dt)
@@ -3607,6 +3626,34 @@ func _on_footstep(judoka_id: int, intensity: float) -> void:
 func _on_grip_changed(_judoka_id: int, active: bool) -> void:
 	if active and match_state == "playing":
 		sound_fx.play_grip()
+
+
+func _on_feint_chain_event(player_id: int, event_type: String, _from_tech: String, _to_tech: String) -> void:
+	if match_state != "playing":
+		return
+	var j: Judoka = p1 if player_id == 1 else p2
+	if j == null:
+		return
+	if event_type == "feint":
+		sound_fx.play_feint_step()
+		_spawn_dust(Vector2(j.torso.global_position.x, -2.0), 6, 0.72, 0.75, Vector2(-float(j.facing) * 85.0, -35.0))
+		var call_y_f: float = (minf(j.head.global_position.y, j.opponent.head.global_position.y) if j.opponent != null else j.head.global_position.y) - 48.0
+		_spawn_callout(Vector2(j.torso.global_position.x, call_y_f), "FINTA", Color("8fd8eb"), 0.42)
+	elif event_type == "baited":
+		_spawn_ring(j.torso.global_position + Vector2(0.0, -6.0), 34.0, Color("f0b454", 0.65), 0.30)
+	elif event_type == "chain":
+		sound_fx.play_chain_whoosh()
+		_shake_power = maxf(_shake_power, 3.0)
+		var ci: int = _vfx_callouts.size() - 1
+		while ci >= 0:
+			if str(_vfx_callouts[ci].get("text", "")) == "FINTA":
+				_vfx_callouts.remove_at(ci)
+			ci -= 1
+		var is_judo: bool = ruleset_mode == "judo"
+		var c_col: Color = Color("f6c959") if is_judo else Color("f27a57")
+		_spawn_ring(j.torso.global_position, 44.0, c_col, 0.28)
+		var call_y_c: float = (minf(j.head.global_position.y, j.opponent.head.global_position.y) if j.opponent != null else j.head.global_position.y) - 52.0
+		_spawn_callout(Vector2(j.torso.global_position.x, call_y_c), "RENRAKU!" if is_judo else "CADENA!", c_col, 0.55)
 
 
 func _on_grip_state_changed(player_id: int, event_type: String, tier: int) -> void:
@@ -4450,7 +4497,13 @@ func _get_action_dock_items() -> Array[Dictionary]:
 				items.append({"k": k_spec, "lbl": "Sumisión", "ready": true, "hi": true})
 	elif p1 != null:
 		var k_break: String = "Atrás+" + k_grab
-		if p1.is_gripping:
+		if p1.can_feint_cancel():
+			items.append({"k": k_def, "lbl": "Fintar", "ready": true, "hi": true})
+		elif p1.feint_chain_window > 0.0:
+			var k_chain: String = k_throw if ruleset_mode == "judo" else (k_throw + "/" + k_spec)
+			items.append({"k": k_chain, "lbl": "Encadenar", "ready": p1.throw_cooldown <= 0.0, "hi": true})
+			items.append({"k": k_def, "lbl": "Defender", "ready": true, "hi": false})
+		elif p1.is_gripping:
 			items.append({"k": k_move, "lbl": "Desequilibrar", "ready": true, "hi": false})
 			var throw_rdy: bool = p1.throw_cooldown <= 0.0 and p1.stamina >= Judoka.OSOTO_COST
 			items.append({"k": k_throw, "lbl": "Proyectar", "ready": throw_rdy, "hi": throw_rdy and absf(p2.kuzushi) >= 0.30})
@@ -4828,7 +4881,20 @@ func _draw_diegetic_submission_arc(joint_pos: Vector2) -> void:
 
 
 func _draw_daze_arc(j: Judoka) -> void:
-	if j == null or j.dazed_timer <= 0.0 or j.round_ended:
+	if j == null or j.round_ended:
+		return
+	if j.feint_baited_timer > 0.0:
+		var ba: float = clampf(j.feint_baited_timer / Judoka.FEINT_BAITED_DURATION, 0.20, 0.90)
+		var bc: Vector2 = j.torso.global_position
+		grip_overlay.draw_arc(bc, 30.0, -PI * 0.2, PI * 0.65, 14, Color("f0b454", 0.62 * ba), 2.6)
+	if j.chain_flash_timer > 0.0:
+		var ca: float = clampf(j.chain_flash_timer / 0.35, 0.20, 1.0)
+		var f_c: float = float(j.facing)
+		var p0: Vector2 = j.torso.global_position + Vector2(-f_c * 32.0, -10.0)
+		var p1_c: Vector2 = j.torso.global_position + Vector2(-f_c * 14.0, -10.0)
+		grip_overlay.draw_line(p0, p1_c, Color("f6c959", 0.72 * ca), 3.0)
+		grip_overlay.draw_line(p0 + Vector2(2.0, 14.0), p1_c + Vector2(2.0, 14.0), Color("f27a57", 0.62 * ca), 2.4)
+	if j.dazed_timer <= 0.0:
 		return
 	var a: float = clampf(j.dazed_timer / 0.65, 0.25, 1.0)
 	var center: Vector2 = j.head.global_position + Vector2(0.0, -24.0)
@@ -6024,6 +6090,83 @@ func _setup_pilar6_sub_case(phase: int) -> void:
 		p1.stamina = 100.0
 		p2.stamina = 100.0
 		ground_judge.set_submission_input(1, 0.0, 0.0, true, false)
+
+
+func _step_capture_pilar6_2(real_dt: float) -> void:
+	if _capture_saving or p1 == null or p2 == null:
+		return
+	var names: Array[String] = [
+		"01_feint_cancel.png",
+		"02_renraku_chain_judo.png",
+		"03_chain_wrestling_nogi.png",
+	]
+	if _capture_phase >= names.size():
+		_capture_pilar6_2 = false
+		request_quit()
+		return
+	if not _capture_placed_pin:
+		_capture_placed_pin = true
+		var mode: String = "wrestling" if _capture_phase == 2 else "judo"
+		var attire: String = "nogi" if _capture_phase == 2 else "gi"
+		start_match(false, 0, mode, attire, true)
+		_banner_remaining = 0.0
+		banner_label.visible = false
+		sub_banner_label.visible = false
+		p1.stamina = 100.0
+		p2.stamina = 100.0
+		var gap: float = 42.0 if _capture_phase == 2 else 30.0
+		p1.place_in_pose(Vector2(-gap, -96.0), 0.0)
+		p2.place_in_pose(Vector2(gap, -96.0), 0.0)
+		p1.facing = 1
+		p2.facing = -1
+		_capture_shot_timer = 0.0
+		_capture_frame = 0
+	_capture_shot_timer += real_dt
+	_capture_frame += 1
+	if _capture_phase == 0:
+		if _capture_frame == 4:
+			p1.try_grab()
+			p1.try_seoi_nage()
+		elif _capture_frame == 7:
+			p2.posture_input = 0.85
+			p1.try_feint_cancel()
+	elif _capture_phase == 1:
+		if _capture_frame == 4:
+			p1.try_grab()
+			p1.try_seoi_nage()
+		elif _capture_frame == 7:
+			p2.posture_input = 0.85
+			p1.try_feint_cancel()
+		elif _capture_frame > 7 and p1.feint_chain_window > 0.0 and p1.throw_cooldown <= 0.0:
+			p1.try_osoto_gari()
+			_capture_shot_timer = 0.0
+	elif _capture_phase == 2:
+		if _capture_frame == 4:
+			p1.try_leg_takedown("double_leg")
+		elif _capture_frame == 7:
+			p2.posture_input = 0.85
+			p1.try_feint_cancel()
+		elif _capture_frame > 7 and p1.feint_chain_window > 0.0 and p1.throw_cooldown <= 0.0:
+			p1.try_leg_takedown("single_leg")
+			_capture_shot_timer = 0.0
+	var ready_to_save: bool = (_capture_phase == 0 and _capture_frame >= 12) or (_capture_phase > 0 and p1.chain_active and _capture_shot_timer >= 0.03)
+	if ready_to_save:
+		_capture_saving = true
+		await RenderingServer.frame_post_draw
+		var img: Image = get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_png("%s/%s" % [_capture_dir, names[_capture_phase]])
+		print("CAP_P62 %s f_win=%.2f bait=%.2f chain=%s tech=%s dock=%s jerr=%.3f" % [
+			names[_capture_phase], p1.feint_chain_window, p2.feint_baited_timer,
+			str(p1.chain_active), p1.active_technique,
+			str(get_action_dock_labels()),
+			maxf(p1.get_max_joint_deviation(), p2.get_max_joint_deviation()),
+		])
+		_capture_phase += 1
+		_capture_placed_pin = false
+		_capture_shot_timer = 0.0
+		_capture_frame = 0
+		_capture_saving = false
 
 
 func _step_capture_pilar6_1(real_dt: float) -> void:

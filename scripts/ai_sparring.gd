@@ -14,6 +14,8 @@ var _attack_cd_max: float = 1.75
 var _grip_break_kuz: float = 0.52
 var _dom_grip_chance: float = 0.32
 var _grip_break_chance: float = 0.35
+var _feint_chain_chance: float = 0.22
+var _bite_feint_chance: float = 0.55
 var _def_posture_kuz: float = 0.28
 var _sprawl_chance: float = 0.62
 var _ukemi_chance: float = 0.28
@@ -35,6 +37,10 @@ var _stall_timer: float = 0.0
 var _stall_ref_x: float = 0.0
 var _stall_ref_dist: float = 0.0
 var _stall_break_timer: float = 0.0
+var _feint_roll_done: bool = false
+var _feint_do: bool = false
+var _bait_roll_done: bool = false
+var _bait_do: bool = false
 
 
 func _init() -> void:
@@ -56,6 +62,8 @@ func set_difficulty(level: int) -> void:
 		_grip_break_kuz = 0.65
 		_dom_grip_chance = 0.12
 		_grip_break_chance = 0.15
+		_feint_chain_chance = 0.06
+		_bite_feint_chance = 0.72
 		_def_posture_kuz = 0.42
 		_sprawl_chance = 0.30
 		_ukemi_chance = 0.05
@@ -72,6 +80,8 @@ func set_difficulty(level: int) -> void:
 		_grip_break_kuz = 0.56
 		_dom_grip_chance = 0.32
 		_grip_break_chance = 0.35
+		_feint_chain_chance = 0.22
+		_bite_feint_chance = 0.55
 		_def_posture_kuz = 0.33
 		_sprawl_chance = 0.50
 		_ukemi_chance = 0.28
@@ -88,6 +98,8 @@ func set_difficulty(level: int) -> void:
 		_grip_break_kuz = 0.48
 		_dom_grip_chance = 0.55
 		_grip_break_chance = 0.58
+		_feint_chain_chance = 0.48
+		_bite_feint_chance = 0.36
 		_def_posture_kuz = 0.27
 		_sprawl_chance = 0.68
 		_ukemi_chance = 0.58
@@ -104,6 +116,8 @@ func set_difficulty(level: int) -> void:
 		_grip_break_kuz = 0.38
 		_dom_grip_chance = 0.78
 		_grip_break_chance = 0.78
+		_feint_chain_chance = 0.72
+		_bite_feint_chance = 0.22
 		_def_posture_kuz = 0.23
 		_sprawl_chance = 0.86
 		_ukemi_chance = 0.86
@@ -138,6 +152,14 @@ func get_grip_break_chance() -> float:
 	return _grip_break_chance
 
 
+func get_feint_chain_chance() -> float:
+	return _feint_chain_chance
+
+
+func get_bite_feint_chance() -> float:
+	return _bite_feint_chance
+
+
 func reset() -> void:
 	_think_timer = _think_min * 0.8
 	_phase_timer = 0.95 if difficulty < 2 else 0.65
@@ -154,6 +176,10 @@ func reset() -> void:
 	_stall_ref_x = 0.0
 	_stall_ref_dist = 0.0
 	_stall_break_timer = 0.0
+	_feint_roll_done = false
+	_feint_do = false
+	_bait_roll_done = false
+	_bait_do = false
 
 
 func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bool = false, is_sub_only: bool = false) -> void:
@@ -236,6 +262,46 @@ func update_controls(self_j: Judoka, opp: Judoka, delta: float, is_wrestling: bo
 			move_x = center_dir if near_edge else dir_to_opp
 		self_j.set_input(move_x, 0.0, grab, seoi, osoto, shoot)
 		return
+
+	if self_j.can_feint_cancel():
+		if not _feint_roll_done:
+			_feint_roll_done = true
+			_feint_do = _rng.randf() < _feint_chain_chance
+		if _feint_do and self_j.tech_elapsed >= 0.04:
+			self_j.set_input(0.0, 0.88, false, false, false, false)
+			return
+	else:
+		_feint_roll_done = false
+		_feint_do = false
+
+	if self_j.feint_chain_window > 0.0 and self_j.throw_cooldown <= 0.0 and self_j.tsukuri_timer <= 0.0 and self_j.shoot_timer <= 0.0:
+		var src_f: String = self_j.feint_source_tech
+		if not self_j.leg_takedowns_allowed:
+			if self_j.is_gripping:
+				seoi = src_f == "osoto" and self_j.stamina >= Judoka.SEOI_COST
+				osoto = src_f != "osoto" and self_j.stamina >= Judoka.OSOTO_COST
+				self_j.set_input(dir_to_opp * 0.4, 0.0, false, seoi, osoto, false)
+				return
+		else:
+			if (src_f == "double_leg" or src_f == "single_leg") and self_j.stamina >= Judoka.SHOOT_COST:
+				shoot = true
+				self_j.set_input(dir_to_opp * 0.5, 0.0, false, false, false, shoot)
+				return
+			elif (src_f == "seoi" or src_f == "osoto") and self_j.stamina >= Judoka.SHOOT_COST:
+				shoot = true
+				self_j.set_input(dir_to_opp * 0.5, 0.0, false, false, false, shoot)
+				return
+
+	if opp.feint_bait_listen_timer > 0.0:
+		if not _bait_roll_done:
+			_bait_roll_done = true
+			_bait_do = _rng.randf() < _bite_feint_chance
+		if _bait_do:
+			self_j.set_input(0.0, 0.90, false, false, false, false)
+			return
+	else:
+		_bait_roll_done = false
+		_bait_do = false
 
 	if opp.shoot_timer > 0.0:
 		if not _react_rolled:
